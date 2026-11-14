@@ -1,6 +1,8 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Accounting and stock books
 
-Available in **MX 1.0.0-rc.9**. These optional books add exact-money journals and
+Available in **MX Origin 1.0.0-rc.9**. These optional books add exact-money journals and
 stock reservations to your own modules. They
 do not install an Accounting, Inventory or ERP module for you.
 
@@ -41,7 +43,7 @@ Then choose **New journal**, select a posting date and enter:
 | Opening capital | _leave blank_ | 1000.00 |
 
 Enter an explanation, click **Review & confirm**, inspect your entry and confirm.
-MX says **Committed to MX** only after the transaction commits. This example
+MX Origin says **Committed to MX Origin** only after the transaction commits. This example
 demonstrates the controls; it is not advice on your organization's chart or
 accounting policy. Have your accountant define the real accounts and entries.
 
@@ -59,7 +61,7 @@ and histories are fetched 40 at a time; **Previous/Next** navigate the book.
 
 Posted journals and their original lines cannot be edited or deleted. Open
 **Journals → View journal** to inspect evidence. To correct a posting, choose
-**Reverse**, enter a date and reason, then confirm. MX creates the opposite
+**Reverse**, enter a date and reason, then confirm. MX Origin creates the opposite
 journal, links it to the original and permits only one reversal of that original.
 Enter the corrected transaction separately. A reversal cannot predate its source.
 
@@ -104,7 +106,7 @@ For approval-gated posting:
    record to post. A completed decision is required even if the required stage
    happens to be the process's initial stage.
 
-MX checks the current stage, completed decision and unchanged record revision
+MX Origin checks the current stage, completed decision and unchanged record revision
 inside the posting transaction. Disabling the required process or editing the
 record blocks a new posting until its approval is valid again. Reversals and
 finishing existing holds refer to already-posted evidence, not a new approval.
@@ -121,13 +123,13 @@ lookups, linked-record labels or rollups.
 An unacknowledged operation is **unconfirmed**, not marked saved. Its original
 payload and operation ID are retained in the tab's account-scoped session
 storage before submission. **Retry same operation** sends that same receipt;
-MX either confirms its original commit or executes it once. Reusing a receipt
+MX Origin either confirms its original commit or executes it once. Reusing a receipt
 with different entries is rejected. Reloading the tab can recover its receipt.
 
 Do not create a second entry to compensate for an uncertain response. Reconcile
 the retained operation and inspect history first. Clearing site storage, losing
 the browser profile, closing a non-restored tab or losing the device can lose the
-local receipt. MX cannot guarantee recovery of entries it never received. This
+local receipt. MX Origin cannot guarantee recovery of entries it never received. This
 is not an offline posting outbox or browser power-loss guarantee.
 
 ## Boundaries before production use

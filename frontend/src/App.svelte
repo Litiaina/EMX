@@ -16,7 +16,7 @@
   let connectionError = $state('');
   let guestToken = $state(location.hash.match(/^#\/?drive-share\/([a-f0-9]{64})$/i)?.[1] || '');
   const defaults: DeploymentConfig = {
-    branding: { display_name: 'MX', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
+    branding: { display_name: 'MX Origin', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
     appearance: { ...DEFAULT_APPEARANCE },
     terminology: { record_singular: 'Record', record_plural: 'Records', dashboard_label: 'Dashboard', administration_label: 'Administration' },
     navigation: { show_dashboard: true, show_records: true, show_quick_actions: true, default_workspace: 'dashboard' },
@@ -52,7 +52,7 @@
     document.documentElement.style.setProperty('--brand-sidebar', deployment.appearance.sidebar_color);
     document.documentElement.style.setProperty('--on-brand', primaryForeground(deployment.appearance.sidebar_color));
     document.documentElement.style.setProperty('--corner-radius', ({ square: '3px', subtle: '7px', rounded: '12px', soft: '18px' } as Record<string, string>)[deployment.appearance.radius] || '12px');
-    document.title = deployment.branding.display_name.trim() || 'MX';
+    document.title = deployment.branding.display_name.trim() || 'MX Origin';
     applyBrandIcon(deployment.branding.logo_url);
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeColor) themeColor.content = deployment.appearance.sidebar_color;
@@ -85,7 +85,7 @@
 {#if loading}
   <main class="loading-page" aria-busy="true">
     <div class="loader"></div>
-    <p>Loading MX…</p>
+    <p>Loading MX Origin…</p>
   </main>
 {:else if guestToken}
   {#key guestToken}<GuestDriveView token={guestToken} />{/key}

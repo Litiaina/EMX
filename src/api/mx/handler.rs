@@ -451,16 +451,16 @@ fn n1_fragment() -> Result<String, MxOperationError> {
 }
 
 fn n1_secret() -> Result<String, MxOperationError> {
-    env::var("N1_MX_SECRET")
+    env::var("N1_MX_ORIGIN_SECRET")
         .map(|value| value.trim().to_string())
         .map_err(|_| {
             MxOperationError::N1(
-                "N1_MX_SECRET is missing from the MX environment/.env.".to_string(),
+                "N1_MX_ORIGIN_SECRET is missing from the MX Origin environment.".to_string(),
             )
         })
         .and_then(|value| {
             if value.is_empty() {
-                Err(MxOperationError::N1("N1_MX_SECRET is empty.".to_string()))
+                Err(MxOperationError::N1("N1_MX_ORIGIN_SECRET is empty.".to_string()))
             } else {
                 Ok(value)
             }
@@ -560,7 +560,7 @@ pub(crate) async fn n1_access_token() -> Result<String, MxOperationError> {
 
     if !status.is_success() {
         return Err(MxOperationError::N1(format!(
-            "N1 fragment authentication failed with HTTP {status}; check [n1].fragment (SHA-256 identifier) and N1_MX_SECRET"
+            "N1 fragment authentication failed with HTTP {status}; check [n1].fragment (SHA-256 identifier) and N1_MX_ORIGIN_SECRET"
         )));
     }
 

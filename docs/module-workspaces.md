@@ -1,6 +1,8 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Module views and layouts
 
-MX stores business information as records, but a module does not have to open as a spreadsheet. An administrator can configure a module’s main workspace independently of its fields, relationships, process and books.
+MX Origin stores business information as records, but a module does not have to open as a spreadsheet. An administrator can configure a module’s main workspace independently of its fields, relationships, process and books.
 
 Existing modules keep their Records interface until a layout is explicitly saved. New installations remain blank: no CRM, ERP or demonstration data is created automatically.
 
@@ -29,7 +31,7 @@ Starting layouts are editable arrangements of these views. CRM opens a pipeline;
 
 ## Pipeline decisions and scalability
 
-Columns follow configured Process & actions, including their stable stage keys and title field. Open a card to review its saved values and use a permitted action. Moving a card visually is not an approval: MX still verifies required information, actor permissions, record revisions and process revisions before committing a decision.
+Columns follow configured Process & actions, including their stable stage keys and title field. Open a card to review its saved values and use a permitted action. Moving a card visually is not an approval: MX Origin still verifies required information, actor permissions, record revisions and process revisions before committing a decision.
 
 Each stage has a bounded 40-record page with Previous / Next. Directory and document views have real 24-record pages. Pipeline totals are computed on the server, independently of the loaded cards. Overview metrics cover all permission-visible records, not just the quick-access sample. Stage totals use one grouped read rather than downloading every record. At most two stage pages load concurrently.
 

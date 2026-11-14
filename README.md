@@ -7,111 +7,101 @@
     height="150"
   />
 
-  <h1>Litiaina MX</h1>
+  <h1>Litiaina MX Origin</h1>
 
 </div>
 
-Self-hosted, modular digital workplace platform. **Current candidate: 1.0.0-rc.11.**
+Free, self-hosted modular digital workspace. **Development target: 1.0.0.**
 
-RC.11 refines workspace and Office appearance and hardens concurrent records,
-imports, uploads and large notification histories. The reviewed build passed
-an extended 100-account mixed workload on SSD, including a real Office editor
-and restart recovery. Existing modules, records and file references remain intact.
-Large-workbook rendering and shared rotational-HDD capacity remain documented limits.
-It remains a release candidate, not a stable-release certification.
-Publication does not force an immediate restart.
+**Development status: unreleased and not production-qualified.** The version above
+is the new product's development target, not a published stable release.
+There is no MX Origin RC.1, release tag or downloadable release. This repository
+remains private until a separately authorized release.
 
-This is a candidate for the new 1.0 release line, not the final stable release.
-The earlier 4.x labels remain development history. Read the
-[current candidate notes](docs/releases/1.0.0-rc.11.md) and, for a 4.x deployment,
-the [one-time version-reset instructions](docs/releases/1.0.0-rc.1.md#upgrading-a-4x-development-installation)
-before upgrading an existing installation.
+## A separate system, with preserved history
 
-MX combines configurable records, relationships, dashboards, collaboration,
-voice/video calls, screen sharing, Drive and browser-based Office editing.
-Administrators define the business modules and fields; MX does not prescribe
-an inventory, attendance or registration schema.
+MX Origin starts from original [MX](https://github.com/Litiaina/MX) commit
+`0899dcedaa26ab8990f4c4a228aa574e45181194`. Its complete Git ancestry is
+preserved. Original release tags are retained locally and in the original MX
+repository as provenance; the initial Origin push contains `main` only, with no
+Origin release tags. Inherited release notes belong to **original MX**, not
+Origin. The original repository and production deployments are unchanged.
 
-## Start here
+- **MX** uses the N1 Lite / NCX-NDX storage lineage.
+- **MX Origin** targets **direct N1 LINK**, native NOA v2 (`n1/1`).
+- Origin owns workspace metadata and LINK identities in **SQLite**.
+- **M1 is not required.** Origin neither embeds N1's object engine nor accesses
+  pool-member roots to locate files.
 
-- **New administrator:** [Set up your first modules](docs/getting-started.md).
-- **Select a person once and display their classification:**
-  [Relationship setup, step by step](docs/relationships.md).
-- **Show different fields for different choices:**
-  [Conditional forms, step by step](docs/conditional-forms.md).
-- **Design a module’s workspace:** [Views, layouts and starting points](docs/module-workspaces.md).
-- **Import spreadsheet rows:** [Import, inspect failures and resume](docs/importing-records.md).
-- **Install or upgrade MX:** [Deployment guide](docs/deployment.md).
-- **Manage signed updates:** [Maintenance windows, offline packages and rollback](docs/updates.md).
-- **All guides and reference material:** [Documentation index](docs/README.md).
+Origin retains the configurable records, module layouts, relationships, business
+processes, operational books, permissions, Collaboration, calls, Drive and Office
+source. The storage change crosses all file-bearing workflows and must be
+qualified before any of them is presented as working against LINK.
 
-The operator guides explain the actual UI labels, what to enter, what each
-setting means and how to verify the result. Detailed technical documentation
-lives in `docs/`, not in this README.
+## What works at this checkpoint
 
-## Runtime
+The independent product identity, pinned native client, read-only N1 inspection
+and initial SQLite object-lifecycle catalogue are implemented.
+**The native catalogue/transport are not yet connected to the workspace file APIs.**
+Normal server startup and update execution are therefore held **before**
+configuration or database access. This is an intentional safety boundary, not
+a ready deployment or an automatic migration tool.
 
-MX runs as the Rust server with SQLite and an N1 object-storage connection.
-Current compatibility is **N1 1.0.0-RC.1**, using NOA v1 and storage encoding 4;
-see the [storage compatibility reference](docs/n1-storage.md#release-compatibility).
-Deploy the matching **MX executable and `frontend/dist`** together, alongside
-your configuration and TLS credentials.
+Read [implementation status](docs/origin-status.md),
+[architecture](docs/platform.md) and
+[qualification requirements](docs/origin-qualification.md) before building.
 
-Ordinary LAN use does not require public Internet access. The Office engine is
-bundled locally and runs on the user's browser; no separate Office server is
-required. Prepared offline Office copies have additional browser/TLS requirements.
-See [Office operation and limits](docs/office.md).
+## Build and inspect
 
-## Build from source
-
-Build tooling needs Rust/Cargo and Node.js 24 or newer. These are build-time
-requirements, not additional services for a packaged deployment.
-
-Run from the repository root:
+Source lives in this repository. Put all new build/test output on an actually
+mounted designated HDD. Do not write into an unmounted mountpoint.
 
 ```bash
-cd frontend
-npm ci
-npm run build
-cd ..
-cargo build --release --locked
+# Set these to fresh private directories on your mounted build/test HDD:
+export CARGO_HOME=/mnt/HDD1TB001/mx-origin-tests/cargo-home
+export CARGO_TARGET_DIR=/mnt/HDD1TB001/mx-origin-tests/target
+export TMPDIR=/mnt/HDD1TB001/mx-origin-tests/tmp
+cargo build --locked
+"$CARGO_TARGET_DIR/debug/litiaina-mx-origin" --version
+"$CARGO_TARGET_DIR/debug/litiaina-mx-origin" --origin-status
 ```
 
-The executable is `target/release/litiaina-mx`. Use `--version` or `-V` to print
-its built-in version without starting the server or creating configuration. Follow the
-[deployment guide](docs/deployment.md) before starting a new installation;
-empty configuration templates are not a working deployment.
+Provision the directories and Cargo dependency cache first. The native-client
+source is vendored at a reviewed checkpoint; no M1 or N1 server dependency is
+compiled into Origin.
 
-For an already configured development workspace, rebuild the frontend after UI
-changes and use `cargo run --locked`. Restart an old running process to load new
-backend routes.
+A read-only authenticated N1 inspection uses an independently configured N1
+native listener and the `N1_MX_ORIGIN_SECRET` environment variable. Never put
+the literal secret on the command line or in Git.
+
+```bash
+"$CARGO_TARGET_DIR/debug/litiaina-mx-origin" --origin-storage-check \
+  n1s://storage.example.internal:19002 origin-fragment /private/n1-ca.pem
+```
+
+This checks N1 identity/protocol and pool inventory; it creates, uploads,
+repairs and deletes **nothing**. A successful check is not storage integration
+or production qualification. Plaintext is accepted only for explicit numeric
+loopback addresses used in isolated testing. TLS has no insecure fallback.
 
 ## Documentation
 
-| Area | Guide |
-|---|---|
-| Daily operation and first modules | [Getting started](docs/getting-started.md) |
-| Relationships, lookups and auto-fill | [Operator instructions](docs/relationships.md) |
-| Conditional fields and choices | [Operator instructions](docs/conditional-forms.md) |
-| Deployment and configuration | [Deployment](docs/deployment.md), [configuration reference](docs/configuration.md) |
-| Records, files, search and storage | [Modules](docs/modules-and-fields.md), [records](docs/records-and-search.md), [N1 storage](docs/n1-storage.md) |
-| Drive, collaboration and Office | [Drive](docs/drive.md), [collaboration](docs/collaboration.md), [Office](docs/office.md) |
-| Dashboards, reporting and administration | [Reports](docs/dashboards-and-reports.md), [administration/security](docs/administration-and-security.md) |
-| Integration and development | [HTTP API](docs/http-api.md), [development](docs/development.md), [architecture](docs/platform.md) |
+- [Documentation index](docs/README.md)
+- [Current implementation and open work](docs/origin-status.md)
+- [Direct LINK architecture](docs/platform.md)
+- [N1 compatibility and key ownership](docs/n1-storage.md)
+- [Testing and release gates](docs/origin-qualification.md)
+- [Migration boundaries](docs/migration-and-releases.md)
+- [Deployment hold](docs/deployment.md) and [independent updates](docs/updates.md)
+- [Changelog](CHANGELOG.md), [validation record](TESTING.md) and [contributing](CONTRIBUTING.md)
 
-## Release and validation
+Every inherited workspace guide is marked provisional. Original MX test counts
+and N1's own qualification are retained as evidence for their original systems,
+not as Origin results. Availability without internet is a product requirement;
+initial provisioning and backup recovery must also be tested offline.
 
-Read [CHANGELOG.md](CHANGELOG.md) for released and unreleased changes, and
-[TESTING.md](TESTING.md) for actual checks, known failures and deployment gates.
-A successful build or a version number is not production certification.
-The Office editor in particular has unresolved document/browser acceptance
-limitations documented in those guides.
+## License
 
-Back up SQLite and retain your deployment configuration before upgrading.
-Do not replace a deployment database or delete N1 objects as a troubleshooting
-step. See [migration and release guidance](docs/migration-and-releases.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and
-[development instructions](docs/development.md).
+Apache-2.0; see [LICENSE](LICENSE). MX Origin remains free. Private preparation
+does not change the inherited license, constitute publication or authorize
+pushing production data, credentials or signing keys.

@@ -55,7 +55,7 @@ async function connectLive(){
 }
 try{
   n1=await startN1Lab(directory);
-  const binary=join(directory,'litiaina-mx');await copyFile(process.env.MX_TEST_BINARY,binary);await chmod(binary,0o500);
+  const binary=join(directory,'litiaina-mx-origin');await copyFile(process.env.MX_TEST_BINARY,binary);await chmod(binary,0o500);
   mx=await startIsolatedMx(fileURLToPath(new URL('../',import.meta.url)),{storage:n1,loginTokenExpiration:7200,binary});
   report.mxDirectory=mx.directory;report.n1Directory=n1.dir;
   report.n1CapacityProfile=n1.capacityProfile;

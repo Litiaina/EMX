@@ -1,0 +1,18 @@
+[Unit]
+Description=Litiaina MX Origin (development template, activation held)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/mx-origin
+Environment=MX_ORIGIN_UPDATE_CONFIG=/srv/mx-origin/mx-origin-updates.json
+ExecStart=/srv/mx-origin-updates/current/litiaina-mx-origin
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

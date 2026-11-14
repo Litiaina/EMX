@@ -1,0 +1,49 @@
+# MX Origin qualification gates
+
+[Documentation](README.md) · [Implementation status](origin-status.md)
+
+**Release hold: unreleased 1.0.0 development, no Origin RC.1.**
+The repository remains private. No inherited MX or N1 test count closes these gates.
+
+## Test isolation
+
+Source: the canonical MX Origin checkout. New Cargo/npm caches, builds, browser
+profiles, temporary files, synthetic databases, object members and evidence:
+task-private directories on mounted designated HDD storage. Verify the filesystem
+with `findmnt` before writing. Never use production fragments or reuse original
+MX/N1 member roots. Do not modify N1 source to hide an integration failure.
+
+Record Origin/N1 commits, executable SHA-256s, dependency pin, compiler/profile,
+EC geometry, actual physical failure domains, configuration and workload limits.
+Keep failed attempts, refusals and timeout results. Do not count an ignored or
+zero-case invocation as a pass.
+
+## Required acceptance
+
+| Gate | Evidence required |
+| --- | --- |
+| Identity/history | Full original ancestry preserved; separate product, service, config, DB, credentials, frontend and updater; no cross-product update |
+| Direct contract | Actual N1 native NOA v2, explicit private-CA TLS validation; wrong CA/host rejection; no M1 process or NOA v1 storage fallback |
+| Every file consumer | Record/current/history attachments, Drive/all versions/copies/shares/trash, Collaboration, Office, branding, photos, sounds and backups |
+| Upload correctness | Empty/small/large and arbitrary tails, immutable key before payload, negotiated/aligned parts, repeated exact parts, changed-byte refusal, bounded memory and idempotent publication |
+| Lifecycle | Concurrent writers, cancellation, missing unused allocation, lost ACKs, restart, reference-safe purge, history/shared/read/backup ownership and no resurrection |
+| Business concurrency | Existing field conflicts, imports, account grants, restricted data, workflows/books, audit and notifications remain correct |
+| Browsers/offline | Chromium/Brave/Firefox/WebKit at actual supported capabilities; offline LAN startup, previews, downloads, Office round trips and configured branding |
+| Mixed 100 users | Defined hardware with 100 authenticated API accounts/live connections, active editing/imports/uploads/downloads, a real Office editor, maintenance and retained latency/CPU/RSS/I/O |
+| Recovery | Process faults and controlled power-loss outcomes kept separate; byte/hash/version proof for every ACK, disk-full/quota pressure, corruption, unavailable members and connection loss |
+| Backup/restore | Matching Origin SQLite/LINK keys, N1 recovery state and credentials restored on independent targets; no claim that SQLite contains file bytes |
+| Migration | Whole retained-reference inventory; copy/full readback SHA-256; resumable journal; final write pause/delta/cutover; source retention and post-cutover recovery |
+| Packaging | Matching product/version/frontend, clean installation and independent signed updates; paired rollback before new work; no original-MX package accepted |
+| Dependencies | Review changes against the original lockfile, reconcile cache-driven version selections and qualify the final locked graph on supported targets |
+| Human acceptance | Maintainer reviews populated Origin UI and failures; explicit decision on documented remaining limits |
+
+100 API users are not 100 graphical Office renderers. A larger overload test
+checks safe rejection/recovery, not an undocumented 1,000-user capacity promise.
+Existing large-workbook/browser limitations remain unless separately fixed and
+verified. Same-disk EC directories do not establish independent disk redundancy.
+
+## Release decision
+
+Only after the required gates have explicit outcomes may the maintainer authorize
+an Origin release candidate. Publishing RC.1 or making the repository public must
+not happen automatically after a build, commit, push, tag or successful subtest.

@@ -216,7 +216,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .map(ToString::to_string)
         .unwrap_or_else(|| "127.0.0.1".to_string());
 
-    let http_port_value = server_section.get("http_port").unwrap_or("20001");
+    let http_port_value = server_section.get("http_port").unwrap_or("20011");
 
     let http_port = http_port_value.parse::<u16>().unwrap_or_else(|error| {
         crate::fatal_error!(
@@ -229,7 +229,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         )
     });
 
-    let https_port_value = server_section.get("https_port").unwrap_or("21001");
+    let https_port_value = server_section.get("https_port").unwrap_or("21011");
 
     let https_port = https_port_value.parse::<u16>().unwrap_or_else(|error| {
         crate::fatal_error!(
@@ -259,7 +259,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     let db_path = database_section
         .get("db_path")
         .map(ToString::to_string)
-        .unwrap_or_else(|| "lux.db".to_string());
+        .unwrap_or_else(|| "mx-origin.db".to_string());
 
     let pool_max_size_value = database_section.get("pool_max_size").unwrap_or("16");
 
@@ -503,9 +503,13 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         });
 
     let max_concurrent_uploads = upload_concurrency(n1_section.get("max_concurrent_uploads"))
-        .unwrap_or_else(|| crate::fatal_error!(
-            "'[n1] max_concurrent_uploads' must be an integer between 1 and 64",
-            "static", "CONFIG"));
+        .unwrap_or_else(|| {
+            crate::fatal_error!(
+                "'[n1] max_concurrent_uploads' must be an integer between 1 and 64",
+                "static",
+                "CONFIG"
+            )
+        });
     let multipart_part_size_mb_value = n1_section.get("multipart_part_size_mb").unwrap_or("16");
 
     let multipart_part_size_mb = multipart_part_size_mb_value
@@ -639,7 +643,11 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 });
 
 fn upload_concurrency(value: Option<&str>) -> Option<usize> {
-    value.unwrap_or("8").parse::<usize>().ok().filter(|v| (1..=64).contains(v))
+    value
+        .unwrap_or("8")
+        .parse::<usize>()
+        .ok()
+        .filter(|v| (1..=64).contains(v))
 }
 
 #[cfg(test)]

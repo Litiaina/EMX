@@ -34,9 +34,9 @@ impl Default for UpdateConfig {
             format: 1,
             root: PathBuf::new(),
             deployment_dir: PathBuf::new(),
-            service: "mx.service".into(),
+            service: "mx-origin.service".into(),
             scope: "user".into(),
-            repository: "Litiaina/MX".into(),
+            repository: "Litiaina/MX-Origin".into(),
             channel: "rc".into(),
             trusted_keys: BTreeMap::new(),
             check_interval_seconds: 21600,
@@ -189,8 +189,8 @@ impl UpdateConfig {
         })
     }
     pub fn live(&self) -> Result<LiveConfig, String> {
-        let ini = ini::Ini::load_from_file(self.deployment_dir.join("mx.config"))
-            .map_err(|e| format!("Cannot read deployment mx.config: {e}"))?;
+        let ini = ini::Ini::load_from_file(self.deployment_dir.join("mx-origin.config"))
+            .map_err(|e| format!("Cannot read deployment mx-origin.config: {e}"))?;
         let resolve = |path: &str| {
             let path = PathBuf::from(path);
             if path.is_absolute() {
@@ -246,11 +246,11 @@ pub struct LiveConfig {
     pub health_url: String,
 }
 pub fn server_config() -> Result<Option<UpdateConfig>, String> {
-    let explicit = std::env::var_os("MX_UPDATE_CONFIG");
+    let explicit = std::env::var_os("MX_ORIGIN_UPDATE_CONFIG");
     let path = explicit
         .clone()
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("mx-updates.json"));
+        .unwrap_or_else(|| PathBuf::from("mx-origin-updates.json"));
     if !path.exists() && explicit.is_none() {
         return Ok(None);
     }

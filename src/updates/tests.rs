@@ -24,13 +24,13 @@ fn fixture() -> (UpdateConfig, Ed25519KeyPair, PathBuf) {
 fn manifest() -> Manifest {
     Manifest {
         format: 1,
-        product: "litiaina-mx".into(),
+        product: "litiaina-mx-origin".into(),
         version: "1.0.0-rc.2".into(),
         channel: "rc".into(),
         target: package::target(),
         minimum_updater: 1,
         files: [
-            "litiaina-mx",
+            "litiaina-mx-origin",
             "LICENSE",
             "frontend/dist/index.html",
             "frontend/dist/mx-release.json",
@@ -71,6 +71,22 @@ fn signed_metadata_rejects_tampering_untrusted_keys_and_wrong_platform() {
     m.target = "unrelated-platform".into();
     assert!(package::verify(&config, &sign(&key, &m)).is_err());
 }
+
+#[test]
+fn origin_rejects_an_authentically_signed_original_mx_package() {
+    let (config, key, _) = fixture();
+    assert_eq!(config.repository, "Litiaina/MX-Origin");
+    assert_eq!(config.service, "mx-origin.service");
+    let mut original = manifest();
+    original.product = "litiaina-mx".into();
+    assert!(
+        package::verify(&config, &sign(&key, &original))
+            .unwrap_err()
+            .contains("product")
+    );
+    assert!(!package::safe_path("litiaina-mx"));
+    assert!(package::safe_path("litiaina-mx-origin"));
+}
 #[test]
 fn channel_version_and_historical_release_line_are_enforced() {
     let (mut config, key, _) = fixture();
@@ -96,11 +112,11 @@ fn channel_version_and_historical_release_line_are_enforced() {
 fn signed_paths_must_be_unique_regular_release_files_with_bounded_sizes() {
     let (config, key, _) = fixture();
     for path in [
-        "../mx.env",
+        "../mx-origin.env",
         "/etc/passwd",
         "frontend/dist/../../mx.db",
         "frontend\\dist\\index.html",
-        "mx.config",
+        "mx-origin.config",
         "certificates/key.pem",
         "frontend/dist//oops",
         "docs/./bad",
@@ -196,11 +212,15 @@ fn queue_is_durable_idempotent_payload_bound_and_serialized() {
 fn config_is_opt_in_and_rejects_unbounded_units_urls_and_trust() {
     let (mut config, _, _) = fixture();
     config.validate().unwrap();
-    for unit in ["--all", "mx.service;touch bad", "../mx.service"] {
+    for unit in [
+        "--all",
+        "mx-origin.service;touch bad",
+        "../mx-origin.service",
+    ] {
         config.service = unit.into();
         assert!(config.validate().is_err());
     }
-    config.service = "mx.service".into();
+    config.service = "mx-origin.service".into();
     assert!(
         config
             .validate_url("http://127.0.0.1:1234/releases")
@@ -376,7 +396,7 @@ fn version_probes_never_run_inside_a_real_deployment_or_inherit_its_secrets() {
     let script = root.join("version-fixture");
     // Refuse to write anywhere except the uniquely named probe sandbox. Even
     // a regressed test implementation must not create a file in the repo.
-    fs::write(&script,"#!/bin/sh\ncase \"$PWD\" in */mx-version-probe-*) ;; *) exit 42;; esac\n[ -z \"$MX_UPDATE_CONFIG$JWT_SECRET$AUTH_KEYS$N1_MX_SECRET\" ] || exit 43\nmkdir probe-only-output\nprintf 'litiaina-mx 1.0.0-rc.2\\n'\n").unwrap();
+    fs::write(&script,"#!/bin/sh\ncase \"$PWD\" in */mx-version-probe-*) ;; *) exit 42;; esac\n[ -z \"$MX_ORIGIN_UPDATE_CONFIG$JWT_SECRET$AUTH_KEYS$N1_MX_ORIGIN_SECRET\" ] || exit 43\nmkdir probe-only-output\nprintf 'litiaina-mx-origin 1.0.0-rc.2\\n'\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     assert_eq!(

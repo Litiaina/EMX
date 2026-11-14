@@ -21,7 +21,7 @@ use crate::{
 
 const DEFAULT_PRIMARY: &str = "#c94128";
 const DEFAULT_SIDEBAR: &str = "#253429";
-const DEFAULT_DISPLAY_NAME: &str = "MX";
+const DEFAULT_DISPLAY_NAME: &str = "MX Origin";
 const DEFAULT_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
 const DEFAULT_LOGO_URL: &str = "images/system-icon.png";
 const LEGACY_DGS_SUBTITLE: &str = "DGS Information System";

@@ -41,7 +41,7 @@ pub async fn maintenance_gate(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 fn managed(config: &UpdateConfig) -> bool {
-    let current = fs::canonicalize(config.root.join("current/litiaina-mx"));
+    let current = fs::canonicalize(config.root.join("current/litiaina-mx-origin"));
     let running = std::env::current_exe().and_then(fs::canonicalize);
     let frontend = fs::canonicalize(&CONFIG.static_hosting.static_web_path);
     let expected = fs::canonicalize(config.root.join("current/frontend/dist"));
@@ -101,7 +101,7 @@ fn config_for(claims: &Claims) -> Result<&'static UpdateConfig, Response> {
             "Only an MX administrator may manage server updates.",
         ));
     }
-    configuration().map_err(|e|failure(StatusCode::SERVICE_UNAVAILABLE,e))?.ok_or_else(||failure(StatusCode::SERVICE_UNAVAILABLE,"Updates are not configured. The deployment operator must provision mx-updates.json, trusted signing keys and the independent worker."))
+    configuration().map_err(|e|failure(StatusCode::SERVICE_UNAVAILABLE,e))?.ok_or_else(||failure(StatusCode::SERVICE_UNAVAILABLE,"Updates are not configured. The deployment operator must provision mx-origin-updates.json, trusted signing keys and the independent worker."))
 }
 pub async fn status(claims: Claims) -> Response {
     if !claims.can_manage_accounts() {
@@ -110,7 +110,7 @@ pub async fn status(claims: Claims) -> Response {
             "Only an MX administrator may inspect update management.",
         );
     }
-    let config=match configuration(){Ok(Some(c))=>c,Ok(None)=>return Json(json!({"configured":false,"current_version":env!("CARGO_PKG_VERSION"),"message":"Updates are not configured. Ask your deployment operator to provision mx-updates.json and the independent worker. MX continues to work without internet access."})).into_response(),Err(e)=>return failure(StatusCode::SERVICE_UNAVAILABLE,e)};
+    let config=match configuration(){Ok(Some(c))=>c,Ok(None)=>return Json(json!({"configured":false,"current_version":env!("CARGO_PKG_VERSION"),"message":"Updates are not configured. Ask your deployment operator to provision mx-origin-updates.json and the independent worker. MX continues to work without internet access."})).into_response(),Err(e)=>return failure(StatusCode::SERVICE_UNAVAILABLE,e)};
     let state = match store::state(config) {
         Ok(state) => state,
         Err(e) => return failure(StatusCode::SERVICE_UNAVAILABLE, e),

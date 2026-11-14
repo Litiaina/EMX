@@ -9,7 +9,7 @@ assert.ok(onTestDisk(process.env.MX_TEST_ARTIFACTS)||process.env.MX_TEST_ARTIFAC
 const directory=mkdtempSync(join(process.env.MX_TEST_ARTIFACTS,'mx-update-cli-')),results=[];
 const expectedVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 for(const [args,code,includes] of [
- [['--version'],0,`litiaina-mx ${expectedVersion}`],[['-V'],0,`litiaina-mx ${expectedVersion}`],
+ [['--version'],0,`litiaina-mx-origin ${expectedVersion}`],[['-V'],0,`litiaina-mx-origin ${expectedVersion}`],
  [['--help'],0,'--update-worker'],[['-h'],0,'--update-keygen'],
  [['--misspelled-command'],2,'server was not started'],
  [['--update-worker'],1,'Usage:'],[['--update-worker','--config','missing.json'],1,'Cannot read'],

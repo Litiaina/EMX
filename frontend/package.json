@@ -1,7 +1,7 @@
 {
-  "name": "litiaina-mx-frontend",
+  "name": "litiaina-mx-origin-frontend",
   "private": true,
-  "version": "1.0.0-rc.11",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"

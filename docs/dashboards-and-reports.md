@@ -1,10 +1,12 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Dashboards and reports reference
 
 [Documentation index](README.md) · [Project overview](../README.md)
 
 ## Custom Dashboard Builder
 
-MX does not ship with organization-specific dashboard assumptions.
+MX Origin does not ship with organization-specific dashboard assumptions.
 
 A new deployment starts with:
 
@@ -18,7 +20,7 @@ Administrators build the dashboard from Record Structure.
 
 ### Widget types
 
-MX supports:
+MX Origin supports:
 
 ```text
 Summary number / KPI
@@ -43,7 +45,7 @@ Field is not empty
 File Attachment field has files
 ```
 
-The Administrator chooses the fields. MX does not hard-code business meaning into these rules.
+The Administrator chooses the fields. MX Origin does not hard-code business meaning into these rules.
 
 ### Grouping
 
@@ -82,7 +84,7 @@ Not matched     50
 Match rate      50%
 ```
 
-`Action Taken` and `Division` are merely example field names. MX does not require them.
+`Action Taken` and `Division` are merely example field names. MX Origin does not require them.
 
 ### Time-series statistics
 
@@ -135,7 +137,7 @@ Pie and donut charts use count-based values so their slices represent a meaningf
 
 ### Dashboard persistence
 
-Dashboard configuration is stored by MX.
+Dashboard configuration is stored by MX Origin.
 
 Administrators can:
 
@@ -151,7 +153,7 @@ Only configured widgets appear on the dashboard.
 
 ## Reporting and CSV Export
 
-MX performs reporting on the backend instead of fetching the entire records database into the browser.
+MX Origin performs reporting on the backend instead of fetching the entire records database into the browser.
 
 The reporting engine supports:
 

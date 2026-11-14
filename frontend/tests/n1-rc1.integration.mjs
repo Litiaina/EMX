@@ -89,7 +89,7 @@ try{
  const response=await api.post('/noa/v1/fragments',{headers:{Authorization:`Bearer ${token}`},data:{name:`mx-compat-${randomUUID()}`,key:secret,secret:master}});
  assert.ok(response.ok(),`Isolated fragment creation: HTTP ${response.status()}`);
  const fragment=(await response.json()).fragment_hash;
- const credentials=join(directory,'test-fragment.env');await writeFile(credentials,`N1_FRAGMENT_HASH=${fragment}\nN1_MX_SECRET=${secret}\n`,{mode:0o600});
+ const credentials=join(directory,'test-fragment.env');await writeFile(credentials,`N1_FRAGMENT_HASH=${fragment}\nN1_MX_ORIGIN_SECRET=${secret}\n`,{mode:0o600});
  async function suite(script,browsers){
   console.log(`Starting ${script}: ${browsers}`);
   const status=await new Promise((resolve,reject)=>{const test=spawn(process.execPath,['--no-warnings',join(frontend,'tests',script)],{cwd:frontend,env:{...process.env,MX_TEST_ARTIFACTS:directory,MX_TEST_N1_URL:`https://127.0.0.1:${port}`,MX_TEST_N1_CREDENTIALS_FILE:credentials,MX_TEST_OWNED_N1_DIR:engine,MX_TEST_OWNED_N1_PID:String(child.pid),MX_TEST_BROWSERS:browsers},stdio:'inherit'});test.on('error',reject);test.on('exit',code=>resolve(code));});

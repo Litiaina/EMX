@@ -1,3 +1,5 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Calculations and record privacy
 
 [Documentation index](README.md) · [Modules and fields](modules-and-fields.md)
@@ -103,7 +105,7 @@ Important boundaries:
   aggregates are not supported. Formulas depending on linked totals are live,
   read-only, and cannot be searched or sorted as stored columns.
 - Reports use saved scalar inputs, not live linked formulas. Choose the saved
-  source amount when building a report; MX rejects a live linked formula rather
+  source amount when building a report; MX Origin rejects a live linked formula rather
   than silently grouping its missing stored value as zero/empty.
 - Reload/refresh shows source changes. The displayed number is not a permanent
   ledger entry. Detailed CSV exports retain their saved-scalar scope; live
@@ -131,13 +133,13 @@ imported records, not the person named in a spreadsheet cell. Administrators
 retain recovery/configuration access; these settings do not hide data from
 server operators, database administrators or backups.
 
-Privacy is enforced by MX's APIs, including lists, counts, search, filters,
+Privacy is enforced by MX Origin's APIs, including lists, counts, search, filters,
 summaries, history, reports, collaboration links, previews and live updates.
 Sharing a record link does not bypass these controls. Already-issued attachment
 preview URLs recheck current access when used. A downloaded/exported copy cannot
 be recalled by changing permissions later.
 
-For older records, MX uses actual creation history or successful-import evidence.
+For older records, MX Origin uses actual creation history or successful-import evidence.
 It never guesses ownership from the last editor. If creation evidence is missing,
 opting into creator-only visibility leaves that record accessible to
 administrators only. Inspect historical records before enabling this policy.
@@ -145,7 +147,7 @@ Existing module-wide visibility is unchanged unless you opt in.
 
 A calculated field or conditional rule cannot expose a more restricted input
 through a less restricted result. Protect dependent fields first, or remove the
-dependency; MX names the conflicting fields. Mutually exclusive checkboxes must
+dependency; MX Origin names the conflicting fields. Mutually exclusive checkboxes must
 share an access scope. Conditional writable fields and automatic option copies
 also require matching access scopes so a public control cannot silently clear or
 change another person's private value. Hiding a field using a form condition or table-column

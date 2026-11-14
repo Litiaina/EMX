@@ -30,7 +30,7 @@
   let confirmPassword = $state('');
   let failedLogoUrl = $state('');
 
-  const brandName = $derived(deployment.branding.display_name.trim() || 'MX');
+  const brandName = $derived(deployment.branding.display_name.trim() || 'MX Origin');
   const brandSubtitle = $derived(deployment.branding.subtitle.trim());
   const organizationName = $derived(deployment.branding.organization_name.trim());
   const logoUrl = $derived(deployment.branding.logo_url.trim());

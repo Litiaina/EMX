@@ -1,0 +1,12 @@
+[Unit]
+Description=Litiaina MX Origin independent update worker (activation held)
+After=network.target
+# Deliberately NOT PartOf=mx-origin.service: this process must survive stopping MX.
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/mx-origin
+ExecStart=/srv/mx-origin-updater/litiaina-mx-origin --update-worker --config /srv/mx-origin/mx-origin-updates.json
+TimeoutStartSec=infinity
+UMask=0077
+NoNewPrivileges=true

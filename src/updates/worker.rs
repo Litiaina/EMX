@@ -127,7 +127,7 @@ async fn download(config: &UpdateConfig, offer: &Offer, destination: &Path) -> R
     Ok(())
 }
 async fn installed_version(config: &UpdateConfig) -> Result<String> {
-    let binary = config.root.join("current/litiaina-mx");
+    let binary = config.root.join("current/litiaina-mx-origin");
     if binary.exists() {
         package::executable_version(&binary).await
     } else {
@@ -236,7 +236,7 @@ async fn assert_service(config: &UpdateConfig) -> Result<()> {
     let start = systemctl(config, &["show", "--value", "--property=ExecStart"]).await?;
     let expected = config
         .root
-        .join("current/litiaina-mx")
+        .join("current/litiaina-mx-origin")
         .to_string_lossy()
         .to_string();
     if !start.contains(&format!("path={expected} ;")) {
@@ -577,7 +577,7 @@ pub(super) async fn install(
     if before["database_id"].as_str()
         != Some(super::health::database_id(&config.live()?.database)?.as_str())
     {
-        return Err("The running MX database path differs from mx.config. Reconcile deployment configuration and restart MX before updating.".into());
+        return Err("The running MX database path differs from mx-origin.config. Reconcile deployment configuration and restart MX before updating.".into());
     }
     let manifest = package::verify_tree(config, staged)?;
     let current = installed_version(config).await?;
@@ -586,7 +586,8 @@ pub(super) async fn install(
     {
         return Err("Install request is stale or would downgrade/reinstall the current version. Check for updates again.".into());
     }
-    if package::executable_version(&store::slot(config, &staged.slot)?.join("litiaina-mx")).await?
+    if package::executable_version(&store::slot(config, &staged.slot)?.join("litiaina-mx-origin"))
+        .await?
         != manifest.version
     {
         return Err("Candidate executable does not match its signed version.".into());
@@ -885,7 +886,7 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
                 store::progress(config,"verifying","Verifying the package signature and file checksums.",0,0)?;
                 let staged=package::stage(config,&package,expected.as_ref())?;
                 if !package::newer(&staged.version,&installed_version(config).await?)? {return Err("Package is not newer than the installed release. Downgrades and historical 4.x crossgrades are rejected.".into());}
-                if package::executable_version(&store::slot(config,&staged.slot)?.join("litiaina-mx")).await?!=staged.version {return Err("The package executable version differs from its signed release.".into());}
+                if package::executable_version(&store::slot(config,&staged.slot)?.join("litiaina-mx-origin")).await?!=staged.version {return Err("The package executable version differs from its signed release.".into());}
                 store::mutate(config,|s|{s.staged=Some(staged);Ok(())})?;
                 store::terminal(config,"completed","The signed release is verified and staged. The running installation has not changed.",None)?;
                 store::remove(&package)?;

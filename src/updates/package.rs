@@ -94,7 +94,7 @@ pub fn safe_path(path: &str) -> bool {
             .all(|p| !p.is_empty() && p != "." && p != "..")
         && (matches!(
             path,
-            "litiaina-mx" | "LICENSE" | "README.md" | "CHANGELOG.md"
+            "litiaina-mx-origin" | "LICENSE" | "README.md" | "CHANGELOG.md"
         ) || path.starts_with("frontend/dist/")
             || path.starts_with("docs/")
             || path.starts_with("assets/"))
@@ -119,7 +119,7 @@ pub fn verify(config: &UpdateConfig, signed: &SignedRelease) -> Result<Manifest>
     let manifest: Manifest =
         serde_json::from_slice(&payload).map_err(|e| format!("Invalid signed release: {e}"))?;
     if manifest.format != FORMAT
-        || manifest.product != "litiaina-mx"
+        || manifest.product != "litiaina-mx-origin"
         || manifest.minimum_updater > FORMAT
         || manifest.target != target()
     {
@@ -159,7 +159,7 @@ pub fn verify(config: &UpdateConfig, signed: &SignedRelease) -> Result<Manifest>
         return Err("Release exceeds this deployment's unpacked package safety budget.".into());
     }
     for required in [
-        "litiaina-mx",
+        "litiaina-mx-origin",
         "frontend/dist/index.html",
         "frontend/dist/mx-release.json",
         "LICENSE",
@@ -264,7 +264,7 @@ pub fn verify_tree(config: &UpdateConfig, staged: &Staged) -> Result<Manifest> {
         || manifest
             .files
             .iter()
-            .find(|f| f.path == "litiaina-mx")
+            .find(|f| f.path == "litiaina-mx-origin")
             .is_none_or(|f| f.sha256 != marker.binary_sha256)
         || manifest
             .files
@@ -387,11 +387,13 @@ pub fn stage(
         {
             use std::os::unix::fs::PermissionsExt;
             output
-                .set_permissions(fs::Permissions::from_mode(if name == "litiaina-mx" {
-                    0o755
-                } else {
-                    0o644
-                }))
+                .set_permissions(fs::Permissions::from_mode(
+                    if name == "litiaina-mx-origin" {
+                        0o755
+                    } else {
+                        0o644
+                    },
+                ))
                 .map_err(|e| e.to_string())?;
         }
         output.sync_all().map_err(|e| e.to_string())?;
@@ -472,7 +474,7 @@ pub async fn executable_version(path: &Path) -> Result<String> {
     let output = String::from_utf8(stdout).map_err(|_| "Invalid version output.")?;
     let version = output
         .trim()
-        .strip_prefix("litiaina-mx ")
+        .strip_prefix("litiaina-mx-origin ")
         .ok_or("Candidate has no supported MX version command.")?;
     semver::Version::parse(version).map_err(|_| "Invalid executable version.")?;
     Ok(version.into())
@@ -516,7 +518,7 @@ pub async fn build(source: &Path, key_path: &Path, output: &Path, channel: &str)
     }
     let key = Ed25519KeyPair::from_pkcs8(&fs::read(key_path).map_err(|e| e.to_string())?)
         .map_err(|_| "Invalid Ed25519 PKCS#8 signing key.")?;
-    let version = executable_version(&source.join("litiaina-mx")).await?;
+    let version = executable_version(&source.join("litiaina-mx-origin")).await?;
     fn walk(root: &Path, path: &Path, files: &mut Vec<FileInfo>) -> Result<()> {
         for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
@@ -540,7 +542,7 @@ pub async fn build(source: &Path, key_path: &Path, output: &Path, channel: &str)
             }
             if !kind.is_file() || !safe_path(&name) {
                 return Err(format!(
-                    "Refusing release input {name}: never package mx.env, config, SQLite, TLS or private keys."
+                    "Refusing release input {name}: never package mx-origin.env, config, SQLite, TLS or private keys."
                 ));
             }
             files.push(FileInfo {
@@ -557,7 +559,7 @@ pub async fn build(source: &Path, key_path: &Path, output: &Path, channel: &str)
         version: version.clone(),
         binary_sha256: files
             .iter()
-            .find(|f| f.path == "litiaina-mx")
+            .find(|f| f.path == "litiaina-mx-origin")
             .ok_or("Missing executable.")?
             .sha256
             .clone(),
@@ -577,7 +579,7 @@ pub async fn build(source: &Path, key_path: &Path, output: &Path, channel: &str)
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let manifest = Manifest {
         format: FORMAT,
-        product: "litiaina-mx".into(),
+        product: "litiaina-mx-origin".into(),
         version: version.clone(),
         channel: channel.into(),
         target: target(),
@@ -612,7 +614,7 @@ pub async fn build(source: &Path, key_path: &Path, output: &Path, channel: &str)
     for item in &manifest.files {
         zip.start_file(
             &item.path,
-            options.unix_permissions(if item.path == "litiaina-mx" {
+            options.unix_permissions(if item.path == "litiaina-mx-origin" {
                 0o755
             } else {
                 0o644

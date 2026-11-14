@@ -1,0 +1,14 @@
+[package]
+name = "n1_link"
+version.workspace = true
+edition = "2024"
+description = "LINK (Litiaina Immutable Native Key): N1 identity, placement and immutable shard format"
+
+[dependencies]
+base64.workspace = true
+crc32c.workspace = true
+hex.workspace = true
+hmac.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

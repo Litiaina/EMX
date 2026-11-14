@@ -1,16 +1,18 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Appearance and compact workspaces
 
 [Documentation index](README.md)
 
 This design is an **unreleased development preview**. Committing or pushing its
-source does not announce RC.11 or change the version of any deployed MX server.
+source does not announce RC.11 or change the version of any deployed MX Origin server.
 
 ## Product theme
 
-MX Sage uses the same visual language as the MX product preview: warm white
+MX Origin Sage uses the same visual language as the MX Origin product preview: warm white
 content, muted sage navigation and board surfaces, dark readable text, and a
 terracotta action/selection accent. Green, amber and red retain their status
-meanings. The MX logo itself is unchanged.
+meanings. The MX Origin logo itself is unchanged.
 
 Dark mode deliberately uses a different, console-inspired palette: neutral
 near-black/charcoal surfaces, clear gray separators and a blue action accent.
@@ -24,7 +26,7 @@ An administrator can explicitly choose the product theme:
 
 1. Open **Administration → Deployment**.
 2. Under **Deployment identity → Appearance → Preset**, select
-   **MX Sage · product theme**.
+   **MX Origin Sage · product theme**.
 3. Choose the required corner style, density and default light/dark/system mode.
 4. Choose **Save identity**. Upload limits and the existing logo are preserved.
 
@@ -74,7 +76,7 @@ appearance. In a module without configured workspace tabs, use its existing
 
 These settings affect only your view. They do not change field types, stored
 record values, other users' views, permissions or exports. If another window
-changes the same module's preferences, MX rejects the stale save and asks you to
+changes the same module's preferences, MX Origin rejects the stale save and asks you to
 reload. Unsaved appearance/module-creation drafts require confirmation before
 outside-click, Escape or Close discards them. The module browser itself can close
 with Escape or a click outside and returns focus to its opener.
@@ -85,7 +87,7 @@ Long values wrap or use the existing internal scroll surfaces; enlargement is
 not implemented by shrinking the workspace or truncating data.
 
 New views/dialogs use short entrance fades with no delayed exit, scroll animation
-or duplicate mounted views. Both the OS **Reduce motion** setting and MX's own
+or duplicate mounted views. Both the OS **Reduce motion** setting and MX Origin's own
 reduced-motion setting disable these effects.
 
 Color-token contrast tests and real-browser reflow checks support local review;
@@ -95,7 +97,7 @@ text sizes before adopting a new frontend.
 
 ## Local verification and release boundary
 
-Source changes stay in the original MX repository. Generated bundles, test
+Source changes stay in the original MX Origin repository. Generated bundles, test
 databases, browser profiles and the populated preview stay on the project HDD.
 The published frontend, release assets and production deployments are not replaced.
 See [TESTING.md](../TESTING.md) for the final local evidence and known limits.

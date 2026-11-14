@@ -28,7 +28,7 @@ for(const version of [bootstrapVersion,candidateVersion])assert.match(version,/^
 assert.ok(Number(candidateVersion.split('.').at(-1))>Number(bootstrapVersion.split('.').at(-1)),'The candidate must be newer than the preserved bootstrap');
 const brokenVersion=candidateVersion.replace(/\d+$/,value=>String(Number(value)+1));
 const directory=await realpath(await mkdtemp(join(process.env.MX_TEST_ARTIFACTS,'mx-updates-')));
-const deployment=join(directory,'deployment'),root=join(directory,'updates'),configPath=join(directory,'mx-updates.json');
+const deployment=join(directory,'deployment'),root=join(directory,'updates'),configPath=join(directory,'mx-origin-updates.json');
 const id=randomUUID().slice(0,8),unit=`mx-update-test-${id}`,workerUnit=`${unit}-worker`,pathUnit=`${unit}-worker.path`;
 const runtime=join(process.env.XDG_RUNTIME_DIR||`/run/user/${process.getuid()}`,'systemd/user');
 const registered=[],browsers=[],results=[],resources=new Map();let releases=[],interruptDownload=false,failFeed=false,holdFeed=0,api,feed,n1;
@@ -55,9 +55,9 @@ async function verifyBusiness(){for(const record of createdRecords){const curren
 
 try{
  console.log(`Updater artifacts: ${directory}`);
- assert.equal((await exec(process.env.MX_TEST_BINARY,['--version'])).stdout.trim(),`litiaina-mx ${bootstrapVersion}`,'Supply the preserved bootstrap matching MX_TEST_BOOTSTRAP_VERSION, and the newer candidate separately in MX_TEST_CANDIDATE_BINARY.');
+ assert.equal((await exec(process.env.MX_TEST_BINARY,['--version'])).stdout.trim(),`litiaina-mx-origin ${bootstrapVersion}`,'Supply the preserved bootstrap matching MX_TEST_BOOTSTRAP_VERSION, and the newer candidate separately in MX_TEST_CANDIDATE_BINARY.');
  await Promise.all([mkdir(deployment),mkdir(join(root,'slots/bootstrap/frontend/dist'),{recursive:true}),mkdir(join(directory,'worker'))]);
- binary=join(directory,'worker/litiaina-mx');await safeCopy(process.env.MX_TEST_BINARY,binary);await exec('/usr/bin/strip',['--strip-debug',binary]);await safeCopy(binary,join(root,'slots/bootstrap/litiaina-mx'));
+ binary=join(directory,'worker/litiaina-mx-origin');await safeCopy(process.env.MX_TEST_BINARY,binary);await exec('/usr/bin/strip',['--strip-debug',binary]);await safeCopy(binary,join(root,'slots/bootstrap/litiaina-mx-origin'));
  await cp(process.env.MX_TEST_STATIC_SITE_PATH,join(root,'slots/bootstrap/frontend/dist'),{recursive:true,force:true});await copyFile(join(repository,'LICENSE'),join(root,'slots/bootstrap/LICENSE'));
  await symlink('slots/bootstrap',join(root,'current'));
  const key=await exec(binary,['--update-keygen',join(directory,'test-signing.pk8')]);const keys=JSON.parse(key.stdout.match(/trusted_keys: (\{[^\n]+\})/)[1]);
@@ -66,7 +66,9 @@ try{
  // never copy the production private key into this updater deployment.
  if(process.env.MX_TEST_CANDIDATE_PACKAGE){
    assert.ok(allowedPath(process.env.MX_TEST_CANDIDATE_PACKAGE));
-   const publisher=await json(join(repository,'deploy/mx-release-signing-public-key.json'));
+   assert.ok(process.env.MX_TEST_PUBLISHER_KEYS,'Origin candidate checks require explicitly provided Origin publisher public keys; never inherit MX trust');
+   assert.ok(allowedPath(process.env.MX_TEST_PUBLISHER_KEYS));
+   const publisher=await json(process.env.MX_TEST_PUBLISHER_KEYS);
    Object.assign(keys,publisher.trusted_keys);
  }
  n1=await startN1Fixture();
@@ -78,12 +80,12 @@ try{
    if(interruptDownload){const stream=createReadStream(resource.path,{end:1024*1024});stream.pipe(res,{end:false});stream.on('end',()=>res.destroy());}else{createReadStream(resource.path).pipe(res);}
  }catch(error){res.destroy(error);}});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));feed={server,origin:`http://127.0.0.1:${server.address().port}`};
  const port=await freePort(),redirect=await freePort();origin=`https://127.0.0.1:${port}`;signup=randomUUID();const password=`Test-only!${randomUUID()}`;
- await writeFile(join(deployment,'mx.env'),`JWT_SECRET=${randomUUID()}${randomUUID()}\nAUTH_KEYS=${signup}\nN1_MX_SECRET=unused-isolated-test\n`,{mode:0o600});
- await writeFile(join(deployment,'mx.config'),`[server]\nhost=127.0.0.1\nhttp_port=${redirect}\nhttps_port=${port}\ncert_path=${join(deployment,'cert.pem')}\nkey_path=${join(deployment,'key.pem')}\n[database]\ndb_path=${join(deployment,'test.db')}\npool_max_size=8\npool_min_idle=2\n[jwt_token_config]\nlogin_token_expiration=900\nrefresh_token_expiration=2592000\n[static_site_hosting]\nstatic_site_path=${join(root,'current/frontend/dist')}\n[n1]\nbase_url=${n1.url}\nfragment=isolated-no-external-storage\ninsecure_tls=true\n`);
+ await writeFile(join(deployment,'mx-origin.env'),`JWT_SECRET=${randomUUID()}${randomUUID()}\nAUTH_KEYS=${signup}\nN1_MX_ORIGIN_SECRET=unused-isolated-test\n`,{mode:0o600});
+ await writeFile(join(deployment,'mx-origin.config'),`[server]\nhost=127.0.0.1\nhttp_port=${redirect}\nhttps_port=${port}\ncert_path=${join(deployment,'cert.pem')}\nkey_path=${join(deployment,'key.pem')}\n[database]\ndb_path=${join(deployment,'test.db')}\npool_max_size=8\npool_min_idle=2\n[jwt_token_config]\nlogin_token_expiration=900\nrefresh_token_expiration=2592000\n[static_site_hosting]\nstatic_site_path=${join(root,'current/frontend/dist')}\n[n1]\nbase_url=${n1.url}\nfragment=isolated-no-external-storage\ninsecure_tls=true\n`);
  await exec('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(deployment,'key.pem'),'-out',join(deployment,'cert.pem'),'-days','1','-subj','/CN=localhost']);
  config={format:1,root,deployment_dir:deployment,service:`${unit}.service`,scope:'user',repository:'Litiaina/aris',channel:'rc',trusted_keys:keys,feed_url:`${feed.origin}/releases`,allow_loopback_http:true,notice_seconds:0,health_timeout_seconds:8,drain_timeout_seconds:30,check_interval_seconds:21600};await writeFile(configPath,JSON.stringify(config,null,2));
  const definitions={
-  [`${unit}.service`]:`[Unit]\nDescription=Disposable MX update test ${id}\n[Service]\nType=simple\nWorkingDirectory=${deployment}\nEnvironment=MX_UPDATE_CONFIG=${configPath}\nEnvironment=TMPDIR=${process.env.TMPDIR}\nEnvironment=RUST_LOG=warn\nExecStart=${join(root,'current/litiaina-mx')}\nTimeoutStopSec=30\n`,
+  [`${unit}.service`]:`[Unit]\nDescription=Disposable MX update test ${id}\n[Service]\nType=simple\nWorkingDirectory=${deployment}\nEnvironment=MX_ORIGIN_UPDATE_CONFIG=${configPath}\nEnvironment=TMPDIR=${process.env.TMPDIR}\nEnvironment=RUST_LOG=warn\nExecStart=${join(root,'current/litiaina-mx-origin')}\nTimeoutStopSec=30\n`,
   // Compress many intentional fault jobs into seconds without the host's
   // default five-start burst limit masking the application assertions. This
   // fixture-only setting does not change the deployment unit templates.
@@ -109,17 +111,17 @@ try{
  if(candidateBinary){
    assert.ok(allowedPath(candidateBinary));
    assert.ok(allowedPath(process.env.MX_TEST_CANDIDATE_STATIC_SITE_PATH));
-   assert.equal((await exec(candidateBinary,['--version'])).stdout.trim(),`litiaina-mx ${candidateVersion}`);
+   assert.equal((await exec(candidateBinary,['--version'])).stdout.trim(),`litiaina-mx-origin ${candidateVersion}`);
  }else{
  const candidate=join(directory,'candidate-source');await mkdir(candidate);await cp(join(repository,'src'),join(candidate,'src'),{recursive:true});
  const toml=(await readFile(join(repository,'Cargo.toml'),'utf8')).replace(/(^version\s*=\s*")[^"]+/m,(_all,prefix)=>`${prefix}${candidateVersion}`);
- const lock=(await readFile(join(repository,'Cargo.lock'),'utf8')).replace(/(name = "litiaina-mx"\nversion = ")[^"]+/,(_all,prefix)=>`${prefix}${candidateVersion}`);await writeFile(join(candidate,'Cargo.toml'),toml);await writeFile(join(candidate,'Cargo.lock'),lock);
+ const lock=(await readFile(join(repository,'Cargo.lock'),'utf8')).replace(/(name = "litiaina-mx-origin"\nversion = ")[^"]+/,(_all,prefix)=>`${prefix}${candidateVersion}`);await writeFile(join(candidate,'Cargo.toml'),toml);await writeFile(join(candidate,'Cargo.lock'),lock);
  const buildLog=await import('node:fs/promises').then(fs=>fs.open(join(directory,'candidate-build.log'),'w'));
  const candidateTarget=process.env.CARGO_TARGET_DIR||'/mnt/ST1000LM049/build/target';
  await new Promise((resolve,reject)=>{const child=spawn('/home/altear/.cargo/bin/cargo',['build','--offline','--locked','--manifest-path',join(candidate,'Cargo.toml')],{env:{...process.env,CARGO_TARGET_DIR:candidateTarget,CARGO_BUILD_JOBS:'3'},stdio:['ignore',buildLog.fd,buildLog.fd]});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(`Candidate compilation failed: ${code}; see ${directory}/candidate-build.log`)));});await buildLog.close();
- candidateBinary=join(candidateTarget,'debug/litiaina-mx');
+ candidateBinary=join(candidateTarget,'debug/litiaina-mx-origin');
  }
- const release=join(directory,`release-${candidateVersion}`);await mkdir(release);await safeCopy(candidateBinary,join(release,'litiaina-mx'));await exec('/usr/bin/strip',['--strip-debug',join(release,'litiaina-mx')]);
+ const release=join(directory,`release-${candidateVersion}`);await mkdir(release);await safeCopy(candidateBinary,join(release,'litiaina-mx-origin'));await exec('/usr/bin/strip',['--strip-debug',join(release,'litiaina-mx-origin')]);
  if(process.env.MX_TEST_CANDIDATE_STATIC_SITE_PATH){await mkdir(join(release,'frontend'));await cp(process.env.MX_TEST_CANDIDATE_STATIC_SITE_PATH,join(release,'frontend/dist'),{recursive:true});}
  else{await cp(join(root,'slots/bootstrap/frontend'),join(release,'frontend'),{recursive:true});}
  await copyFile(join(repository,'LICENSE'),join(release,'LICENSE'));
@@ -147,8 +149,8 @@ try{
  // the wrong actual MX version. It must fail readiness and restore the backup.
  const badSource=join(directory,`release-${brokenVersion}`);await mkdir(badSource);await cp(join(release,'frontend'),join(badSource,'frontend'),{recursive:true});await copyFile(join(repository,'LICENSE'),join(badSource,'LICENSE'));
  const migration=`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync('test.db');db.exec('CREATE TABLE IF NOT EXISTS candidate_migration_probe(value TEXT); INSERT INTO candidate_migration_probe VALUES (1)');db.close();`;
- const wrapper=`#!/bin/sh\nif [ "$1" = "--version" ] || [ "$1" = "-V" ]; then printf 'litiaina-mx ${brokenVersion}\\n'; exit 0; fi\n'${process.execPath}' --no-warnings --input-type=module -e '${migration.replaceAll("'","'\\''")}'\nexec '${join(release,'litiaina-mx')}'\n`;
- await writeFile(join(badSource,'litiaina-mx'),wrapper,{mode:0o755});const bad=await bundle(badSource,brokenVersion);
+ const wrapper=`#!/bin/sh\nif [ "$1" = "--version" ] || [ "$1" = "-V" ]; then printf 'litiaina-mx-origin ${brokenVersion}\\n'; exit 0; fi\n'${process.execPath}' --no-warnings --input-type=module -e '${migration.replaceAll("'","'\\''")}'\nexec '${join(release,'litiaina-mx-origin')}'\n`;
+ await writeFile(join(badSource,'litiaina-mx-origin'),wrapper,{mode:0o755});const bad=await bundle(badSource,brokenVersion);
  const uploadUid=randomUUID();const upload=await api.post(`/mx/v1/admin/updates/package?operation_uid=${uploadUid}`,{headers:{Authorization:`Bearer ${user.access_token}`,'Content-Type':'application/octet-stream'},data:await readFile(bad.path),timeout:120000});assert.equal(upload.status(),202,await upload.text());await done(uploadUid);await idle();assert.equal((await state()).staged.version,brokenVersion);passed('signed offline upload stages independently of an external release feed');
  const concurrent=await Promise.all(Array.from({length:8},async()=>{const uid=randomUUID();const result=await call('/mx/v1/admin/updates/install','POST',{operation_uid:uid,version:brokenVersion},undefined,[202,409,503]);return {uid,status:result.status};}));assert.equal(concurrent.filter(r=>r.status===202).length,1);const winner=concurrent.find(r=>r.status===202);await done(winner.uid,'rolled_back');await idle();
  assert.equal((await call('/mx/v1/system/update-health','GET',undefined,null)).body.version,candidateVersion);assert.equal(await savedRecords(),9);let db=new DatabaseSync(join(deployment,'test.db'),{readOnly:true});assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE name='candidate_migration_probe'").get().count,0);db.close();await verifyBusiness();passed('eight simultaneous install requests have one winner; failed post-migration readiness restores both prior binary/frontend and the latest pre-update SQLite snapshot');

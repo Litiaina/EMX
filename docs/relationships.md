@@ -1,3 +1,5 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Relationships and automatic values
 
 [Documentation index](README.md) · [Getting started](getting-started.md)
@@ -34,7 +36,7 @@ In Employees, create **Name** as Text and **Classification** as Text or Select.
 Create at least one test employee record. Administrators and operators must have
 appropriate access to both Employees and the destination module.
 
-These employee records are separate from MX sign-in accounts. A module can be
+These employee records are separate from MX Origin sign-in accounts. A module can be
 named Users, but that does not make it the built-in Accounts administration page.
 
 ## Method A: display Classification automatically with a Lookup
@@ -108,7 +110,7 @@ It controls **how many records one relationship cell can select**:
 - **Unchecked:** one issuer/employee for this Inventory record.
 - **Checked:** several issuers/employees in that same cell.
 
-It does **not** control how many people can use MX, edit a module, or edit records
+It does **not** control how many people can use MX Origin, edit a module, or edit records
 concurrently. It is not a permission setting.
 
 Leave it unchecked for one employee → one classification. Editable auto-fill

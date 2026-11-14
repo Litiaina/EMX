@@ -102,7 +102,7 @@ try {
   const objectCount=mx.n1.objects.size;
   await mx.restart();assert.equal((await call(policyPath)).record_max_size_bytes,80*1024**2);assert.equal(mx.n1.objects.size,objectCount);
   await setLimits(null);assert.equal((await call(policyPath)).record_max_size_bytes,100*1024**2);
-  results.checks.push('Real 66 MiB file accepted above old 50 MiB UI ceiling; multipart N1 storage/download hash; override survives restart; Server default restores mx.config value');
+  results.checks.push('Real 66 MiB file accepted above old 50 MiB UI ceiling; multipart N1 storage/download hash; override survives restart; Server default restores mx-origin.config value');
 
   await setLimits(0,0);await mx.restart();
   assert.equal((await call(policyPath)).record_max_size_bytes,0);
@@ -180,15 +180,15 @@ try {
     console.log(`${engine}: actual 66 MiB record upload and live limits passed`);await context.close();await browser.close();
   }
   await setLimits(null);
-  const configuration=await readFile(join(mx.directory,'mx.config'),'utf8');
-  await writeFile(join(mx.directory,'mx.config'),configuration.replace('attachment_max_size_mb=100','attachment_max_size_mb=70'));
+  const configuration=await readFile(join(mx.directory,'mx-origin.config'),'utf8');
+  await writeFile(join(mx.directory,'mx-origin.config'),configuration.replace('attachment_max_size_mb=100','attachment_max_size_mb=70'));
   assert.equal((await call(policyPath)).record_max_size_bytes,100*1024**2,'Editing the file is not falsely reported as live reload');
   await mx.restart();assert.equal((await call(policyPath)).record_max_size_bytes,70*1024**2,'Restart loads the edited startup fallback');
   assert.equal((await get(apiRecord.uid)).attached_files[0].size,bytes.length,'Changing policy never removes existing attachments');
-  results.checks.push('mx.config edits require restart; restart loads the actual edited value; existing attachments survive lower limits');
-  const changedConfig=await readFile(join(mx.directory,'mx.config'),'utf8');await writeFile(join(mx.directory,'mx.config'),changedConfig.replace('attachment_max_size_mb=70','attachment_max_size_mb=0').replace('collaboration_file_max_size_mb=100','collaboration_file_max_size_mb=0'));
+  results.checks.push('mx-origin.config edits require restart; restart loads the actual edited value; existing attachments survive lower limits');
+  const changedConfig=await readFile(join(mx.directory,'mx-origin.config'),'utf8');await writeFile(join(mx.directory,'mx-origin.config'),changedConfig.replace('attachment_max_size_mb=70','attachment_max_size_mb=0').replace('collaboration_file_max_size_mb=100','collaboration_file_max_size_mb=0'));
   await setLimits(null,null);await mx.restart();assert.equal((await call(policyPath)).record_max_size_bytes,0);assert.equal((await call('/mx/v1/collaboration/channels')).file_max_size_bytes,0);
-  results.checks.push('mx.config accepts 0 as an uncapped startup fallback for both upload contexts');
+  results.checks.push('mx-origin.config accepts 0 as an uncapped startup fallback for both upload contexts');
   assert.deepEqual(mx.n1.failures,[]);results.passed=true;
 }catch(error){results.error=error.stack;if(inspected&&!inspected.isClosed())await inspected.screenshot({path:join(mx.directory,'upload-limits-failure.png')}).catch(()=>{});throw error;}
 finally{await writeFile(join(mx.directory,'upload-limits-results.json'),JSON.stringify(results,null,2));await Promise.all(browsers.map(browser=>browser.close().catch(()=>{})));await mx.close();}

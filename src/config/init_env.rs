@@ -8,7 +8,7 @@ pub fn create_env_file(path: &str) -> io::Result<()> {
     writeln!(file, "AUTH_KEYS=")?;
 
     // Secret for the dedicated N1 MX fragment.
-    writeln!(file, "N1_MX_SECRET=")?;
+    writeln!(file, "N1_MX_ORIGIN_SECRET=")?;
 
     Ok(())
 }

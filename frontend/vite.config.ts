@@ -6,7 +6,7 @@ import { brotliDecompressSync, gzipSync } from 'node:zlib';
 
 export default defineConfig(({ mode }) => {
   const environment = loadEnv(mode, '.', 'MX_');
-  const backendOrigin = environment.MX_BACKEND_ORIGIN || 'https://127.0.0.1:21001';
+  const backendOrigin = environment.MX_BACKEND_ORIGIN || 'https://127.0.0.1:21011';
 
   return {
     cacheDir: process.env.MX_TEST_CACHE_DIR || 'node_modules/.vite',
@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => {
       }
     }],
     build: {
-      outDir: 'dist',
+      outDir: process.env.MX_ORIGIN_DIST_DIR || 'dist',
       emptyOutDir: true,
       rolldownOptions: { input: { main: 'index.html', office: 'office/index.html', attachment: 'office/attachment.html' } }
     },

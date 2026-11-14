@@ -163,17 +163,17 @@ struct WriterState {
 }
 
 #[derive(Default)]
-struct WriteQueue(Mutex<WriterState>);
+pub(crate) struct WriteQueue(Mutex<WriterState>);
 
 // Reserve progress for delivery without paying a 100-recipient transaction
 // after EVERY foreground commit on rotational storage. This is a scheduling
 // bound, not a change to durability, transaction size or endpoint deadlines.
 const FOREGROUND_TURNS_PER_DELIVERY: usize = 4;
 
-struct WriteTurn<'a>(&'a WriteQueue);
+pub(crate) struct WriteTurn<'a>(&'a WriteQueue);
 
 impl WriteQueue {
-    fn enter(&self) -> WriteTurn<'_> {
+    pub(crate) fn enter(&self) -> WriteTurn<'_> {
         self.enter_kind(false)
     }
 

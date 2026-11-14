@@ -1,3 +1,27 @@
+# MX Origin changelog
+
+## Unreleased — 1.0.0 development
+
+No MX Origin release, stable qualification, release candidate, release assets or
+release tag has been created. The repository is private. Publishing RC.1 or
+changing repository visibility requires separate explicit approval.
+
+- Preserve the complete original MX Git ancestry and release tags as provenance.
+- Establish an independent executable, configuration, update-product identity and
+  release-feed repository. Original MX and N1 Lite remain unchanged.
+- Begin direct native N1 LINK integration using a pinned public client; no M1.
+- Add an Origin-only SQLite lifecycle catalogue and read-only native inspection.
+- Hold normal server startup and update activation before any configuration/DB
+  access until workspace storage integration and qualification are complete.
+- Do not implement or imply an automatic original-MX storage migration.
+
+See [implementation status](docs/origin-status.md) and [qualification gates](docs/origin-qualification.md).
+
+## Preserved original MX changelog
+
+The entries below belong to original MX, not MX Origin. They are retained with
+the original source history; inherited fixes do not qualify the LINK backend.
+
 # Changelog
 
 This file records user-visible changes to Litiaina MX. Release dates use the

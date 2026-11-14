@@ -18,7 +18,7 @@ export async function startLiveN1(directory) {
     const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)];
   }));
   const fragment = credentials.N1_FRAGMENT_HASH || createHash('sha256').update(credentials.N1_FRAGMENT).digest('hex');
-  const secret = credentials.N1_MX_SECRET;
+  const secret = credentials.N1_MX_ORIGIN_SECRET;
   assert.ok(secret, 'Missing test fragment secret');
   const api = await request.newContext({ baseURL: upstream.origin, ignoreHTTPSErrors: true, timeout: 60000 });
   const auth = await api.post('/noa/v1/auth/fragment', { data: { fragment, secret, read: true, write: true, modify: true, delete: true, expires_in: 3600 } });

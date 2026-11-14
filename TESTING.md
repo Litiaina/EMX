@@ -1,4 +1,16 @@
-# MX validation
+# MX Origin testing — development, unreleased
+
+MX Origin targets `1.0.0`; no Origin release or RC.1 exists. The repository remains
+private pending explicit release approval. See [Origin qualification gates](docs/origin-qualification.md)
+and [current implementation status](docs/origin-status.md). All new build outputs,
+fixtures, databases, browser profiles and reports belong on a verified mounted HDD,
+never in the source checkout or an unmounted mountpoint.
+
+Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
+The results below are **inherited MX evidence**, not tests of Origin's direct N1
+LINK implementation. They must not be presented as a 100-user Origin pass.
+
+## Preserved original MX testing record
 
 Historical hold/unreleased statements below describe the dated attempts in
 which they were recorded. Final RC.11 release checks are listed first.

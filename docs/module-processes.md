@@ -1,6 +1,8 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Module processes
 
-Available in **MX 1.0.0-rc.9**. Processes are opt-in; upgrading does not enable
+Available in **MX Origin 1.0.0-rc.9**. Processes are opt-in; upgrading does not enable
 one for an existing module.
 
 A module still owns its records, fields, permissions, relationships and files.
@@ -8,7 +10,7 @@ An optional **process** adds controlled stages and actions on those records.
 For example, an opportunity can move from Lead to Proposal to Won, while a
 purchase request can move from Draft to Awaiting review to Approved.
 
-This is a reusable process foundation, not a claim that MX already implements a
+This is a reusable process foundation, not a claim that MX Origin already implements a
 complete CRM, ERP or financial accounting suite. Purpose labels describe the
 configuration; they do not install hidden business logic.
 

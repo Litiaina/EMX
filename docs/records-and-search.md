@@ -1,3 +1,5 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # Records and search reference
 
 [Documentation index](README.md) · [Project overview](../README.md)
@@ -6,7 +8,7 @@
 
 Record browsing defaults to **Pages**. In **View**, choose **Continuous scroll**
 when you prefer a bounded scrolling window. Existing saved view choices are
-preserved per MX account and module in this browser. A fresh deployment has no
+preserved per MX Origin account and module in this browser. A fresh deployment has no
 starter module or records; these choices apply after an administrator creates
 your modules and fields.
 
@@ -61,7 +63,7 @@ than interpreting the placeholder `total: 0` / empty summaries as fresh totals.
 
 ## File Attachment Is a Normal Field Type
 
-MX does **not** require one permanent built-in attachment area.
+MX Origin does **not** require one permanent built-in attachment area.
 
 `File Attachment` is an ordinary Record Structure type.
 
@@ -105,7 +107,7 @@ Because attachment fields are part of Record Structure, the same schema drives:
 
 ## Record Model
 
-MX keeps the internal identity of a record small and stable.
+MX Origin keeps the internal identity of a record small and stable.
 
 Business values are stored separately and interpreted using Record Structure.
 
@@ -205,7 +207,7 @@ Universal Search searches active fields marked `Searchable` and attachment filen
 
 Queries can use dynamic field UIDs for field-specific filtering.
 
-MX supports server-side:
+MX Origin supports server-side:
 
 - search;
 - filtering;

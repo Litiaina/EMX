@@ -6,13 +6,13 @@ pub fn init_default_config<P: AsRef<Path>>(path: P) -> io::Result<()> {
 
     conf.with_section(Some("server"))
         .set("host", "127.0.0.1")
-        .set("http_port", "20001")
-        .set("https_port", "21001")
+        .set("http_port", "20011")
+        .set("https_port", "21011")
         .set("cert_path", "")
         .set("key_path", "");
 
     conf.with_section(Some("database"))
-        .set("db_path", "mx.db")
+        .set("db_path", "mx-origin.db")
         .set("pool_max_size", "16")
         .set("pool_min_idle", "4")
         .set("pool_connection_timeout_seconds", "10")

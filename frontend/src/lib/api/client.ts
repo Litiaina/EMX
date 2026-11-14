@@ -1,7 +1,7 @@
 import type { AuthResponse } from './types';
 
-const ACCESS_TOKEN_KEY = 'mx_access_token';
-const REFRESH_TOKEN_KEY = 'mx_refresh_token';
+const ACCESS_TOKEN_KEY = 'mx_origin_access_token';
+const REFRESH_TOKEN_KEY = 'mx_origin_refresh_token';
 export const AUTH_EXPIRED_EVENT = 'mx:auth-expired';
 
 let refreshPromise: Promise<string> | null = null;

@@ -35,5 +35,5 @@ export async function checkBuiltAssets(directory) {
   return {passed:true,assets:manifest.assets.length,cache:manifest.cache};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  console.log(JSON.stringify(await checkBuiltAssets(process.argv[2]||'dist')));
+  console.log(JSON.stringify(await checkBuiltAssets(process.argv[2]||process.env.MX_ORIGIN_DIST_DIR||'dist')));
 }

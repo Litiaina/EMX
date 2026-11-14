@@ -242,7 +242,7 @@ describe('upload progress deadlines', () => {
 
 describe('session survival during an outage', () => {
   it('retains live-document authorization when browser session storage disappears', async () => {
-    sessionStorage.removeItem('mx_access_token');sessionStorage.removeItem('mx_refresh_token');
+    sessionStorage.removeItem('mx_origin_access_token');sessionStorage.removeItem('mx_origin_refresh_token');
     const fetcher=vi.fn(async(_path: string,_options: {headers: Headers})=>json({ok:true}));vi.stubGlobal('fetch',fetcher);
     expect(await apiJson('/after-browser-recovery')).toEqual({ok:true});
     expect(fetcher.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer access');
@@ -253,7 +253,7 @@ describe('session survival during an outage', () => {
     const header=vi.spyOn(FakeUpload.prototype,'setRequestHeader');
     const result=apiUploadPart('/parts/recovery',new Blob(['same bytes']));
     FakeUpload.instances[0].onerror?.();
-    sessionStorage.removeItem('mx_access_token');sessionStorage.removeItem('mx_refresh_token');
+    sessionStorage.removeItem('mx_origin_access_token');sessionStorage.removeItem('mx_origin_refresh_token');
     await vi.advanceTimersByTimeAsync(1300);
     FakeUpload.instances[1].responseText='{}';await FakeUpload.instances[1].onload?.();await result;
     expect(header.mock.calls.filter(([key])=>key==='Authorization')).toEqual([['Authorization','Bearer access'],['Authorization','Bearer access']]);
@@ -263,7 +263,7 @@ describe('session survival during an outage', () => {
     vi.spyOn(sessionStorage,'removeItem').mockImplementation(()=>{throw new Error('Storage unavailable');});
     vi.spyOn(localStorage,'removeItem').mockImplementation(()=>{throw new Error('Storage unavailable');});
     clearAuthTokens();expect(hasAuthTokens()).toBe(false);
-    expect(sessionStorage.getItem('mx_access_token')).toBe('access');
+    expect(sessionStorage.getItem('mx_origin_access_token')).toBe('access');
     storeAuthTokens({access_token:'replacement',refresh_token:'next'} as never);expect(hasAuthTokens()).toBe(true);
   });
   it('can replace the live session while browser persistence is unavailable', async () => {
@@ -323,7 +323,7 @@ describe('session survival during an outage', () => {
     storeAuthTokens({ access_token: 'replacement', refresh_token: 'replacement-refresh' } as never);
     finish(json({}, 401));
     await assertion;
-    expect(sessionStorage.getItem('mx_access_token')).toBe('replacement');
-    expect(sessionStorage.getItem('mx_refresh_token')).toBe('replacement-refresh');
+    expect(sessionStorage.getItem('mx_origin_access_token')).toBe('replacement');
+    expect(sessionStorage.getItem('mx_origin_refresh_token')).toBe('replacement-refresh');
   });
 });

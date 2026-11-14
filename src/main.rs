@@ -30,11 +30,12 @@ mod config;
 mod db;
 mod macros;
 mod middleware;
+mod origin;
 mod updates;
 mod util;
 
-pub const ENV_FILE: &str = "mx.env";
-pub const CONFIG_FILE: &str = "mx.config";
+pub const ENV_FILE: &str = "mx-origin.env";
+pub const CONFIG_FILE: &str = "mx-origin.config";
 
 #[derive(Debug, Clone, Copy)]
 pub struct Ports {
@@ -66,10 +67,40 @@ async fn main() {
         });
     if arguments.len() == 1 && matches!(arguments[0].as_str(), "--help" | "-h") {
         println!(
-            "Litiaina MX {}\n\nUsage:\n  litiaina-mx                 Start the configured server\n  litiaina-mx --version | -V  Print the built-in version\n  litiaina-mx --help | -h     Show this help\n  litiaina-mx --update-worker --config FILE\n  litiaina-mx --update-keygen PRIVATE_KEY_FILE\n  litiaina-mx --update-package RELEASE_DIRECTORY PRIVATE_KEY_FILE OUTPUT.mxupdate CHANNEL\n\nUpdate setup and safety: docs/updates.md",
+            "Litiaina MX Origin {} — development, unreleased\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nNormal server startup, update activation and package signing are held until\ndirect LINK workspace integration and release qualification are complete.\nSee docs/origin-status.md and docs/origin-qualification.md.",
             env!("CARGO_PKG_VERSION")
         );
         return;
+    }
+    if arguments.as_slice() == ["--origin-status"] {
+        println!("{}", origin::status());
+        return;
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-storage-check")
+    {
+        let result = async {
+            if !matches!(arguments.len(), 3 | 4) {
+                return Err("Use --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]".to_owned());
+            }
+            let secret = std::env::var("N1_MX_ORIGIN_SECRET")
+                .map_err(|_| "N1_MX_ORIGIN_SECRET must be set privately in the environment".to_owned())?;
+            let ca = arguments.get(3).map(Path::new);
+            let client = origin::link::Client::new(arguments[1].clone(), arguments[2].clone(), secret, ca, 1).map_err(|e| e.to_string())?;
+            let inspection = client.inspect().await.map_err(|e| e.to_string())?;
+            println!("{}", serde_json::json!({"product":origin::PRODUCT,"status":origin::STATUS,"inspection":inspection}));
+            Ok::<(),String>(())
+        }.await;
+        if let Err(message) = result {
+            eprintln!("MX Origin read-only N1 check failed: {message}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if let Err(message) = origin::server_gate() {
+        eprintln!("{message}");
+        std::process::exit(2);
     }
     if let Some(result) = updates::cli(arguments.clone()).await {
         if let Err(error) = result {

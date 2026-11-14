@@ -1,0 +1,11 @@
+[Unit]
+Description=Litiaina MX Origin update recovery (activation held)
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=mx-origin-update-worker.service
+
+[Install]
+WantedBy=timers.target

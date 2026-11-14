@@ -1,7 +1,7 @@
 [package]
-name = "litiaina-mx"
-version = "1.0.0-rc.11"
-description = "Self-hosted modular digital workplace platform"
+name = "litiaina-mx-origin"
+version = "1.0.0"
+description = "MX Origin: unreleased self-hosted digital workspace with direct N1 LINK storage"
 edition = "2024"
 
 [profile.release]
@@ -12,6 +12,8 @@ panic = 'abort'
 strip = true
 
 [dependencies]
+n1_native_client = { path = "vendor/n1-client/native_client" }
+n1_link = { path = "vendor/n1-client/link" }
 tokio = { version = "1.44.2", features = ["full"] }
 axum = { version = "0.8.4", features = ["multipart", "ws"] }
 http-body-util = "0.1"

@@ -116,7 +116,7 @@
   async function restoreDefaults() {
     if (!config || !await requestConfirmation({ title: 'Restore MX identity defaults?', description: 'Only this form will be reset. Nothing changes for users until you save the deployment identity.', confirmLabel: 'Restore defaults', tone: 'primary' })) return;
     config = {
-      branding: { display_name: 'MX', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
+      branding: { display_name: 'MX Origin', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
       appearance: { ...DEFAULT_APPEARANCE },
       terminology: { record_singular: 'Record', record_plural: 'Records', dashboard_label: 'Dashboard', administration_label: 'Administration' },
       navigation: { show_dashboard: true, show_records: true, show_quick_actions: true, default_workspace: 'dashboard' },
@@ -147,7 +147,7 @@
         <fieldset><legend>Collaboration</legend><label>Messages per page<input bind:value={config.collaboration.message_page_size} type="number" min="32" max="512" step="32" /></label><p class="muted">MX loads this many recent messages, then automatically fetches older pages as people scroll upward. Default: 256.</p></fieldset>
       </div>
     </div>
-    <section class="identity-preview" style={`--preview-primary:${config.appearance.primary_color};--preview-sidebar:${config.appearance.sidebar_color};`}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'MX'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><div><i></i><i></i><i></i></div></main></section>
+    <section class="identity-preview" style={`--preview-primary:${config.appearance.primary_color};--preview-sidebar:${config.appearance.sidebar_color};`}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'MX Origin'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><div><i></i><i></i><i></i></div></main></section>
   </form>
 {/if}
 

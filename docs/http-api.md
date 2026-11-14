@@ -1,3 +1,5 @@
+> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+
 # HTTP API reference
 
 ## Module workspace presentation (RC.9)
@@ -211,7 +213,7 @@ be replaced after processing starts. DELETE removes the log/staged cells only.
 
 See [operator instructions and safety budgets](importing-records.md).
 
-MX uses the `/mx/v1` API namespace.
+MX Origin uses the `/mx/v1` API namespace.
 
 ### Authentication
 
@@ -325,7 +327,7 @@ GET /mx/v1/reports/user-performance
 GET /mx/v1/reports/export.csv
 ```
 
-The `action-rate` endpoint is schema-driven: its action/group/date fields are supplied dynamically rather than representing hard-coded MX business fields.
+The `action-rate` endpoint is schema-driven: its action/group/date fields are supplied dynamically rather than representing hard-coded MX Origin business fields.
 
 ### Records
 
