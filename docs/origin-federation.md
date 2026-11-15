@@ -83,7 +83,9 @@ Authentication, accounts/security, audit, module creation/listing and account
 grants, preferences and deployment/upload policy have native PostgreSQL
 implementations tested through the existing HTTP contracts. Field creation/schema
 reads/order and core record data, history reads, calculations, search/summaries
-and navigation are also ported. Field updates/archive checks, record trash/restore,
+and navigation are also ported. Module/field settings, non-file archive dependency
+checks and layout/process configuration are ported with transactional revisions
+and evidence. File/storage-layout checks, record trash/restore,
 Collaboration, Drive, reports, imports, notifications, backups, updates and
 their transaction/authorization semantics still need PostgreSQL parity and file
 integration. Unported routes are refused, not redirected to SQLite. The historical

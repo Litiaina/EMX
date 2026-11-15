@@ -5,14 +5,13 @@ use crate::{
         mx::schema::load_module_fields_initialized_db,
     },
     db::connector::{SqliteDatabaseError, with_sql_connection},
-    middleware::auth::{Claims, auth},
+    middleware::auth::Claims,
 };
 use axum::{
     Json, Router,
     extract::Path,
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -50,9 +49,9 @@ pub(crate) struct Layout {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Configuration {
-    revision: i64,
-    layout: Layout,
+pub(crate) struct Configuration {
+    pub revision: i64,
+    pub layout: Layout,
 }
 pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(c) {
@@ -103,13 +102,47 @@ fn text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 fn validate(c: &Connection, module: &str, layout: &Layout) -> rusqlite::Result<()> {
+    let fields = load_module_fields_initialized_db(c, module, false)?;
+    let enabled = if layout.views.iter().any(|v| v.kind == "board") {
+        c.query_row("SELECT COALESCE(json_extract(definition_json,'$.enabled'),0) FROM mx_workflows WHERE module_uid=?1",[module],|r|r.get(0)).optional()?.unwrap_or(false)
+    } else {
+        false
+    };
+    let raw: Option<String> = if layout
+        .views
+        .iter()
+        .any(|v| matches!(v.kind.as_str(), "ledger" | "inventory"))
+    {
+        c.query_row(
+            "SELECT settings_json FROM mx_books WHERE module_uid=?1",
+            [module],
+            |r| r.get(0),
+        )
+        .optional()?
+    } else {
+        None
+    };
+    let books = raw
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(json!({}));
+    validate_catalog(&fields, layout, enabled, &books).map_err(|message| fail("INVALID", message))
+}
+/// Presentation validation over an authoritative backend snapshot. No database I/O.
+pub(crate) fn validate_catalog(
+    fields: &[crate::api::mx::schema::FieldDefinition],
+    layout: &Layout,
+    workflow_enabled: bool,
+    settings: &Value,
+) -> Result<(), String> {
+    fn fail(_: &str, message: impl AsRef<str>) -> String {
+        message.as_ref().to_owned()
+    }
     if layout.views.is_empty() || layout.views.len() > 12 {
         return Err(fail(
             "INVALID",
             "Configure between one and twelve workspace views.",
         ));
     }
-    let fields = load_module_fields_initialized_db(c, module, false)?;
     let public = |key: &str| {
         fields.iter().find(|f| {
             f.key == key
@@ -192,8 +225,7 @@ fn validate(c: &Connection, module: &str, layout: &Layout) -> rusqlite::Result<(
             }
         }
         if view.kind == "board" {
-            let enabled:bool=c.query_row("SELECT COALESCE(json_extract(definition_json,'$.enabled'),0) FROM mx_workflows WHERE module_uid=?1",[module],|r|r.get(0)).optional()?.unwrap_or(false);
-            if !enabled {
+            if !workflow_enabled {
                 return Err(fail(
                     "INVALID",
                     "Configure and enable Process & actions before adding a pipeline board.",
@@ -211,16 +243,6 @@ fn validate(c: &Connection, module: &str, layout: &Layout) -> rusqlite::Result<(
             ));
         }
         if matches!(view.kind.as_str(), "ledger" | "inventory") {
-            let raw: Option<String> = c
-                .query_row(
-                    "SELECT settings_json FROM mx_books WHERE module_uid=?1",
-                    [module],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let settings: Value = raw
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or(json!({}));
             if settings[if view.kind == "ledger" {
                 "accounting"
             } else {
@@ -294,9 +316,11 @@ pub(crate) fn field_dependencies(
     key: &str,
 ) -> rusqlite::Result<Vec<String>> {
     if !c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mx_module_workspaces')",[],|r|r.get::<_,bool>(0))? { return Ok(Vec::new()); }
-    let layout = load(c, module)?.layout;
+    Ok(layout_dependencies(&load(c, module)?.layout, key))
+}
+pub(crate) fn layout_dependencies(layout: &Layout, key: &str) -> Vec<String> {
     let mut result = Vec::new();
-    for v in layout.views {
+    for v in &layout.views {
         if v.title_field == key
             || v.fields.iter().any(|k| k == key)
             || v.summary_fields.iter().any(|k| k == key)
@@ -304,7 +328,7 @@ pub(crate) fn field_dependencies(
             result.push(format!("Workspace view “{}” displays this field.", v.name));
         }
     }
-    for s in layout.sections {
+    for s in &layout.sections {
         if s.fields.iter().any(|k| k == key) {
             result.push(format!(
                 "Record layout section “{}” contains this field.",
@@ -312,7 +336,7 @@ pub(crate) fn field_dependencies(
             ));
         }
     }
-    Ok(result)
+    result
 }
 async fn run(
     task: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
@@ -364,12 +388,8 @@ async fn put_config(
     response
 }
 pub fn routes() -> Router {
+    // HTTP ownership moved to Origin; inherited functions remain regression oracles.
     Router::new()
-        .route(
-            "/mx/v1/modules/{module}/workspace",
-            get(get_config).put(put_config),
-        )
-        .layer(axum::middleware::from_fn(auth))
 }
 
 #[cfg(test)]

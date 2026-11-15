@@ -643,10 +643,10 @@ async fn real_postgres_workspace_identity_http_and_concurrency() {
     call(
         &client,
         &a,
-        Method::PUT,
+        Method::DELETE,
         &format!("/mx/v1/admin/modules/{module}"),
         Some(&administrator),
-        json!({"active":false}),
+        json!({}),
         StatusCode::SERVICE_UNAVAILABLE,
     )
     .await;

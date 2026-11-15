@@ -18,6 +18,10 @@ changing repository visibility requires separate explicit approval.
   creation, paging/search/summaries and restricted-field/creator isolation to
   PostgreSQL. Keep file/lifecycle/import/notification integration held; this is
   not completion of the database/storage swap or release qualification.
+- Port module settings/permissions/privacy, safe field updates and non-file
+  archive dependencies, plus workspace layouts and process configuration to
+  PostgreSQL. Preserve field/stage identities, revision conflicts and immutable
+  configuration history; keep file/archive consumers and workflow decisions held.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,

@@ -22,7 +22,6 @@ use crate::api::mx::handler::{
     delete_mx_attachment, download_mx_attachment, issue_mx_attachment_preview_ticket,
     preview_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
 };
-use crate::api::mx::schema::{update_schema_field, update_system_schema_field};
 use crate::origin::workspace::records::{
     create_module_record, create_mx_record, get_module_record, get_mx_record, list_module_records,
     list_mx_records, patch_module_record, patch_mx_record, update_module_record, update_mx_record,
@@ -34,8 +33,9 @@ use crate::origin::workspace::records::{
     list_module_versions as list_module_record_versions,
 };
 use crate::origin::workspace::schema::{
-    create_module_schema_field, create_schema_field, get_admin_record_schema,
-    get_module_record_schema, get_record_schema, update_module_schema_order, update_schema_order,
+    create_module_schema_field, create_schema_field, get_admin_record_schema, get_archive_check,
+    get_module_record_schema, get_record_schema, update_module_schema_order, update_schema_field,
+    update_schema_order, update_system_schema_field,
 };
 
 use crate::api::mx::storage::{
@@ -59,7 +59,7 @@ use crate::api::collaboration::{
 use crate::api::dashboard::get_records_revision;
 use crate::api::deployment::{get_deployment_logo, upload_deployment_logo};
 use crate::api::live::{get_presence, issue_live_ticket, live_socket};
-use crate::api::modules::{delete_module, update_module};
+use crate::api::modules::delete_module;
 use crate::api::notifications::{
     list_notifications, mark_all_notifications_read, mark_notification_read,
 };
@@ -75,6 +75,7 @@ use crate::api::search::global_search;
 use crate::origin::workspace::audit::{audit_request, get_audit_log};
 use crate::origin::workspace::modules::{
     create_module, get_account_module_grants, list_modules, save_account_module_grants,
+    update_module,
 };
 use crate::origin::workspace::settings::{
     get_deployment_config, get_preferences, save_deployment_config, save_preferences,
@@ -96,6 +97,7 @@ pub fn api_route() -> Router {
         .merge(crate::api::workflows::routes())
         .merge(crate::api::books::routes())
         .merge(crate::api::workspace_views::routes())
+        .merge(crate::origin::workspace::configuration::routes())
         .merge(crate::api::drive::routes())
         .merge(crate::api::drive::public_routes())
         .layer(axum::middleware::from_fn(audit_request))
@@ -172,7 +174,7 @@ fn admin_routes() -> Router {
         .route("/mx/v1/admin/schema/fields/{uid}", put(update_schema_field))
         .route(
             "/mx/v1/admin/schema/fields/{uid}/archive-check",
-            get(crate::api::mx::field_archive::get_archive_check),
+            get(get_archive_check),
         )
         .route(
             "/mx/v1/admin/schema/system/{key}",

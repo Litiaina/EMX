@@ -67,26 +67,22 @@ impl ArchiveCheck {
     }
 }
 
-struct Dependency {
-    uid: String,
-    module: String,
-    module_name: String,
-    key: String,
-    label: String,
-    kind: String,
-    config: Value,
+pub(crate) struct Dependency {
+    pub uid: String,
+    pub module: String,
+    pub module_name: String,
+    pub key: String,
+    pub label: String,
+    pub kind: String,
+    pub config: Value,
 }
 
-pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck> {
-    let (module_uid,module_name):(String,String)=c.query_row("SELECT f.module_uid,m.name FROM mx_fields f JOIN mx_modules m ON m.uid=f.module_uid WHERE f.uid=?1",[uid],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    let field = load_module_fields_initialized_db(c, &module_uid, true)?
-        .into_iter()
-        .find(|f| f.uid == uid)
-        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-    let dependencies=c.prepare("SELECT f.uid,f.module_uid,m.name,COALESCE(f.module_key,f.field_key),f.label,f.field_type,f.config_json FROM mx_fields f JOIN mx_modules m ON m.uid=f.module_uid WHERE f.active=1 ORDER BY m.name COLLATE NOCASE,f.label COLLATE NOCASE,f.uid")?.query_map([],|r|{
-        let raw:String=r.get(6)?;
-        Ok(Dependency{uid:r.get(0)?,module:r.get(1)?,module_name:r.get(2)?,key:r.get(3)?,label:r.get(4)?,kind:r.get(5)?,config:serde_json::from_str(&raw).map_err(|e|rusqlite::Error::FromSqlConversionFailure(6,rusqlite::types::Type::Text,Box::new(e)))?})
-    })?.collect::<rusqlite::Result<Vec<_>>>()?;
+/// Named cross-field dependencies over an authoritative schema snapshot.
+pub(crate) fn field_dependencies(
+    field: &FieldDefinition,
+    module_uid: &str,
+    dependencies: &[Dependency],
+) -> Vec<ArchiveBlocker> {
     let relationships = dependencies
         .iter()
         .filter(|d| d.kind == "relationship")
@@ -98,14 +94,8 @@ pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck>
         })
         .collect::<BTreeMap<_, _>>();
     let mut blockers = Vec::new();
-    for reason in crate::api::workspace_views::field_dependencies(c,&module_uid,&field.key)? {
-        blockers.push(ArchiveBlocker{kind:"workspace".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Views & layout".into()),field_key:None,field_type:None,reason,resolution:"Open Views & layout in this module. Replace or remove the field from its views and record sections, then save.".into(),section:"views".into(),count:None});
-    }
-    for reason in crate::api::workflows::field_dependencies(c,&module_uid,&field.key)? {
-        blockers.push(ArchiveBlocker{kind:"workflow".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Process & actions".into()),field_key:None,field_type:None,reason,resolution:"Open Process & actions in this module. Remove or replace this requirement or queue title, then save the process. Disabling a process preserves its dependencies and history.".into(),section:"workflow".into(),count:None});
-    }
-    for d in &dependencies {
-        if d.uid == uid {
+    for d in dependencies {
+        if d.uid == field.uid {
             continue;
         }
         let mut reasons = Vec::new();
@@ -148,7 +138,7 @@ pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck>
                 reasons.push(("computed_relationship",format!("Uses the {} relationship to calculate its value.",field.label),"Choose another Relationship for this field, or archive this calculated field first.".to_owned()));
             }
             if d.config["target_field"] == field.key
-                && relationships.get(&(d.module.as_str(), relation)) == Some(&module_uid.as_str())
+                && relationships.get(&(d.module.as_str(), relation)) == Some(&module_uid)
             {
                 reasons.push((
                     "computed_source",
@@ -182,6 +172,27 @@ pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck>
             });
         }
     }
+    blockers
+}
+
+pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck> {
+    let (module_uid,module_name):(String,String)=c.query_row("SELECT f.module_uid,m.name FROM mx_fields f JOIN mx_modules m ON m.uid=f.module_uid WHERE f.uid=?1",[uid],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let field = load_module_fields_initialized_db(c, &module_uid, true)?
+        .into_iter()
+        .find(|f| f.uid == uid)
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    let dependencies=c.prepare("SELECT f.uid,f.module_uid,m.name,COALESCE(f.module_key,f.field_key),f.label,f.field_type,f.config_json FROM mx_fields f JOIN mx_modules m ON m.uid=f.module_uid WHERE f.active=1 ORDER BY m.name COLLATE NOCASE,f.label COLLATE NOCASE,f.uid")?.query_map([],|r|{
+        let raw:String=r.get(6)?;
+        Ok(Dependency{uid:r.get(0)?,module:r.get(1)?,module_name:r.get(2)?,key:r.get(3)?,label:r.get(4)?,kind:r.get(5)?,config:serde_json::from_str(&raw).map_err(|e|rusqlite::Error::FromSqlConversionFailure(6,rusqlite::types::Type::Text,Box::new(e)))?})
+    })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut blockers = Vec::new();
+    for reason in crate::api::workspace_views::field_dependencies(c, &module_uid, &field.key)? {
+        blockers.push(ArchiveBlocker{kind:"workspace".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Views & layout".into()),field_key:None,field_type:None,reason,resolution:"Open Views & layout in this module. Replace or remove the field from its views and record sections, then save.".into(),section:"views".into(),count:None});
+    }
+    for reason in crate::api::workflows::field_dependencies(c, &module_uid, &field.key)? {
+        blockers.push(ArchiveBlocker{kind:"workflow".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Process & actions".into()),field_key:None,field_type:None,reason,resolution:"Open Process & actions in this module. Remove or replace this requirement or queue title, then save the process. Disabling a process preserves its dependencies and history.".into(),section:"workflow".into(),count:None});
+    }
+    blockers.extend(field_dependencies(&field, &module_uid, &dependencies));
     if field.field_type == "relationship" {
         let (active,trashed):(i64,i64)=c.query_row("SELECT COUNT(DISTINCT CASE WHEN r.deleted_at IS NULL THEN r.uid END),COUNT(DISTINCT CASE WHEN r.deleted_at IS NOT NULL THEN r.uid END) FROM mx_record_links l JOIN mx_records r ON r.uid=l.record_uid WHERE l.field_uid=?1",[uid],|r|Ok((r.get(0)?,r.get(1)?)))?;
         if active + trashed > 0 {

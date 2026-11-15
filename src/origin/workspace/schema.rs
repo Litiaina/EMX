@@ -3,10 +3,13 @@ use crate::{
     api::{
         live::publish_live_event,
         modules::DEFAULT_MODULE_UID,
-        mx::schema::{CreateFieldRequest, UpdateSchemaOrderRequest},
+        mx::schema::{
+            CreateFieldRequest, UpdateFieldRequest, UpdateSchemaOrderRequest,
+            UpdateSystemFieldRequest,
+        },
     },
     middleware::auth::Claims,
-    origin::postgres::{Error, schema::CreateField},
+    origin::postgres::{Error, field_changes::FieldUpdate, schema::CreateField},
 };
 use axum::{
     Json,
@@ -179,5 +182,67 @@ async fn order(
             )
         }
         Err(error) => failure(error),
+    }
+}
+pub async fn update_schema_field(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(uid): Path<String>,
+    Json(request): Json<UpdateFieldRequest>,
+) -> Response {
+    if !claims.can_manage_accounts() {
+        return failure(Error::Forbidden);
+    }
+    match db.update_workspace_field(&claims, &uid, request).await {
+        Ok(FieldUpdate::Updated(field)) => {
+            publish_live_event(
+                "schema.updated",
+                Some(&claims.uid),
+                json!({"reason":"field.updated","field_uid":uid}),
+            );
+            reply(StatusCode::OK, json!(field))
+        }
+        Ok(FieldUpdate::ArchiveBlocked(check)) => reply(check.status(), check.blocked_response()),
+        Err(e) => failure(e),
+    }
+}
+pub async fn get_archive_check(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(uid): Path<String>,
+) -> Response {
+    if !claims.can_manage_accounts() {
+        return failure(Error::Forbidden);
+    }
+    match db.workspace_archive_check(&claims, &uid).await {
+        Ok(value) => reply(StatusCode::OK, json!(value)),
+        Err(e) => failure(e),
+    }
+}
+pub async fn update_system_schema_field(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(key): Path<String>,
+    Json(request): Json<UpdateSystemFieldRequest>,
+) -> Response {
+    if !claims.can_manage_accounts() {
+        return failure(Error::Forbidden);
+    }
+    match db
+        .update_workspace_system_field(&claims, &key, request)
+        .await
+    {
+        Ok(field) => {
+            publish_live_event(
+                "schema.updated",
+                Some(&claims.uid),
+                json!({"reason":"system_field.updated","field_key":field.key}),
+            );
+            reply(
+                StatusCode::OK,
+                json!({"response":"MX system field updated","field":field}),
+            )
+        }
+        Err(e) => failure(e),
     }
 }

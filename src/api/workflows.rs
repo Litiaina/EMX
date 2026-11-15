@@ -67,16 +67,16 @@ pub struct Action {
     pub note_required: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-struct Configuration {
-    revision: i64,
-    definition: Definition,
+pub(crate) struct Configuration {
+    pub revision: i64,
+    pub definition: Definition,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SaveConfiguration {
-    revision: i64,
-    definition: Definition,
-    confirm_existing_records: bool,
+pub(crate) struct SaveConfiguration {
+    pub revision: i64,
+    pub definition: Definition,
+    pub confirm_existing_records: bool,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -199,6 +199,17 @@ fn label(s: &str) -> bool {
     !s.trim().is_empty() && s.chars().count() <= 120 && !s.chars().any(char::is_control)
 }
 fn validate(c: &Connection, module: &str, d: &Definition) -> rusqlite::Result<()> {
+    validate_catalog(&load_module_fields_initialized_db(c, module, false)?, d)
+        .map_err(|message| fail("INVALID", message))
+}
+/// The existing process rules, independent of database ownership.
+pub(crate) fn validate_catalog(
+    fields: &[crate::api::mx::schema::FieldDefinition],
+    d: &Definition,
+) -> Result<(), String> {
+    fn fail(_: &str, message: impl AsRef<str>) -> String {
+        message.as_ref().to_owned()
+    }
     if d.name.chars().count() > 120
         || d.kind.len() > 24
         || d.initial_state.len() > 40
@@ -237,7 +248,6 @@ fn validate(c: &Connection, module: &str, d: &Definition) -> rusqlite::Result<()
             "Stages need distinct stable keys, names and a valid starting stage.",
         ));
     }
-    let fields = load_module_fields_initialized_db(c, module, false)?;
     if !d.title_field.is_empty()
         && !fields.iter().any(|f| {
             f.key == d.title_field
@@ -340,7 +350,9 @@ pub(crate) fn field_dependencies(
     if !exists {
         return Ok(Vec::new());
     }
-    let d = load(c, module)?.definition;
+    Ok(definition_dependencies(&load(c, module)?.definition, key))
+}
+pub(crate) fn definition_dependencies(d: &Definition, key: &str) -> Vec<String> {
     let mut reasons = Vec::new();
     if d.title_field == key {
         reasons.push(format!(
@@ -348,7 +360,7 @@ pub(crate) fn field_dependencies(
             d.name
         ));
     }
-    for a in d.actions {
+    for a in &d.actions {
         if a.required_fields.iter().any(|f| f == key) {
             reasons.push(format!(
                 "{} → {} requires this field before the action may be taken.",
@@ -356,7 +368,7 @@ pub(crate) fn field_dependencies(
             ));
         }
     }
-    Ok(reasons)
+    reasons
 }
 fn access(c: &Connection, module: &str, actor: &Claims, capability: &str) -> rusqlite::Result<()> {
     if !module_can_for_user_initialized(c, module, &actor.uid, actor.access_level, capability)? {
@@ -915,7 +927,15 @@ async fn run(
     write: bool,
     task: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || if write { with_sql_write(task) } else { with_sql_connection(task) }).await {
+    match tokio::task::spawn_blocking(move || {
+        if write {
+            with_sql_write(task)
+        } else {
+            with_sql_connection(task)
+        }
+    })
+    .await
+    {
         Ok(r) => response(r),
         Err(e) => {
             tracing::error!("Module process task failed: {e}");
@@ -992,7 +1012,10 @@ async fn take_action(
     let module_event = module.clone();
     let record_event = record.clone();
     let actor_event = actor.uid.clone();
-    let result = run(true, move |c| execute(c, &module, &record, &actor, &request)).await;
+    let result = run(true, move |c| {
+        execute(c, &module, &record, &actor, &request)
+    })
+    .await;
     if result.status().is_success() {
         crate::api::live::publish_live_event(
             "record.workflow.updated",
@@ -1004,10 +1027,6 @@ async fn take_action(
 }
 pub fn routes() -> Router {
     Router::new()
-        .route(
-            "/mx/v1/modules/{module}/workflow",
-            get(get_config).put(put_config),
-        )
         .route("/mx/v1/modules/{module}/work-queue", get(get_queue))
         .route(
             "/mx/v1/modules/{module}/records/{record}/workflow",

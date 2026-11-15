@@ -2,8 +2,9 @@
 use super::{Database, Error, Result, accounts::actor, query};
 use crate::{
     api::modules::{
-        AccountModuleGrant, AccountModuleGrantView, CreateModuleRequest, ModuleDefinition,
-        ModulePermission, SaveAccountModuleGrantsRequest, clean, slug, valid_color,
+        AccountModuleGrant, AccountModuleGrantView, CreateModuleRequest, DEFAULT_MODULE_UID,
+        ModuleDefinition, ModulePermission, SaveAccountModuleGrantsRequest, UpdateModuleRequest,
+        clean, slug, valid_color,
     },
     middleware::auth::Claims,
 };
@@ -179,6 +180,95 @@ pub(super) async fn event(
     Ok(())
 }
 impl Database {
+    pub(crate) async fn update_workspace_module(
+        &self,
+        claims: &Claims,
+        uid: &str,
+        request: UpdateModuleRequest,
+    ) -> Result<ModuleDefinition> {
+        self.require_ready()?;
+        if uid == DEFAULT_MODULE_UID && request.active == Some(false) {
+            return Err(Error::Validation(
+                "the default migrated module cannot be archived".into(),
+            ));
+        }
+        let mut tx = self.pool.begin().await?;
+        query("SELECT pg_advisory_xact_lock($1)")
+            .bind(super::schema::STRUCTURE_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        actor(&mut tx, claims, true).await?;
+        let existing = definitions(&mut tx, Some(uid))
+            .await?
+            .pop()
+            .ok_or(Error::NotFound)?;
+        let name = request
+            .name
+            .as_deref()
+            .map(|s| clean(s, 80))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(existing.name);
+        let singular = request
+            .singular_name
+            .as_deref()
+            .map(|s| clean(s, 80))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(existing.singular_name);
+        let description = request
+            .description
+            .as_deref()
+            .map(|s| clean(s, 500))
+            .unwrap_or(existing.description);
+        let icon = request
+            .icon
+            .as_deref()
+            .map(|s| clean(s, 12))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(existing.icon);
+        let color = request
+            .color
+            .filter(|s| valid_color(s))
+            .unwrap_or(existing.color);
+        let config = request
+            .config
+            .filter(Value::is_object)
+            .unwrap_or(existing.config);
+        if !matches!(
+            config["record_visibility"].as_str().unwrap_or("module"),
+            "module" | "creator"
+        ) {
+            return Err(Error::Validation(
+                "Choose record visibility: module members or record creators.".into(),
+            ));
+        }
+        query("UPDATE mx_workspace.modules SET name=$2,singular_name=$3,description=$4,icon=$5,color=$6,position=$7,active=$8,config=$9,updated_at=$10 WHERE uid=$1")
+            .bind(uid).bind(name).bind(singular).bind(description).bind(icon).bind(color).bind(request.position.unwrap_or(existing.position)).bind(request.active.unwrap_or(existing.active)).bind(Json(config)).bind(chrono::Utc::now().timestamp_millis()).execute(&mut *tx).await?;
+        if let Some(permissions) = request.permissions {
+            for p in permissions
+                .into_iter()
+                .filter(|p| (0..=3).contains(&p.access_level))
+            {
+                let admin = p.access_level == 0;
+                query("INSERT INTO mx_workspace.module_permissions(module_uid,access_level,can_read,can_create,can_update,can_delete,can_configure,can_report,can_attachments) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(module_uid,access_level) DO UPDATE SET can_read=excluded.can_read,can_create=excluded.can_create,can_update=excluded.can_update,can_delete=excluded.can_delete,can_configure=excluded.can_configure,can_report=excluded.can_report,can_attachments=excluded.can_attachments")
+                .bind(uid).bind(p.access_level).bind(admin||p.can_read).bind(admin||p.can_create).bind(admin||p.can_update).bind(admin||p.can_delete).bind(admin||p.can_configure).bind(admin||p.can_report).bind(admin||p.can_attachments).execute(&mut *tx).await?;
+            }
+        }
+        super::schema::validate_dependents(&mut tx, uid).await?;
+        event(
+            &mut tx,
+            claims,
+            None,
+            "module.updated",
+            json!({"module_uid":uid}),
+        )
+        .await?;
+        let module = definitions(&mut tx, Some(uid))
+            .await?
+            .pop()
+            .ok_or(Error::Identity)?;
+        tx.commit().await?;
+        Ok(module)
+    }
     pub(crate) async fn workspace_modules(&self, claims: &Claims) -> Result<Vec<ModuleDefinition>> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;

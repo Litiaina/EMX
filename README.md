@@ -49,9 +49,11 @@ native PostgreSQL API implementations verified in isolated HTTP tests.
 Field creation/schema reads/ordering and record data creation, reads, updates,
 history reads, paging, calculations and viewer restrictions also have native
 PostgreSQL implementations; file-bearing and lifecycle workflows are not complete.
+Module/field settings, non-file archive dependencies, workspace layouts and process
+configuration also use PostgreSQL with revision checks and transactional history.
 The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
-**Field updates/archive checks, record trash/restore, imports, notifications,
+**File/storage-layout archive checks, record trash/restore, workflow decisions/books, imports, notifications,
 Collaboration, Drive, Office and other business/file workflows are not yet ported
 end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**
@@ -68,6 +70,9 @@ First deployment must automatically provision Origin, PostgreSQL and N1;
 development verification, with production activation still held.
 See the [workspace port verification](docs/origin-workspace-verification.md) for
 the tested subset and explicit remaining boundaries, not a full swap claim.
+The subsequent [record](docs/origin-records-verification.md) and
+[configuration](docs/origin-configuration-verification.md) reports record
+additional verified ports without implying complete application qualification.
 
 ## Build and inspect
 

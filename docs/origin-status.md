@@ -47,6 +47,13 @@ the real database, two native owners and automated preparation checks separately
   reaching inherited SQLite handlers. Normal server startup is separately held.
 - Native field creation/schema reads/order, preserved relationship/formula/form-rule
   validation, archived-key reservation and transactional formula backfill.
+- Native module updates/permissions/privacy, field updates including in-place
+  Text → Long text, transactional uniqueness rebuilds, non-file archive/reactivation
+  and named cross-field/layout/process dependencies. Attachment-field archiving
+  remains held until the native file/storage-layout consumers are integrated.
+- Native opt-in workspace layout and process configuration, revision-checked saves,
+  immutable configuration history and preserved stage identities. Workflow decisions,
+  work queues and operational books are not enabled by configuration porting.
 - Native record data CRUD (excluding deletion), history reads, same-transaction
   operation deduplication, uniqueness, sequences, per-cell revisions/history and
   pending events. Viewer-scoped linked labels/lookups/totals, restrictions, search,
@@ -55,14 +62,16 @@ the real database, two native owners and automated preparation checks separately
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
-SQLite remains a compiled dependency because field updates/archive checks,
-record trash/restore/imports, Collaboration, Drive and other inherited components
+SQLite remains a compiled dependency because file/storage-layout archive checks,
+record trash/restore/imports, workflow decisions/books, Collaboration, Drive and other inherited components
 still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates
 the tested account/configuration subset from full-workspace qualification.
 The subsequent [record-data verification](origin-records-verification.md) covers
 native fields and core records separately from file/lifecycle completion.
+The [configuration verification](origin-configuration-verification.md) records
+module/field mutation and layout/process configuration checks separately.
 
 ## Held or incomplete
 

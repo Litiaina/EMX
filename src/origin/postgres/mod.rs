@@ -2,7 +2,11 @@
 //! Identity/configuration routes use this repository in isolated HTTP tests.
 //! Full workspace integration and ordinary server startup remain held.
 pub(crate) mod accounts;
+pub(crate) mod configuration;
+#[cfg(test)]
+mod configuration_tests;
 mod federation;
+pub(crate) mod field_changes;
 pub(crate) mod modules;
 mod record_history;
 mod record_list;
@@ -169,6 +173,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("migrations/0003_modules.sql")),
     (4, include_str!("migrations/0004_settings.sql")),
     (5, include_str!("migrations/0005_record_structure.sql")),
+    (6, include_str!("migrations/0006_module_configuration.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

@@ -71,8 +71,8 @@ pub(super) async fn fields(
     query("SELECT * FROM mx_workspace.fields WHERE module_uid=$1 AND ($2 OR active) ORDER BY position,key,uid")
         .bind(module).bind(archived).fetch_all(&mut **tx).await?.into_iter().map(field).collect()
 }
-struct Catalog {
-    modules: BTreeMap<String, (bool, Vec<FieldDefinition>)>,
+pub(super) struct Catalog {
+    pub modules: BTreeMap<String, (bool, Vec<FieldDefinition>)>,
 }
 impl FieldSchema for Catalog {
     type Error = String;
@@ -87,7 +87,7 @@ impl FieldSchema for Catalog {
             .unwrap_or_default())
     }
 }
-async fn catalog(tx: &mut Transaction<'_, Postgres>) -> Result<Catalog> {
+pub(super) async fn catalog(tx: &mut Transaction<'_, Postgres>) -> Result<Catalog> {
     let mut modules = BTreeMap::new();
     for row in query("SELECT uid,active FROM mx_workspace.modules ORDER BY uid")
         .fetch_all(&mut **tx)
@@ -110,7 +110,7 @@ async fn catalog(tx: &mut Transaction<'_, Postgres>) -> Result<Catalog> {
     }
     Ok(Catalog { modules })
 }
-fn validate(catalog: &Catalog, module: &str, candidate: &FieldDefinition) -> Result<()> {
+pub(super) fn validate(catalog: &Catalog, module: &str, candidate: &FieldDefinition) -> Result<()> {
     let local = catalog.fields(module).map_err(Error::Validation)?;
     relationships::validate_catalog(
         catalog,
@@ -134,7 +134,7 @@ pub(super) async fn bump(tx: &mut Transaction<'_, Postgres>) -> Result<i64> {
 }
 /// Recompute existing saved formula cells in bounded pages under the structural
 /// lock. Changes advance record/cell revisions in the SAME transaction.
-async fn recalculate(
+pub(super) async fn recalculate(
     tx: &mut Transaction<'_, Postgres>,
     module: &str,
     actor: &str,
@@ -193,6 +193,41 @@ async fn recalculate(
                 }
             }
             after = uid;
+        }
+    }
+    Ok(())
+}
+/// A source change cannot silently strand a relationship/aggregate in another
+/// active module. Validate against the transaction's post-change catalogue.
+pub(super) async fn validate_dependents(
+    tx: &mut Transaction<'_, Postgres>,
+    changed: &str,
+) -> Result<()> {
+    let view = catalog(tx).await?;
+    for (module, (active, fields)) in &view.modules {
+        if module == changed {
+            super::configuration::process_fields(tx, module, fields).await?;
+        }
+        if !active {
+            continue;
+        }
+        for f in fields
+            .iter()
+            .filter(|f| matches!(f.field_type.as_str(), "relationship" | "lookup" | "rollup"))
+        {
+            if module == changed
+                || f.config["source_module_uid"] == changed
+                || f.config["target_module_uid"] == changed
+            {
+                relationships::validate_catalog(&view, module, &f.key, &f.field_type, &f.config)
+                    .map_err(|s| {
+                        Error::Validation(format!(
+                            "{}: reconfigure this dependency before changing its source. {}",
+                            f.label,
+                            s.trim_start_matches("MX_CONFIG:")
+                        ))
+                    })?;
+            }
         }
     }
     Ok(())

@@ -2362,7 +2362,7 @@ enum FieldUpdate {
     ArchiveBlocked(super::field_archive::ArchiveCheck),
 }
 
-fn validate_field_type_change(existing: &str, next: &str) -> Result<(), String> {
+pub(crate) fn validate_field_type_change(existing: &str, next: &str) -> Result<(), String> {
     if existing == next || (existing == "text" && next == "long_text") {
         Ok(())
     } else {

@@ -2,6 +2,7 @@
 pub(crate) mod accounts;
 pub(crate) mod audit;
 pub(crate) mod auth;
+pub(crate) mod configuration;
 pub(crate) mod modules;
 pub(crate) mod records;
 pub(crate) mod schema;
@@ -95,6 +96,17 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/admin/schema/order"
         )
         || path
+            .strip_prefix("/mx/v1/admin/schema/fields/")
+            .is_some_and(|p| {
+                (!p.is_empty() && !p.contains('/') && method == "PUT")
+                    || (p.split('/').count() == 2
+                        && p.ends_with("/archive-check")
+                        && matches!(method, "GET" | "HEAD"))
+            })
+        || path
+            .strip_prefix("/mx/v1/admin/schema/system/")
+            .is_some_and(|p| !p.is_empty() && !p.contains('/') && method == "PUT")
+        || path
             .strip_prefix("/mx/v1/admin/accounts/")
             .is_some_and(|s| {
                 s.split('/').count() == 2
@@ -102,11 +114,15 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                         || s.ends_with("/security-reset")
                         || s.ends_with("/modules"))
             })
-        || path
-            .strip_prefix("/mx/v1/modules/")
-            .is_some_and(|p| p.split('/').count() == 2 && p.ends_with("/schema"))
+        || path.strip_prefix("/mx/v1/modules/").is_some_and(|p| {
+            p.split('/').count() == 2
+                && ((p.ends_with("/schema") && matches!(method, "GET" | "HEAD"))
+                    || ((p.ends_with("/workspace") || p.ends_with("/workflow"))
+                        && matches!(method, "GET" | "HEAD" | "PUT")))
+        })
         || path.strip_prefix("/mx/v1/admin/modules/").is_some_and(|p| {
-            (p.split('/').count() == 3 && p.ends_with("/schema/order"))
+            (!p.is_empty() && !p.contains('/') && method == "PUT")
+                || (p.split('/').count() == 3 && p.ends_with("/schema/order"))
                 || (p.split('/').count() == 2 && p.ends_with("/fields") && method == "POST")
         });
     if !ported

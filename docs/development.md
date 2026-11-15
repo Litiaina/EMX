@@ -22,7 +22,7 @@ in source control. Builds must not start production services or alter N1 source.
 
 - `src/origin/`: new identity and direct native client; historical SQLite prototype.
 - `src/origin/postgres/`: async PostgreSQL driver, federation schema/repository,
-  account/module/settings repositories, explicit schema preparation/read-only
+  account/module/settings/field/record/configuration repositories, explicit schema preparation/read-only
   runtime verification and opt-in real PostgreSQL/two-N1/HTTP tests.
 - `src/origin/workspace/`: ported HTTP contracts and the mandatory unported-route
   gate. Do not bind a legacy SQLite handler as a temporary fallback.
@@ -59,7 +59,8 @@ first and run the test executable from the private HDD configuration fixture wit
 credentials. Tests create their own disposable PostgreSQL databases/runtime role,
 launch two loopback routers and assert the configured SQLite file remains absent.
 The 100-account identity/settings scenario is not 100 full workspace users.
-`origin::postgres::schema_tests::` and `origin::postgres::record_tests::` use the
+`origin::postgres::schema_tests::`, `origin::postgres::record_tests::` and
+`origin::postgres::configuration_tests::` use the
 same explicit disposable-cluster/authentication gates for native field and record
 data. Run real database creation separately from disk-intensive legacy regressions;
 retain timeouts rather than increasing runtime deadlines to force a pass.

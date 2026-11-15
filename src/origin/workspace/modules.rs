@@ -2,7 +2,7 @@ use super::WorkspaceDatabase;
 use crate::{
     api::{
         live::{publish_live_event, publish_user_event},
-        modules::{CreateModuleRequest, SaveAccountModuleGrantsRequest},
+        modules::{CreateModuleRequest, SaveAccountModuleGrantsRequest, UpdateModuleRequest},
     },
     middleware::auth::Claims,
     origin::postgres::{Error, modules::SaveGrants},
@@ -27,6 +27,11 @@ fn administrator(claims: &Claims) -> Option<Response> {
 }
 fn failure(error: Error) -> Response {
     match error {
+        Error::Validation(message) => reply(StatusCode::BAD_REQUEST, json!({"response":message})),
+        Error::NotFound => reply(
+            StatusCode::NOT_FOUND,
+            json!({"response":"module was not found"}),
+        ),
         Error::Configuration(message) => {
             reply(StatusCode::BAD_REQUEST, json!({"response":message}))
         }
@@ -38,6 +43,27 @@ fn failure(error: Error) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({"response":"module operation failed"}),
         ),
+    }
+}
+pub async fn update_module(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(uid): Path<String>,
+    Json(request): Json<UpdateModuleRequest>,
+) -> Response {
+    if let Some(response) = administrator(&claims) {
+        return response;
+    }
+    match db.update_workspace_module(&claims, &uid, request).await {
+        Ok(module) => {
+            publish_live_event(
+                "module.updated",
+                Some(&claims.uid),
+                json!({"module_uid":uid}),
+            );
+            reply(StatusCode::OK, json!({"module":module}))
+        }
+        Err(e) => failure(e),
     }
 }
 pub async fn list_modules(WorkspaceDatabase(db): WorkspaceDatabase, claims: Claims) -> Response {
