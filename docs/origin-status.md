@@ -52,8 +52,7 @@ the real database, two native owners and automated preparation checks separately
   and named cross-field/layout/process dependencies. Attachment-field archiving
   remains held until the native file/storage-layout consumers are integrated.
 - Native opt-in workspace layout and process configuration, revision-checked saves,
-  immutable configuration history and preserved stage identities. Operational books
-  remain a separate held integration.
+  immutable configuration history and preserved stage identities.
 - Native record data CRUD, recoverable Trash/restoration, metadata-only version
   restoration, history reads, same-transaction
   operation deduplication, uniqueness, sequences, per-cell revisions/history and
@@ -71,12 +70,17 @@ the real database, two native owners and automated preparation checks separately
   immutable snapshot ownership, deduplicated requests and transactional pending
   notification intents. Shared notification delivery remains held; see
   [workflow verification](origin-workflows-verification.md).
+- Native operational books preserve exact scaled-integer amounts, current operator
+  permissions, locked balances, one-time reversals/reservation decisions, closed
+  periods, reviewed source snapshots, immutable evidence and atomic retry receipts.
+  Per-book/kind publication counters preserve bounded pagination order across
+  instances; see [books verification](origin-books-verification.md).
 - The prior SQLite catalogue is retained as a prototype/regression reference;
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
 SQLite remains a compiled dependency because file/storage-layout archive checks,
-file-bearing lifecycle/imports, operational books, Collaboration, Drive and other inherited components
+file-bearing lifecycle/imports, notifications, Collaboration, Drive and other inherited components
 still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates

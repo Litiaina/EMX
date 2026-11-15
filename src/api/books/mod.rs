@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 mod journal;
 mod stock;
+pub(crate) use journal::Line;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -50,20 +51,20 @@ impl Default for Settings {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Configuration {
-    revision: i64,
-    settings: Settings,
+pub(crate) struct Configuration {
+    pub revision: i64,
+    pub settings: Settings,
 }
 #[derive(Clone, Serialize, Deserialize)]
-struct Command {
-    operation_uid: String,
-    configuration_revision: i64,
+pub(crate) struct Command {
+    pub operation_uid: String,
+    pub configuration_revision: i64,
     #[serde(flatten)]
-    action: Action,
+    pub action: Action,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Action {
+pub(crate) enum Action {
     Account {
         code: String,
         name: String,
@@ -100,13 +101,13 @@ enum Action {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Source {
-    record_uid: String,
-    record_revision: i64,
+pub(crate) struct Source {
+    pub record_uid: String,
+    pub record_revision: i64,
 }
 #[derive(Default, Deserialize)]
-struct Page {
-    after: Option<i64>,
+pub(crate) struct Page {
+    pub after: Option<i64>,
 }
 pub(super) fn fail(code: &str, message: impl AsRef<str>) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(format!("MX_BOOK_{code}:{}", message.as_ref()))
@@ -202,28 +203,30 @@ fn info(c: &Connection, m: &str, a: &Claims) -> rusqlite::Result<Value> {
         json!({"revision":config.revision,"settings":config.settings,"can_configure":can(c,m,&a.uid,a.access_level,"configure")?,"can_operate":operator(c,m,a,&config.settings).is_ok()}),
     )
 }
-fn text(s: &str, max: usize) -> bool {
+pub(crate) fn text(s: &str, max: usize) -> bool {
     !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
 }
-fn multiline(s: &str, max: usize) -> bool {
+pub(crate) fn multiline(s: &str, max: usize) -> bool {
     !s.trim().is_empty()
         && s.chars().count() <= max
         && !s
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
 }
-fn date(s: &str) -> bool {
+pub(crate) fn date(s: &str) -> bool {
     s.len() == 10
         && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
             .is_ok_and(|d| d.format("%Y-%m-%d").to_string() == s)
 }
 /// Decimal strings only: no binary float, rounding, exponent, separators or silent truncation.
 fn units(s: &str, scale: u32) -> rusqlite::Result<i64> {
+    parse_units(s, scale).map_err(|message| fail("INVALID", message))
+}
+pub(crate) fn parse_units(s: &str, scale: u32) -> Result<i64, String> {
     if scale > 6 || s.len() > 24 || s.is_empty() {
-        return Err(fail(
-            "INVALID",
-            "Enter an exact, positive decimal amount within the configured precision.",
-        ));
+        return Err(
+            "Enter an exact, positive decimal amount within the configured precision.".into(),
+        );
     }
     let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
     if whole.is_empty()
@@ -232,9 +235,8 @@ fn units(s: &str, scale: u32) -> rusqlite::Result<i64> {
         || fraction.len() > scale as usize
         || s.ends_with('.')
     {
-        return Err(fail(
-            "INVALID",
-            format!("Use digits and at most {scale} decimal places; no rounding or separators."),
+        return Err(format!(
+            "Use digits and at most {scale} decimal places; no rounding or separators."
         ));
     }
     let factor = 10_i64.pow(scale);
@@ -253,13 +255,10 @@ fn units(s: &str, scale: u32) -> rusqlite::Result<i64> {
                 .and_then(|f| w.checked_add(f))
         });
     value.filter(|v| *v > 0).ok_or_else(|| {
-        fail(
-            "INVALID",
-            "The amount must be greater than zero and within the supported range.",
-        )
+        "The amount must be greater than zero and within the supported range.".into()
     })
 }
-fn decimal(value: i64, scale: u32) -> String {
+pub(crate) fn decimal(value: i64, scale: u32) -> String {
     let v = i128::from(value);
     let factor = 10_i128.pow(scale);
     if scale == 0 {
@@ -525,8 +524,19 @@ pub(crate) fn prevent_delete(c: &Connection, m: &str) -> rusqlite::Result<()> {
     }
     Ok(())
 }
-async fn run(write: bool, f: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static) -> Response {
-    match tokio::task::spawn_blocking(move || if write { with_sql_write(f) } else { with_sql_connection(f) }).await {
+async fn run(
+    write: bool,
+    f: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
+) -> Response {
+    match tokio::task::spawn_blocking(move || {
+        if write {
+            with_sql_write(f)
+        } else {
+            with_sql_connection(f)
+        }
+    })
+    .await
+    {
         Ok(Ok(v)) => (StatusCode::OK, Json(v)).into_response(),
         Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(e))))
             if e.starts_with("MX_BOOK_") || e.starts_with("MX_OPERATION:") =>

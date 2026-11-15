@@ -48,7 +48,7 @@ and account grants, deployment/upload policy and personal preferences now have
 native PostgreSQL API implementations verified in isolated HTTP tests.
 Field creation/schema reads/ordering and record data creation, reads, updates,
 history reads, paging, calculations and viewer restrictions also have native
-PostgreSQL implementations; file-bearing and lifecycle workflows are not complete.
+PostgreSQL implementations; file-bearing lifecycle workflows are not complete.
 Module/field settings, non-file archive dependencies, workspace layouts and process
 configuration also use PostgreSQL with revision checks and transactional history.
 Relationship pickers, previews and reverse links use the same native authority.
@@ -58,7 +58,9 @@ Recoverable record Trash and value-version restoration also use native PostgreSQ
 historical file-reference handling remains explicitly held.
 Workflow decisions, history and bounded queues also have native transactions,
 with exact snapshot/revision checks, retry receipts and pending notification intents.
-**File/storage-layout archive checks, file-bearing lifecycle, operational books, imports, notification delivery,
+Operational books now have native exact-integer accounting/inventory transactions,
+immutable posting evidence, source snapshots, reversals and reservation handling.
+**File/storage-layout archive checks, file-bearing lifecycle, imports, notification delivery,
 Collaboration, Drive, Office and other business/file workflows are not yet ported
 end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**

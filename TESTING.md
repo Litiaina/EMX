@@ -28,6 +28,9 @@ races; it is not qualification of file restoration or full-workspace recovery.
 The [workflow port](docs/origin-workflows-verification.md) separately tests native
 CRM/ERP/accounting decisions, bounded queues, concurrency and transactional rollback.
 Pending notification intents are not proof of notification delivery or stateless operation.
+The [operational books port](docs/origin-books-verification.md) additionally tests
+exact balances, simultaneous postings/reservations, compensations, immutable
+evidence, source approval/privacy, transactional retry and publication ordering.
 
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1

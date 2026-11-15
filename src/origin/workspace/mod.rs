@@ -2,6 +2,7 @@
 pub(crate) mod accounts;
 pub(crate) mod audit;
 pub(crate) mod auth;
+pub(crate) mod books;
 pub(crate) mod configuration;
 pub(crate) mod lifecycle;
 pub(crate) mod modules;
@@ -86,7 +87,18 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                     && ((p[4] == "history" && matches!(method, "GET" | "HEAD"))
                         || (p[4] == "actions" && method == "POST"))))
     });
+    let book_ported = path.strip_prefix("/mx/v1/modules/").is_some_and(|tail| {
+        let p: Vec<_> = tail.split('/').collect();
+        p.iter().all(|p| !p.is_empty())
+            && ((p.len() == 2 && p[1] == "books" && matches!(method, "GET" | "HEAD" | "PUT"))
+                || (p.len() == 3 && p[1] == "books" && p[2] == "commands" && method == "POST")
+                || (p.len() == 4
+                    && p[1] == "books"
+                    && matches!(p[2], "list" | "journals")
+                    && matches!(method, "GET" | "HEAD")))
+    });
     let ported = record_ported
+        || book_ported
         || relationship_ported
         || workflow_ported
         || matches!(

@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Line {
+pub(crate) struct Line {
     pub account_uid: String,
     pub debit: String,
     pub credit: String,

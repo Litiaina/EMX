@@ -16,12 +16,12 @@ changing repository visibility requires separate explicit approval.
 - Port field creation/schema reads/ordering and core record data, scoped history
   reads, calculations/relationships, per-field conflicts, uniqueness, deduplicated
   creation, paging/search/summaries and restricted-field/creator isolation to
-  PostgreSQL. Keep file/lifecycle/import/notification integration held; this is
+  PostgreSQL. Keep file-bearing lifecycle/import/notification integration held; this is
   not completion of the database/storage swap or release qualification.
 - Port module settings/permissions/privacy, safe field updates and non-file
   archive dependencies, plus workspace layouts and process configuration to
   PostgreSQL. Preserve field/stage identities, revision conflicts and immutable
-  configuration history; keep file/archive consumers and workflow decisions held.
+  configuration history; keep file/archive consumers held.
 - Port relationship picker search/paging, no-write automatic-fill and calculated
   previews, and reverse links to native PostgreSQL with current authorization and
   privacy filtering before pagination.
@@ -32,7 +32,12 @@ changing repository visibility requires separate explicit approval.
 - Port workflow decisions/history and bounded work queues to native PostgreSQL,
   preserving exact revision/snapshot ownership, reviewer separation, request
   deduplication, filtered stage totals and transactional pending notifications.
-  Shared notification delivery, operational books and whole-workspace gates remain held.
+  Shared notification delivery and whole-workspace gates remain held.
+- Port operational accounting/inventory books to native PostgreSQL: exact amounts,
+  locked balances, compensating reversals, stock reservation/consumption/release,
+  immutable evidence, reviewed source snapshots and atomic operation receipts.
+  Preserve bounded history and commit-ordered per-book pagination; shared delivery
+  and complete file/workspace integration remain held.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,
