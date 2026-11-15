@@ -25,6 +25,10 @@ changing repository visibility requires separate explicit approval.
 - Port relationship picker search/paging, no-write automatic-fill and calculated
   previews, and reverse links to native PostgreSQL with current authorization and
   privacy filtering before pagination.
+- Port recoverable Trash, administrator restoration and value-version restoration
+  to PostgreSQL, with strong target-selection fences, native relationship guards,
+  lifecycle cell revisions, uniqueness rollback and current form/access validation.
+  Keep file-bearing restoration held until native file consumers are integrated.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,

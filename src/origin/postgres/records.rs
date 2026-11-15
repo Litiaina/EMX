@@ -282,7 +282,7 @@ pub(super) async fn write_cell(
         .bind(uid).bind(&f.uid).bind(revision).bind(actor).execute(&mut **tx).await?;
     Ok(())
 }
-async fn version(
+pub(super) async fn version(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,
     claims: &Claims,

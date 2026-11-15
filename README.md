@@ -54,7 +54,9 @@ configuration also use PostgreSQL with revision checks and transactional history
 Relationship pickers, previews and reverse links use the same native authority.
 The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
-**File/storage-layout archive checks, record trash/restore, workflow decisions/books, imports, notifications,
+Recoverable record Trash and value-version restoration also use native PostgreSQL;
+historical file-reference handling remains explicitly held.
+**File/storage-layout archive checks, file-bearing lifecycle, workflow decisions/books, imports, notifications,
 Collaboration, Drive, Office and other business/file workflows are not yet ported
 end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**

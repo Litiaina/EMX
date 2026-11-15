@@ -608,7 +608,7 @@ pub async fn restore_module_record_version(
     restore_version_for_module(claims, module_uid, uid, version_uid).await
 }
 
-fn trash_field_display_value(field_type: &str, config_text: &str, value: &Value) -> String {
+pub(crate) fn trash_field_display_value(field_type: &str, config_text: &str, value: &Value) -> String {
     if value.is_null() {
         return String::new();
     }
@@ -710,7 +710,7 @@ fn load_trash_fields(
         .collect::<Result<Vec<_>, _>>()
 }
 
-fn truncate_summary_value(value: &str) -> String {
+pub(crate) fn truncate_summary_value(value: &str) -> String {
     const MAX_CHARACTERS: usize = 120;
     let mut characters = value.chars();
     let beginning = characters.by_ref().take(MAX_CHARACTERS).collect::<String>();

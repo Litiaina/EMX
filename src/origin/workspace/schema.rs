@@ -23,7 +23,9 @@ pub(super) fn reply(status: StatusCode, value: Value) -> Response {
 }
 pub(super) fn failure(error: Error) -> Response {
     match error {
-        Error::Duplicate(message) => reply(StatusCode::CONFLICT, json!({"response":message})),
+        Error::Duplicate(message) | Error::ConflictDetail(message) => {
+            reply(StatusCode::CONFLICT, json!({"response":message}))
+        }
         Error::Validation(message) => reply(StatusCode::BAD_REQUEST, json!({"response":message})),
         Error::Configuration(message) => {
             reply(StatusCode::BAD_REQUEST, json!({"response":message}))

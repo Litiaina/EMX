@@ -54,10 +54,15 @@ the real database, two native owners and automated preparation checks separately
 - Native opt-in workspace layout and process configuration, revision-checked saves,
   immutable configuration history and preserved stage identities. Workflow decisions,
   work queues and operational books are not enabled by configuration porting.
-- Native record data CRUD (excluding deletion), history reads, same-transaction
+- Native record data CRUD, recoverable Trash/restoration, metadata-only version
+  restoration, history reads, same-transaction
   operation deduplication, uniqueness, sequences, per-cell revisions/history and
   pending events. Viewer-scoped linked labels/lookups/totals, restrictions, search,
   summaries and query-bound keyset/numbered navigation are implemented.
+- Lifecycle changes advance empty/archived cell revisions, preserve unique-value
+  ownership in Trash, reject active incoming links and validate historical values
+  against current rules/permissions before restoring. File-bearing version
+  restoration remains held until native file consumers are integrated.
 - Native relationship option search/paging, no-write automatic-fill/lookup/rollup
   previews and reverse linked-record lists enforce current grants and field/creator
   visibility before pagination. See [relationship verification](origin-relationships-verification.md).
@@ -66,7 +71,7 @@ the real database, two native owners and automated preparation checks separately
 
 This is a partial business API port, not the complete database/storage swap.
 SQLite remains a compiled dependency because file/storage-layout archive checks,
-record trash/restore/imports, workflow decisions/books, Collaboration, Drive and other inherited components
+file-bearing lifecycle/imports, workflow decisions/books, Collaboration, Drive and other inherited components
 still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates
@@ -75,6 +80,7 @@ The subsequent [record-data verification](origin-records-verification.md) covers
 native fields and core records separately from file/lifecycle completion.
 The [configuration verification](origin-configuration-verification.md) records
 module/field mutation and layout/process configuration checks separately.
+See also the [native record lifecycle verification](origin-lifecycle-verification.md).
 
 ## Held or incomplete
 

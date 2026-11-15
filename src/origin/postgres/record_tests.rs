@@ -524,9 +524,9 @@ async fn real_postgres_record_http_concurrency_conflicts_links_and_privacy() {
         &a,
         Method::POST,
         &format!("{record}/versions/{original_version}"),
-        Some(token),
+        Some(&tokens[0]),
         Value::Null,
-        StatusCode::SERVICE_UNAVAILABLE,
+        StatusCode::FORBIDDEN,
     )
     .await;
     // A module capability is not enough without read access.
@@ -722,7 +722,7 @@ async fn real_postgres_record_http_concurrency_conflicts_links_and_privacy() {
         &record,
         Some(token),
         Value::Null,
-        StatusCode::SERVICE_UNAVAILABLE,
+        StatusCode::NO_CONTENT,
     )
     .await;
     let n: i64 = query("SELECT count(*) n FROM mx_workspace.record_versions")

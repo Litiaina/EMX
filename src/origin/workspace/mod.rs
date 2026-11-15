@@ -3,6 +3,7 @@ pub(crate) mod accounts;
 pub(crate) mod audit;
 pub(crate) mod auth;
 pub(crate) mod configuration;
+pub(crate) mod lifecycle;
 pub(crate) mod modules;
 pub(crate) mod records;
 pub(crate) mod relationships;
@@ -52,11 +53,11 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
             || (p
                 .strip_prefix("records/")
                 .is_some_and(|uid| !uid.is_empty() && !uid.contains('/'))
-                && matches!(method, "GET" | "HEAD" | "PUT" | "PATCH"))
-            || (matches!(method, "GET" | "HEAD")
+                && matches!(method, "GET" | "HEAD" | "PUT" | "PATCH" | "DELETE"))
+            || (matches!(method, "GET" | "HEAD" | "POST")
                 && p.strip_prefix("records/").is_some_and(|tail| {
                     let parts: Vec<_> = tail.split('/').collect();
-                    (parts.len() == 2 || parts.len() == 3)
+                    ((parts.len() == 2 && matches!(method, "GET" | "HEAD")) || parts.len() == 3)
                         && !parts[0].is_empty()
                         && parts[1] == "versions"
                         && parts.iter().all(|s| !s.is_empty())
@@ -93,6 +94,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/account/totp"
                 | "/mx/v1/account/recovery-codes/regenerate"
                 | "/mx/v1/admin/audit"
+                | "/mx/v1/admin/trash"
                 | "/mx/v1/modules"
                 | "/mx/v1/admin/modules"
                 | "/mx/v1/deployment/config"
@@ -105,6 +107,10 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/admin/schema/fields"
                 | "/mx/v1/admin/schema/order"
         )
+        || path.strip_prefix("/mx/v1/admin/trash/").is_some_and(|p| {
+            (!p.is_empty() && !p.contains('/') && matches!(method, "GET" | "HEAD"))
+                || (p.split('/').count() == 2 && p.ends_with("/restore") && method == "POST")
+        })
         || path
             .strip_prefix("/mx/v1/admin/schema/fields/")
             .is_some_and(|p| {

@@ -85,7 +85,9 @@ implementations tested through the existing HTTP contracts. Field creation/schem
 reads/order and core record data, history reads, calculations, search/summaries
 and navigation are also ported. Module/field settings, non-file archive dependency
 checks and layout/process configuration are ported with transactional revisions
-and evidence. File/storage-layout checks, record trash/restore,
+and evidence. Recoverable record Trash and value-version restoration now have
+native transactions and current authorization checks. File/storage-layout checks,
+file-bearing lifecycle,
 Collaboration, Drive, reports, imports, notifications, backups, updates and
 their transaction/authorization semantics still need PostgreSQL parity and file
 integration. Unported routes are refused, not redirected to SQLite. The historical

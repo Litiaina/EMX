@@ -86,7 +86,7 @@ async fn archive_check(tx: &mut Transaction<'_, Postgres>, uid: &str) -> Result<
         blockers,
     })
 }
-fn stored_unique(f: &FieldDefinition, v: &Value) -> Result<Option<String>> {
+pub(super) fn stored_unique(f: &FieldDefinition, v: &Value) -> Result<Option<String>> {
     // Stored values remain valid historical values even after select options
     // change. Rebuilding an index does not reinterpret them as new form input.
     let invalid = || {

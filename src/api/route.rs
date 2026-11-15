@@ -14,13 +14,13 @@ use crate::origin::workspace::accounts::{
     modify_user, regenerate_recovery_codes, update_profile,
 };
 
-use crate::api::lifecycle::{
-    delete_default_record, delete_module_record, get_trashed_record, list_trash,
-    restore_default_record_version, restore_module_record_version, restore_trashed_record,
-};
 use crate::api::mx::handler::{
     delete_mx_attachment, download_mx_attachment, issue_mx_attachment_preview_ticket,
     preview_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
+};
+use crate::origin::workspace::lifecycle::{
+    delete_default_record, delete_module_record, get_trashed_record, list_trash,
+    restore_default_record_version, restore_module_record_version, restore_trashed_record,
 };
 use crate::origin::workspace::records::{
     create_module_record, create_mx_record, get_module_record, get_mx_record, list_module_records,

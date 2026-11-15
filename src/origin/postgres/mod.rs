@@ -7,8 +7,11 @@ pub(crate) mod configuration;
 mod configuration_tests;
 mod federation;
 pub(crate) mod field_changes;
+#[cfg(test)]
+mod lifecycle_tests;
 pub(crate) mod modules;
 mod record_history;
+mod record_lifecycle;
 mod record_list;
 mod record_read;
 #[cfg(test)]
@@ -47,6 +50,7 @@ pub(crate) enum Error {
     Configuration(&'static str),
     Validation(String),
     Duplicate(String),
+    ConflictDetail(String),
     NotFound,
     Forbidden,
     Identity,
@@ -67,6 +71,10 @@ impl std::fmt::Display for Error {
             Self::Duplicate(_) => write!(
                 f,
                 "Origin workspace unique field conflict; inspect the authorized API response"
+            ),
+            Self::ConflictDetail(_) => write!(
+                f,
+                "Origin workspace conflict; inspect the authorized API response"
             ),
             Self::Forbidden => write!(f, "Origin workspace access denied"),
             Self::Identity => write!(
@@ -175,6 +183,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (4, include_str!("migrations/0004_settings.sql")),
     (5, include_str!("migrations/0005_record_structure.sql")),
     (6, include_str!("migrations/0006_module_configuration.sql")),
+    (7, include_str!("migrations/0007_record_lifecycle.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an
