@@ -20,6 +20,8 @@ and the overall migration remain held.
 The [module/field configuration report](docs/origin-configuration-verification.md)
 adds layout/process configuration, non-file dependency and mutation tests without
 claiming complete workflow or file-consumer qualification.
+Its HTTP scenario also covers the subsequent
+[relationship picker/preview port](docs/origin-relationships-verification.md).
 
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1

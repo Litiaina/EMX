@@ -522,7 +522,17 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
         StatusCode::CREATED,
     )
     .await;
-    let relationship=call(&client,&a,Method::POST,&fields,Some(token),json!({"key":"employee","label":"Employee","field_type":"relationship","config":{"target_module_uid":employees,"label_field":"name"}}),StatusCode::CREATED).await;
+    let quota = call(
+        &client,
+        &a,
+        Method::POST,
+        &format!("/mx/v1/admin/modules/{employees}/fields"),
+        Some(token),
+        json!({"key":"quota","label":"Quota","field_type":"integer"}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let relationship=call(&client,&a,Method::POST,&fields,Some(token),json!({"key":"employee","label":"Employee","field_type":"relationship","config":{"target_module_uid":employees,"label_field":"name","auto_fill":[{"source_field":"quota","target_field":"amount"}]}}),StatusCode::CREATED).await;
     let employee_check = call(
         &client,
         &a,
@@ -541,6 +551,7 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
         "relationship_display"
     );
     assert_eq!(employee_check["blockers"][0]["module_name"], "Requests");
+    call(&client,&a,Method::POST,&fields,Some(token),json!({"key":"employee_name","label":"Current employee name","field_type":"lookup","config":{"relationship_field":"employee","target_field":"name"}}),StatusCode::CREATED).await;
     call(
         &client,
         &a,
@@ -557,8 +568,83 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
         Method::POST,
         &format!("/mx/v1/modules/{employees}/records"),
         Some(token),
-        json!({"values":{"name":"Employee A"}}),
+        json!({"values":{"name":"Employee A","quota":7}}),
         StatusCode::CREATED,
+    )
+    .await;
+    let picker = format!(
+        "/mx/v1/relationships/{}/options",
+        relationship["uid"].as_str().unwrap()
+    );
+    let preview_path = format!(
+        "/mx/v1/relationships/{}/preview",
+        relationship["uid"].as_str().unwrap()
+    );
+    let choices = call(
+        &client,
+        &b,
+        Method::GET,
+        &picker,
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(choices["items"].as_array().unwrap().len(), 1);
+    assert_eq!(choices["items"][0]["uid"], e["uid"]);
+    assert_eq!(choices["items"][0]["label"], "Employee A");
+    let preview_counts=query("SELECT (SELECT count(*) FROM mx_workspace.record_versions) AS versions,(SELECT count(*) FROM mx_workspace.events) AS events").fetch_one(&owner.pool).await.unwrap();
+    let preview = call(
+        &client,
+        &b,
+        Method::POST,
+        &preview_path,
+        Some(token),
+        json!({"value":e["uid"]}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(preview["values"]["amount"], 7);
+    assert_eq!(preview["computed"]["employee_name"], json!(["Employee A"]));
+    let preview = call(
+        &client,
+        &b,
+        Method::POST,
+        &preview_path,
+        Some(token),
+        json!({"value":null}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(preview["values"]["amount"].is_null());
+    assert_eq!(preview["computed"]["employee_name"], json!([]));
+    call(
+        &client,
+        &a,
+        Method::POST,
+        &preview_path,
+        Some(token),
+        json!({"value":"unavailable"}),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let after_preview=query("SELECT (SELECT count(*) FROM mx_workspace.record_versions) AS versions,(SELECT count(*) FROM mx_workspace.events) AS events").fetch_one(&owner.pool).await.unwrap();
+    assert_eq!(
+        preview_counts.get::<i64, _>("versions"),
+        after_preview.get::<i64, _>("versions")
+    );
+    assert_eq!(
+        preview_counts.get::<i64, _>("events"),
+        after_preview.get::<i64, _>("events")
+    );
+    call(
+        &client,
+        &a,
+        Method::DELETE,
+        &picker,
+        Some(token),
+        Value::Null,
+        StatusCode::SERVICE_UNAVAILABLE,
     )
     .await;
     let revision = call(
@@ -583,6 +669,112 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
         StatusCode::OK,
     )
     .await;
+    let related_path = format!(
+        "/mx/v1/relationships/{employees}/{}/related",
+        e["uid"].as_str().unwrap()
+    );
+    let reverse = call(
+        &client,
+        &a,
+        Method::GET,
+        &related_path,
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(reverse["items"].as_array().unwrap().len(), 1);
+    assert_eq!(reverse["items"][0]["uid"], r1["uid"]);
+    assert_eq!(reverse["items"][0]["label"], "First");
+    let epath = format!("/mx/v1/modules/{employees}/records");
+    let literal_record = call(
+        &client,
+        &a,
+        Method::POST,
+        &epath,
+        Some(token),
+        json!({"values":{"name":"Literal%_!name","quota":1}}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let team=call(&client,&a,Method::POST,&fields,Some(token),json!({"key":"team","label":"Team","field_type":"relationship","config":{"target_module_uid":employees,"label_field":"name","multiple":true}}),StatusCode::CREATED).await;
+    call(&client,&a,Method::POST,&fields,Some(token),json!({"key":"team_quota","label":"Team quota","field_type":"rollup","config":{"relationship_field":"team","target_field":"quota","function":"sum"}}),StatusCode::CREATED).await;
+    let preview = call(
+        &client,
+        &a,
+        Method::POST,
+        &format!(
+            "/mx/v1/relationships/{}/preview",
+            team["uid"].as_str().unwrap()
+        ),
+        Some(token),
+        json!({"value":[e["uid"],literal_record["uid"]]}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(preview["computed"]["team_quota"].as_f64(), Some(8.0));
+    let literal = call(
+        &client,
+        &a,
+        Method::GET,
+        &format!("{picker}?q=%25_!"),
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(literal["items"].as_array().unwrap().len(), 1);
+    assert_eq!(literal["items"][0]["label"], "Literal%_!name");
+    let mut pages = Vec::new();
+    for i in 0..53 {
+        let (c, t, p, base) = (
+            client.clone(),
+            token.to_owned(),
+            epath.clone(),
+            if i % 2 == 0 { a.clone() } else { b.clone() },
+        );
+        pages.push(tokio::spawn(async move {
+            call(
+                &c,
+                &base,
+                Method::POST,
+                &p,
+                Some(&t),
+                json!({"values":{"name":format!("Page-{i:02}"),"quota":i}}),
+                StatusCode::CREATED,
+            )
+            .await
+        }));
+    }
+    for t in pages {
+        t.await.unwrap();
+    }
+    let first = call(
+        &client,
+        &a,
+        Method::GET,
+        &format!("{picker}?q=Page-"),
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let second = call(
+        &client,
+        &b,
+        Method::GET,
+        &format!("{picker}?q=Page-&page=2"),
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(first["items"].as_array().unwrap().len(), 50);
+    assert_eq!(first["has_next"], true);
+    assert_eq!(second["items"].as_array().unwrap().len(), 3);
+    assert_eq!(second["has_next"], false);
+    assert_eq!(first["items"][0]["label"], "Page-00");
+    assert_eq!(second["items"][0]["label"], "Page-50");
     call(
         &client,
         &a,
@@ -609,7 +801,13 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(check["blockers"][0]["kind"], "stored_links");
+    assert!(
+        check["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["kind"] == "stored_links")
+    );
     let changed=call(&client,&a,Method::PUT,&format!("/mx/v1/admin/modules/{module}"),Some(token),json!({"name":"Request workspace","position":25,"color":"#abcdef","config":{"record_visibility":"creator"},"permissions":[{"access_level":0,"can_read":false,"can_create":false,"can_update":false,"can_delete":false,"can_configure":false,"can_report":false,"can_attachments":false}]}),StatusCode::OK).await;
     assert_eq!(changed["module"]["name"], "Request workspace");
     assert_eq!(changed["module"]["position"], 25);
@@ -659,6 +857,117 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
     )
     .await;
     assert!(cfg["existing_records"].is_null());
+    call(
+        &client,
+        &b,
+        Method::GET,
+        &picker,
+        Some(user_token),
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    call(
+        &client,
+        &b,
+        Method::POST,
+        &preview_path,
+        Some(user_token),
+        json!({"value":e["uid"]}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    call(&client,&a,Method::PUT,&format!("/mx/v1/admin/accounts/{}/modules",user["uid"].as_str().unwrap()),Some(token),json!({"revision":1,"grants":[{"module_uid":module,"can_read":true,"can_create":false,"can_update":false,"can_delete":false,"can_configure":false,"can_report":false,"can_attachments":false},{"module_uid":employees,"can_read":true,"can_create":false,"can_update":false,"can_delete":false,"can_configure":false,"can_report":false,"can_attachments":false}]}),StatusCode::OK).await;
+    let reverse = call(
+        &client,
+        &b,
+        Method::GET,
+        &related_path,
+        Some(user_token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(reverse["items"], json!([]));
+    call(
+        &client,
+        &a,
+        Method::PUT,
+        &format!(
+            "/mx/v1/admin/schema/fields/{}",
+            employee_field["uid"].as_str().unwrap()
+        ),
+        Some(token),
+        json!({"config":{"access_scope":"creator"}}),
+        StatusCode::OK,
+    )
+    .await;
+    let choices = call(
+        &client,
+        &b,
+        Method::GET,
+        &picker,
+        Some(user_token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(choices["items"], json!([]));
+    let preview = call(
+        &client,
+        &b,
+        Method::POST,
+        &preview_path,
+        Some(user_token),
+        json!({"value":e["uid"]}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(preview["computed"]["employee_name"].is_null());
+    assert_eq!(preview["values"]["amount"], 7);
+    call(
+        &client,
+        &a,
+        Method::PUT,
+        &format!(
+            "/mx/v1/admin/schema/fields/{}",
+            quota["uid"].as_str().unwrap()
+        ),
+        Some(token),
+        json!({"config":{"access_scope":"administrators"}}),
+        StatusCode::OK,
+    )
+    .await;
+    call(
+        &client,
+        &b,
+        Method::POST,
+        &preview_path,
+        Some(user_token),
+        json!({"value":e["uid"]}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    call(
+        &client,
+        &a,
+        Method::PUT,
+        &format!("/mx/v1/admin/modules/{employees}"),
+        Some(token),
+        json!({"config":{"record_visibility":"creator"}}),
+        StatusCode::OK,
+    )
+    .await;
+    call(
+        &client,
+        &b,
+        Method::GET,
+        &related_path,
+        Some(user_token),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     call(
         &client,
         &b,
@@ -787,11 +1096,22 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
     )
     .await;
     assert_eq!(stored["revision"], 1);
+    let choices = call(
+        &client,
+        &c,
+        Method::GET,
+        &format!("{picker}?q=Page-&page=2"),
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(choices["items"].as_array().unwrap().len(), 3);
     let _ = stop_c.send(());
     task_c.await.unwrap();
     reopened.close().await;
     owner.close().await;
     println!(
-        "Native PostgreSQL module/field/configuration HTTP passed: safe datatype changes, unique-index rollback/rebuild, formula backfill rollback, archive/reactivation and named cross-module/process/layout dependencies; revision races across two DML pools and immutable history; module privacy/permissions and reopen. Retained {name}. File consumers and workflow decisions remain separately gated."
+        "Native PostgreSQL module/field/configuration/relationship HTTP passed: safe datatype changes, unique-index rollback/rebuild, formula backfill rollback, archive/reactivation and named cross-module/process/layout dependencies; revision races across two DML pools and immutable history; literal relationship search and paging, no-write auto-fill/lookup previews, scoped reverse links, current grants/field/creator privacy and reopen. Retained {name}. File consumers and workflow decisions remain separately gated."
     );
 }

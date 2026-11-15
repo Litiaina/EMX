@@ -58,6 +58,9 @@ the real database, two native owners and automated preparation checks separately
   operation deduplication, uniqueness, sequences, per-cell revisions/history and
   pending events. Viewer-scoped linked labels/lookups/totals, restrictions, search,
   summaries and query-bound keyset/numbered navigation are implemented.
+- Native relationship option search/paging, no-write automatic-fill/lookup/rollup
+  previews and reverse linked-record lists enforce current grants and field/creator
+  visibility before pagination. See [relationship verification](origin-relationships-verification.md).
 - The prior SQLite catalogue is retained as a prototype/regression reference;
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 

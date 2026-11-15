@@ -14,6 +14,7 @@ mod record_read;
 #[cfg(test)]
 mod record_tests;
 pub(crate) mod records;
+mod relationship_reads;
 pub(crate) mod runtime;
 pub(crate) mod schema;
 #[cfg(test)]

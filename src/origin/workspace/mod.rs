@@ -5,6 +5,7 @@ pub(crate) mod auth;
 pub(crate) mod configuration;
 pub(crate) mod modules;
 pub(crate) mod records;
+pub(crate) mod relationships;
 pub(crate) mod schema;
 pub(crate) mod settings;
 use crate::{middleware::auth::AuthError, origin::postgres::Database};
@@ -61,7 +62,16 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                         && parts.iter().all(|s| !s.is_empty())
                 }))
     });
+    let relationship_ported = path.strip_prefix("/mx/v1/relationships/").is_some_and(|p| {
+        let parts: Vec<_> = p.split('/').collect();
+        parts.iter().all(|p| !p.is_empty())
+            && ((parts.len() == 2
+                && ((parts[1] == "options" && matches!(method, "GET" | "HEAD"))
+                    || (parts[1] == "preview" && method == "POST")))
+                || (parts.len() == 3 && parts[2] == "related" && matches!(method, "GET" | "HEAD")))
+    });
     let ported = record_ported
+        || relationship_ported
         || matches!(
             path,
             "/ping"

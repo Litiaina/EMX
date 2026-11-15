@@ -17,7 +17,7 @@ use sqlx_core::{query_builder::QueryBuilder, row::Row, transaction::Transaction,
 use sqlx_postgres::Postgres;
 use std::collections::BTreeMap;
 
-fn aggregate(method: &str, numbers: &[f64], count: usize) -> Result<Value> {
+pub(super) fn aggregate(method: &str, numbers: &[f64], count: usize) -> Result<Value> {
     let value = match method {
         "count" => Some(count as f64),
         "sum" => Some(numbers.iter().sum()),

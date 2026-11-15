@@ -132,7 +132,7 @@ async fn auto_numbers(
     }
     Ok(())
 }
-async fn linked_changes(
+pub(super) async fn linked_changes(
     tx: &mut Transaction<'_, Postgres>,
     claims: &Claims,
     fields: &[FieldDefinition],

@@ -22,6 +22,9 @@ changing repository visibility requires separate explicit approval.
   archive dependencies, plus workspace layouts and process configuration to
   PostgreSQL. Preserve field/stage identities, revision conflicts and immutable
   configuration history; keep file/archive consumers and workflow decisions held.
+- Port relationship picker search/paging, no-write automatic-fill and calculated
+  previews, and reverse links to native PostgreSQL with current authorization and
+  privacy filtering before pagination.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,

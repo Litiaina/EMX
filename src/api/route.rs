@@ -92,7 +92,7 @@ pub fn api_route() -> Router {
         .merge(admin_routes())
         .merge(user_routes())
         .merge(mx_routes())
-        .merge(crate::api::mx::relationships::routes())
+        .merge(crate::origin::workspace::relationships::routes())
         .merge(crate::api::mx::imports::routes())
         .merge(crate::api::workflows::routes())
         .merge(crate::api::books::routes())

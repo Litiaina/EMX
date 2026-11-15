@@ -51,6 +51,7 @@ history reads, paging, calculations and viewer restrictions also have native
 PostgreSQL implementations; file-bearing and lifecycle workflows are not complete.
 Module/field settings, non-file archive dependencies, workspace layouts and process
 configuration also use PostgreSQL with revision checks and transactional history.
+Relationship pickers, previews and reverse links use the same native authority.
 The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
 **File/storage-layout archive checks, record trash/restore, workflow decisions/books, imports, notifications,
