@@ -5,14 +5,13 @@ use axum::response::{Html, IntoResponse};
 use axum::routing::{any, delete, get, patch, post, put};
 use tower_http::cors::{Any, CorsLayer};
 
-use crate::api::account::handler::{
-    begin_totp_enrollment, cancel_totp_enrollment, change_password, confirm_totp_enrollment,
-    delete_profile_photo, disable_totp, get_profile_photo, regenerate_recovery_codes,
-    update_profile, upload_profile_photo,
-};
-use crate::api::admin::handler::{
-    admin_reset_user_password, admin_reset_user_security, create_super_user, delete_super_user,
-    execute_query, get_user, modify_super_user,
+use crate::api::account::handler::{delete_profile_photo, get_profile_photo, upload_profile_photo};
+use crate::api::admin::handler::execute_query;
+use crate::origin::workspace::accounts::{
+    admin_reset_user_password, admin_reset_user_security, begin_totp_enrollment,
+    cancel_totp_enrollment, change_password, confirm_totp_enrollment, create_super_user,
+    create_user, delete_super_user, delete_user, disable_totp, get_user, modify_super_user,
+    modify_user, regenerate_recovery_codes, update_profile,
 };
 
 use crate::api::lifecycle::{
@@ -40,7 +39,6 @@ use crate::api::mx::storage::{
     update_storage_layout,
 };
 
-use crate::api::audit::{audit_request, get_audit_log};
 use crate::api::backup::{create_backup, download_backup, list_backups, verify_backup};
 use crate::api::calls::{
     get_call_state, join_call, leave_call, list_active_calls, relay_call_signal,
@@ -55,27 +53,28 @@ use crate::api::collaboration::{
     upload_message_file,
 };
 use crate::api::dashboard::get_records_revision;
-use crate::api::deployment::{
-    get_deployment_config, get_deployment_logo, save_deployment_config, upload_deployment_logo,
-};
+use crate::api::deployment::{get_deployment_logo, upload_deployment_logo};
 use crate::api::live::{get_presence, issue_live_ticket, live_socket};
-use crate::api::modules::{
-    create_module, delete_module, get_account_module_grants, list_modules,
-    save_account_module_grants, update_module,
-};
+use crate::api::modules::{delete_module, update_module};
 use crate::api::notifications::{
     list_notifications, mark_all_notifications_read, mark_notification_read,
 };
 use crate::api::preferences::{
     delete_notification_sound, get_notification_sound, get_notification_sound_info,
-    get_preferences, save_preferences, upload_notification_sound,
+    upload_notification_sound,
 };
 use crate::api::reports::{
     export_report_csv, get_action_rate_report, get_dashboard_config, get_user_performance_report,
     save_dashboard_config,
 };
 use crate::api::search::global_search;
-use crate::api::user::handler::{create_user, delete_user, modify_user};
+use crate::origin::workspace::audit::{audit_request, get_audit_log};
+use crate::origin::workspace::modules::{
+    create_module, get_account_module_grants, list_modules, save_account_module_grants,
+};
+use crate::origin::workspace::settings::{
+    get_deployment_config, get_preferences, save_deployment_config, save_preferences,
+};
 
 use crate::middleware::auth::{
     auth, authorize, bootstrap_status, refresh_access_token, session_info, signup_auth,
@@ -97,6 +96,9 @@ pub fn api_route() -> Router {
         .merge(crate::api::drive::public_routes())
         .layer(axum::middleware::from_fn(audit_request))
         .layer(cors_layer())
+        .layer(axum::middleware::from_fn(
+            crate::origin::workspace::port_gate,
+        ))
 }
 
 fn public_routes() -> Router {
@@ -125,7 +127,7 @@ fn admin_routes() -> Router {
     Router::new()
         .route(
             "/mx/v1/admin/upload-limits",
-            put(crate::api::upload_limits::save_limits),
+            put(crate::origin::workspace::settings::save_upload_limits),
         )
         .route("/mx/v1/admin/updates", get(crate::updates::api::status))
         .route(
@@ -218,7 +220,7 @@ fn user_routes() -> Router {
     Router::new()
         .route(
             "/mx/v1/uploads/limits",
-            get(crate::api::upload_limits::get_limits),
+            get(crate::origin::workspace::settings::get_upload_limits),
         )
         .route("/mx/v1/auth/session", get(session_info))
         .route("/mx/v1/modules", get(list_modules))

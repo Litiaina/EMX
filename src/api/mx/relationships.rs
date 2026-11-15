@@ -137,6 +137,40 @@ pub(crate) fn validate_dependents(c: &Connection, changed_module: &str) -> rusql
     Ok(())
 }
 
+/// Backend-independent validation. Database implementations retain their own
+/// read errors; validation failures keep the existing messages and field rules.
+pub(crate) trait ConfigurationError {
+    fn configuration(message: impl Into<String>) -> Self;
+}
+impl ConfigurationError for rusqlite::Error {
+    fn configuration(message: impl Into<String>) -> Self {
+        invalid(message)
+    }
+}
+impl ConfigurationError for String {
+    fn configuration(message: impl Into<String>) -> Self {
+        message.into()
+    }
+}
+pub(crate) trait FieldSchema {
+    type Error: ConfigurationError;
+    fn active(&self, module: &str) -> Result<bool, Self::Error>;
+    fn fields(&self, module: &str) -> Result<Vec<FieldDefinition>, Self::Error>;
+}
+struct SqliteFieldSchema<'a>(&'a Connection);
+impl FieldSchema for SqliteFieldSchema<'_> {
+    type Error = rusqlite::Error;
+    fn active(&self, module: &str) -> rusqlite::Result<bool> {
+        self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM mx_modules WHERE uid=?1 AND active=1)",
+            [module],
+            |r| r.get(0),
+        )
+    }
+    fn fields(&self, module: &str) -> rusqlite::Result<Vec<FieldDefinition>> {
+        load_module_fields_initialized_db(self.0, module, false)
+    }
+}
 pub(crate) fn validate_config(
     c: &Connection,
     module: &str,
@@ -144,54 +178,58 @@ pub(crate) fn validate_config(
     kind: &str,
     config: &Value,
 ) -> rusqlite::Result<()> {
+    validate_catalog(&SqliteFieldSchema(c), module, field_key, kind, config)
+}
+
+pub(crate) fn validate_catalog<C: FieldSchema>(
+    c: &C,
+    module: &str,
+    field_key: &str,
+    kind: &str,
+    config: &Value,
+) -> Result<(), C::Error> {
     if kind == "rollup" && config["direction"] == "incoming" {
         let source = config["source_module_uid"].as_str().unwrap_or("");
-        if !c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM mx_modules WHERE uid=?1 AND active=1)",
-            [source],
-            |r| r.get::<_, bool>(0),
-        )? {
-            return Err(invalid(
+        if !c.active(source)? {
+            return Err(C::Error::configuration(
                 "MX_CONFIG:The incoming aggregate's source module is unavailable. Choose an active source module.",
             ));
         }
-        let source_fields = load_module_fields_initialized_db(c, source, false)?;
-        let relation=source_fields.iter().find(|f|f.field_type=="relationship"&&f.key==config["relationship_field"].as_str().unwrap_or("")&&f.config["target_module_uid"]==module).ok_or_else(||invalid("MX_CONFIG:Choose a relationship in the source module that links back to this module."))?;
+        let source_fields = c.fields(source)?;
+        let relation=source_fields.iter().find(|f|f.field_type=="relationship"&&f.key==config["relationship_field"].as_str().unwrap_or("")&&f.config["target_module_uid"]==module).ok_or_else(||C::Error::configuration("MX_CONFIG:Choose a relationship in the source module that links back to this module."))?;
         if config["function"] != "count" {
             let target = source_fields
                 .iter()
                 .find(|f| f.key == config["target_field"].as_str().unwrap_or(""))
-                .ok_or_else(|| invalid("MX_CONFIG:Choose an active numeric source field."))?;
+                .ok_or_else(|| {
+                    C::Error::configuration("MX_CONFIG:Choose an active numeric source field.")
+                })?;
             if !super::calculated::numeric(target)
                 || super::calculated::live(target, &source_fields)
                 || target.field_type == "select"
             {
-                return Err(invalid(
+                return Err(C::Error::configuration(
                     "MX_CONFIG:Aggregate a saved numeric field or a numeric formula using local values; live linked calculations cannot be aggregated recursively.",
                 ));
             }
         }
         if !config["filter"].is_null() {
             super::form_rules::validate_filter(&config["filter"], &source_fields)
-                .map_err(|e| invalid(format!("MX_CONFIG:{e}")))?;
+                .map_err(|e| C::Error::configuration(format!("MX_CONFIG:{e}")))?;
         }
         let _ = relation;
         return Ok(());
     }
     if kind == "relationship" {
         let target = config["target_module_uid"].as_str().unwrap_or("");
-        let valid: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM mx_modules WHERE uid=?1 AND active=1)",
-            [target],
-            |r| r.get(0),
-        )?;
+        let valid: bool = c.active(target)?;
         if !valid {
-            return Err(invalid(
+            return Err(C::Error::configuration(
                 "MX_CONFIG:The selected linked module is unavailable or archived. Choose an active module in ‘Linked module’.",
             ));
         }
         let label = config["label_field"].as_str().unwrap_or("");
-        let fields = load_module_fields_initialized_db(c, target, false)?;
+        let fields = c.fields(target)?;
         if !fields.iter().any(|f| {
             f.key == label
                 && !matches!(
@@ -199,21 +237,25 @@ pub(crate) fn validate_config(
                     "attachments" | "relationship" | "lookup" | "rollup"
                 )
         }) {
-            return Err(invalid(
+            return Err(C::Error::configuration(
                 "MX_CONFIG:The selected display field is unavailable. Choose an active display field in ‘Display field’ from the linked module.",
             ));
         }
-        let local = load_module_fields_initialized_db(c, module, false)?;
+        let local = c.fields(module)?;
         for mapping in config["auto_fill"].as_array().into_iter().flatten() {
             let source = fields
                 .iter()
                 .find(|f| Some(f.key.as_str()) == mapping["source_field"].as_str())
-                .ok_or_else(|| invalid("MX_CONFIG:Choose an active linked source field."))?;
+                .ok_or_else(|| {
+                    C::Error::configuration("MX_CONFIG:Choose an active linked source field.")
+                })?;
             let destination = local
                 .iter()
                 .find(|f| Some(f.key.as_str()) == mapping["target_field"].as_str())
                 .ok_or_else(|| {
-                    invalid("MX_CONFIG:Choose an existing active field to fill in this module.")
+                    C::Error::configuration(
+                        "MX_CONFIG:Choose an existing active field to fill in this module.",
+                    )
                 })?;
             let source_kind =
                 if source.field_type == "formula" && super::calculated::text(&source.config) {
@@ -222,7 +264,7 @@ pub(crate) fn validate_config(
                     &source.field_type
                 };
             if !compatible(source_kind, &destination.field_type) {
-                return Err(invalid(
+                return Err(C::Error::configuration(
                     "MX_CONFIG:Auto-fill fields must have compatible types. Calculated fields, links and attachments cannot be filled.",
                 ));
             }
@@ -235,13 +277,13 @@ pub(crate) fn validate_config(
                         .flatten()
                         .any(|m| m["target_field"] == mapping["target_field"])
             }) {
-                return Err(invalid(
+                return Err(C::Error::configuration(
                     "MX_CONFIG:This destination is already filled by another relationship.",
                 ));
             }
         }
     } else if computed(kind) {
-        let fields = load_module_fields_initialized_db(c, module, false)?;
+        let fields = c.fields(module)?;
         let relationship = fields
             .iter()
             .find(|f| {
@@ -249,20 +291,21 @@ pub(crate) fn validate_config(
                     && f.field_type == "relationship"
             })
             .ok_or_else(|| {
-                invalid("MX_CONFIG:Choose an active relationship field in this module.")
+                C::Error::configuration(
+                    "MX_CONFIG:Choose an active relationship field in this module.",
+                )
             })?;
         let target = relationship.config["target_module_uid"]
             .as_str()
             .unwrap_or("");
-        let targets = load_module_fields_initialized_db(c, target, false)?;
+        let targets = c.fields(target)?;
         let key = config["target_field"].as_str().unwrap_or("");
         if kind == "rollup" && config["function"] == "count" {
             return Ok(());
         }
-        let field = targets
-            .iter()
-            .find(|f| f.key == key)
-            .ok_or_else(|| invalid("MX_CONFIG:Choose an active field in the linked module."))?;
+        let field = targets.iter().find(|f| f.key == key).ok_or_else(|| {
+            C::Error::configuration("MX_CONFIG:Choose an active field in the linked module.")
+        })?;
         if matches!(
             field.field_type.as_str(),
             "attachments" | "relationship" | "lookup" | "rollup"
@@ -272,7 +315,7 @@ pub(crate) fn validate_config(
                 "integer" | "decimal" | "auto_number" | "formula"
             ))
         {
-            return Err(invalid(
+            return Err(C::Error::configuration(
                 "MX_CONFIG:Unsupported lookup or nonnumeric rollup target.",
             ));
         }
@@ -900,6 +943,183 @@ fn filter_sql(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A database-free schema view: PostgreSQL can supply a transactional
+    // snapshot without opening a scratch SQLite database to validate it.
+    #[derive(Debug, PartialEq, Eq)]
+    enum CatalogError {
+        Configuration(String),
+        SourceUnavailable,
+    }
+    impl ConfigurationError for CatalogError {
+        fn configuration(message: impl Into<String>) -> Self {
+            Self::Configuration(message.into())
+        }
+    }
+    struct Snapshot {
+        modules: BTreeMap<String, Vec<FieldDefinition>>,
+        failed: bool,
+    }
+    impl FieldSchema for Snapshot {
+        type Error = CatalogError;
+        fn active(&self, module: &str) -> Result<bool, Self::Error> {
+            if self.failed {
+                return Err(CatalogError::SourceUnavailable);
+            }
+            Ok(self.modules.contains_key(module))
+        }
+        fn fields(&self, module: &str) -> Result<Vec<FieldDefinition>, Self::Error> {
+            if self.failed {
+                return Err(CatalogError::SourceUnavailable);
+            }
+            Ok(self.modules.get(module).cloned().unwrap_or_default())
+        }
+    }
+    fn definition(key: &str, kind: &str, config: Value) -> FieldDefinition {
+        FieldDefinition {
+            uid: key.into(),
+            key: key.into(),
+            label: key.into(),
+            field_type: kind.into(),
+            required: false,
+            unique_value: false,
+            searchable: true,
+            sortable: true,
+            table_visible: true,
+            table_priority: 50,
+            position: 0,
+            active: true,
+            config,
+        }
+    }
+    #[test]
+    fn catalog_validation_preserves_link_and_autofill_contract_without_sqlite() {
+        let relationship = json!({"target_module_uid":"employees","label_field":"name", "auto_fill":[{"source_field":"quota","target_field":"amount"}]});
+        let mut snapshot = Snapshot {
+            failed: false,
+            modules: BTreeMap::from([
+                (
+                    "employees".into(),
+                    vec![
+                        definition("name", "text", json!({})),
+                        definition("quota", "integer", json!({})),
+                    ],
+                ),
+                (
+                    "requests".into(),
+                    vec![definition("amount", "decimal", json!({}))],
+                ),
+            ]),
+        };
+        assert!(
+            validate_catalog(
+                &snapshot,
+                "requests",
+                "employee",
+                "relationship",
+                &relationship
+            )
+            .is_ok()
+        );
+        snapshot.modules.get_mut("requests").unwrap()[0].field_type = "boolean".into();
+        let error = validate_catalog(
+            &snapshot,
+            "requests",
+            "employee",
+            "relationship",
+            &relationship,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error,CatalogError::Configuration(ref s) if s.contains("compatible types"))
+        );
+        snapshot.modules.get_mut("requests").unwrap()[0].field_type = "decimal".into();
+        snapshot
+            .modules
+            .get_mut("requests")
+            .unwrap()
+            .push(definition("other", "relationship", relationship.clone()));
+        let error = validate_catalog(
+            &snapshot,
+            "requests",
+            "employee",
+            "relationship",
+            &relationship,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error,CatalogError::Configuration(ref s) if s.contains("another relationship"))
+        );
+        snapshot.modules.remove("employees");
+        let error = validate_catalog(
+            &snapshot,
+            "requests",
+            "employee",
+            "relationship",
+            &relationship,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error,CatalogError::Configuration(ref s) if s.contains("unavailable or archived"))
+        );
+    }
+    #[test]
+    fn catalog_validation_preserves_incoming_totals_and_lookup_rules() {
+        let mut snapshot = Snapshot {
+            failed: false,
+            modules: BTreeMap::from([
+                (
+                    "employees".into(),
+                    vec![definition("name", "text", json!({}))],
+                ),
+                (
+                    "requests".into(),
+                    vec![
+                        definition("amount", "integer", json!({})),
+                        definition(
+                            "employee",
+                            "relationship",
+                            json!({"target_module_uid":"employees"}),
+                        ),
+                    ],
+                ),
+            ]),
+        };
+        let incoming = json!({"direction":"incoming","source_module_uid":"requests","relationship_field":"employee","target_field":"amount","function":"sum"});
+        assert!(validate_catalog(&snapshot, "employees", "used", "rollup", &incoming).is_ok());
+        snapshot.modules.get_mut("requests").unwrap()[0].field_type = "select".into();
+        let error =
+            validate_catalog(&snapshot, "employees", "used", "rollup", &incoming).unwrap_err();
+        assert!(
+            matches!(error,CatalogError::Configuration(ref s) if s.contains("saved numeric field"))
+        );
+        let lookup = json!({"relationship_field":"employee","target_field":"name"});
+        assert!(validate_catalog(&snapshot, "requests", "name_copy", "lookup", &lookup).is_ok());
+        snapshot.modules.get_mut("employees").unwrap()[0].field_type = "attachments".into();
+        let error =
+            validate_catalog(&snapshot, "requests", "name_copy", "lookup", &lookup).unwrap_err();
+        assert!(
+            matches!(error,CatalogError::Configuration(ref s) if s.contains("Unsupported lookup"))
+        );
+    }
+    #[test]
+    fn catalog_read_failure_is_not_mislabeled_as_bad_configuration() {
+        let snapshot = Snapshot {
+            failed: true,
+            modules: BTreeMap::new(),
+        };
+        assert_eq!(
+            validate_catalog(
+                &snapshot,
+                "requests",
+                "employee",
+                "relationship",
+                &json!({"target_module_uid":"employees"})
+            )
+            .unwrap_err(),
+            CatalogError::SourceUnavailable
+        );
+    }
     #[test]
     fn missing_relationship_settings_name_the_operator_controls() {
         assert!(

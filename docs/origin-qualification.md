@@ -31,9 +31,12 @@ zero-case invocation as a pass.
 | Browsers/offline | Chromium/Brave/Firefox/WebKit at actual supported capabilities; offline LAN startup, previews, downloads, Office round trips and configured branding |
 | Mixed 100 users | Defined hardware with 100 authenticated API accounts/live connections, active editing/imports/uploads/downloads, a real Office editor, maintenance and retained latency/CPU/RSS/I/O |
 | Recovery | Process faults and controlled power-loss outcomes kept separate; byte/hash/version proof for every ACK, disk-full/quota pressure, corruption, unavailable members and connection loss |
-| Backup/restore | Matching Origin SQLite/LINK keys, N1 recovery state and credentials restored on independent targets; no claim that SQLite contains file bytes |
+| PostgreSQL parity | Every inherited SQLite route/transaction/query, conflict, restriction, report, import and outbox behavior ported without feature changes; unrelated database/identity refusal |
+| Multi-instance/federation | Separate processes share PostgreSQL authority; stale-worker fencing, live replay, retained references, owner routing, node outage, endpoint replacement and held ambiguous allocation verified |
+| Backup/restore | Matching PostgreSQL recovery point/LINK keys, N1 recovery state and credentials restored on independent targets; no claim that a database contains file bytes |
 | Migration | Whole retained-reference inventory; copy/full readback SHA-256; resumable journal; final write pause/delta/cutover; source retention and post-cutover recovery |
 | Packaging | Matching product/version/frontend, clean installation and independent signed updates; paired rollback before new work; no original-MX package accepted |
+| First deployment | One offline-capable workflow installs/configures Origin, PostgreSQL and N1; generated least-privilege credentials; existing-data refusal; repeat/interrupted setup; mount-aware services, authenticated readiness and reboot proof |
 | Dependencies | Review changes against the original lockfile, reconcile cache-driven version selections and qualify the final locked graph on supported targets |
 | Human acceptance | Maintainer reviews populated Origin UI and failures; explicit decision on documented remaining limits |
 

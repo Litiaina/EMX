@@ -14,13 +14,13 @@ independent. A dependency checkpoint does not certify the complete integration.
 ## Current support
 
 Read-only CLI protocol/pool inspection and native upload/read/purge primitives
-exist. The initial SQLite catalogue retains allocation/receipt/reference/purge
+exist. The initial PostgreSQL catalogue retains allocation/receipt/reference/purge
 state. They are not yet connected to all workspace file APIs; normal service
 startup remains held. See [implementation status](origin-status.md).
 
 ## Keys and names
 
-Origin stores N1's returned immutable LINK keys privately. Browser record/Drive
+Origin stores N1's returned immutable LINK keys AND explicit owning-node identity privately. Browser record/Drive
 IDs, labels, filenames and folder layouts remain application metadata; raw LINK
 keys, service credentials and native tokens must not be exposed to clients.
 Original MX's `records/<module>/<configured fields>/...` layout can remain a
@@ -48,6 +48,8 @@ TLS verifies the configured peer, including private CA/name checks. No insecure
 TLS toggle is provided by the native client. Local plaintext is testing-only.
 Origin data and N1 recovery state need coordinated backups plus independent
 configuration/credential protection.
+Independent N1 nodes are not mutual replicas. Ownership must survive outages,
+draining and endpoint changes; adding a node does not relocate existing objects.
 
 There is no original-MX-to-Origin migrator yet. Keep existing MX and its old N1
 service unchanged. Copy to independent LINK roots, verify every retained source

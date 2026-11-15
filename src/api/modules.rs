@@ -387,7 +387,7 @@ pub(crate) fn ensure_module_schema(connection: &rusqlite::Connection) -> rusqlit
     Ok(())
 }
 
-fn clean(value: &str, maximum: usize) -> String {
+pub(crate) fn clean(value: &str, maximum: usize) -> String {
     value
         .chars()
         .filter(|character| !character.is_control())
@@ -398,7 +398,7 @@ fn clean(value: &str, maximum: usize) -> String {
         .collect()
 }
 
-fn slug(value: &str) -> String {
+pub(crate) fn slug(value: &str) -> String {
     let value = value
         .to_ascii_lowercase()
         .chars()
@@ -423,7 +423,7 @@ fn slug(value: &str) -> String {
     }
 }
 
-fn valid_color(value: &str) -> bool {
+pub(crate) fn valid_color(value: &str) -> bool {
     value.len() == 7
         && value.starts_with('#')
         && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())

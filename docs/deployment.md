@@ -8,10 +8,16 @@ is private and ordinary service/update startup is intentionally held before
 configuration/database access.
 
 The executable is `litiaina-mx-origin`. Intended deployment identities are
-`mx-origin.config`, `mx-origin.env`, an independent `mx-origin.db`, independent
+`mx-origin.config`, `mx-origin.env`, an independent PostgreSQL database, independent
 TLS/credentials, `mx-origin.service` and `mx-origin-updates.json`.
 Do not use the original MX deployment directory, service, database, updater root
 or N1 Lite member roots.
+
+The deployment target may use one or multiple Origin processes and independent
+N1 servers, with PostgreSQL as metadata authority. Neither multi-instance
+workspace operation nor production PostgreSQL installation is qualified yet.
+The earlier `mx-origin.db` file default belongs to the inherited parser and must
+not be mistaken for the selected Origin database. See [federation](origin-federation.md).
 
 ## Safe work now
 
@@ -28,3 +34,12 @@ Before deployment can open, close the [qualification gates](origin-qualification
 provide a tested clean-install procedure, independently provision Origin signing
 trust and retain verified full recovery copies. Migration is a separate operator
 workflow, not an application update.
+
+## Automated first setup
+
+The supported installation must provision all three components—Origin,
+PostgreSQL and N1—with generated database roles/credentials and connection
+configuration. Operators should not assemble the database manually.
+An isolated [first-deployment preparation tool](origin-first-deployment.md) now
+exercises this setup with real executables, but trusted packaging, production
+service installation/activation and reboot qualification remain held.

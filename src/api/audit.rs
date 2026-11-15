@@ -21,10 +21,10 @@ const DEFAULT_AUDIT_LIMIT: usize = 100;
 const MAX_AUDIT_LIMIT: usize = 200;
 
 #[derive(Debug)]
-struct AuditClassification {
-    action: &'static str,
-    target_type: Option<&'static str>,
-    target_uid: Option<String>,
+pub(crate) struct AuditClassification {
+    pub(crate) action: &'static str,
+    pub(crate) target_type: Option<&'static str>,
+    pub(crate) target_uid: Option<String>,
 }
 
 #[derive(Debug)]
@@ -658,7 +658,7 @@ pub(crate) fn record_import_creation(
     Ok(())
 }
 
-fn classify_action(method: &Method, path: &str) -> Option<AuditClassification> {
+pub(crate) fn classify_action(method: &Method, path: &str) -> Option<AuditClassification> {
     let segments = path.trim_matches('/').split('/').collect::<Vec<_>>();
 
     if path.starts_with("/mx/v1/admin/updates/") && matches!(*method, Method::POST | Method::PUT) {

@@ -1,7 +1,7 @@
 [package]
 name = "litiaina-mx-origin"
 version = "1.0.0"
-description = "MX Origin: unreleased self-hosted digital workspace with direct N1 LINK storage"
+description = "MX Origin: unreleased digital workspace targeting PostgreSQL and federated direct N1 LINK storage"
 edition = "2024"
 
 [profile.release]
@@ -49,6 +49,10 @@ rustls = { version = "0.23.31", features = ["ring"] }
 rusqlite = { version = "0.40", features = ["bundled", "chrono"] }
 r2d2 = "0.8"
 r2d2_sqlite = "0.35"
+# Use the PostgreSQL-only crates: the umbrella crate also resolves an optional
+# SQLite driver whose native-library version conflicts with inherited rusqlite.
+sqlx-core = { version = "=0.8.6", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki"] }
+sqlx-postgres = { version = "=0.8.6", default-features = false, features = ["uuid", "json"] }
 calamine = { version = "0.36.1", features = ["chrono"] }
 csv = "1.4"
 zip = { version = "8", default-features = false, features = ["deflate"] }

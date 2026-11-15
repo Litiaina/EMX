@@ -1,0 +1,309 @@
+//! PostgreSQL-only Origin foundation. Never falls back to inherited SQLite.
+//! Identity/configuration routes use this repository in isolated HTTP tests.
+//! Full workspace integration and ordinary server startup remain held.
+pub(crate) mod accounts;
+mod federation;
+pub(crate) mod modules;
+pub(crate) mod runtime;
+pub(crate) mod settings;
+pub(crate) mod setup;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod workspace_tests;
+pub(crate) use federation::*;
+use sha2::{Digest, Sha256};
+use sqlx_core::{connection::ConnectOptions, pool::PoolOptions, raw_sql::raw_sql, row::Row};
+use sqlx_postgres::{PgConnectOptions, PgPool, PgSslMode, Postgres};
+use std::{
+    path::PathBuf,
+    str::FromStr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+pub(crate) use sqlx_core::query::query;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Error {
+    Configuration(&'static str),
+    Identity,
+    Conflict(&'static str),
+    NoPlacement,
+    LeaseLost,
+    Database(String),
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Configuration(message) => write!(f, "Origin PostgreSQL configuration: {message}"),
+            Self::Identity => write!(
+                f,
+                "The database is not the expected MX Origin schema/version; no automatic import is permitted"
+            ),
+            Self::Conflict(message) => write!(f, "Origin storage conflict: {message}"),
+            Self::NoPlacement => write!(
+                f,
+                "No verified active N1 pool has placement budget; existing ownership is unchanged"
+            ),
+            Self::LeaseLost => write!(
+                f,
+                "Origin worker claim is stale or expired; preserve and reconcile the existing allocation"
+            ),
+            Self::Database(code) => write!(
+                f,
+                "Origin PostgreSQL operation failed ({code}); preserve the operation ID before retrying"
+            ),
+        }
+    }
+}
+impl std::error::Error for Error {}
+impl From<sqlx_core::Error> for Error {
+    fn from(error: sqlx_core::Error) -> Self {
+        // PostgreSQL error detail can contain keys, credentials or field values.
+        // Retain SQLSTATE, not the statement, URL, detail or untrusted message.
+        let code = match error {
+            sqlx_core::Error::Database(e) => e
+                .code()
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|| "database".into()),
+            sqlx_core::Error::PoolTimedOut => "pool_timeout".into(),
+            sqlx_core::Error::RowNotFound => "not_found".into(),
+            _ => "connection_or_protocol".into(),
+        };
+        Self::Database(code)
+    }
+}
+
+/// No Debug: a DSN may contain a password. TLS is never inferred from a URL's
+/// downgrade options. LocalPlaintext must be explicitly chosen for Unix sockets
+/// or numeric loopback; remote servers always use peer/name verification.
+pub(crate) enum Transport {
+    VerifiedTls { ca: Option<PathBuf> },
+    LocalPlaintext,
+}
+pub(crate) struct Config {
+    pub url: String,
+    pub transport: Transport,
+    pub max_connections: u32,
+    pub min_connections: u32,
+    pub acquire_timeout_seconds: u64,
+}
+impl Config {
+    fn options(&self) -> Result<PgConnectOptions> {
+        if !(1..=256).contains(&self.max_connections)
+            || self.min_connections > self.max_connections
+            || !(1..=60).contains(&self.acquire_timeout_seconds)
+        {
+            return Err(Error::Configuration("invalid bounded connection pool"));
+        }
+        let mut options = PgConnectOptions::from_str(&self.url)
+            .map_err(|_| Error::Configuration("invalid PostgreSQL connection URL"))?;
+        if options.get_database().is_none_or(|s| s.is_empty()) {
+            return Err(Error::Configuration(
+                "an explicit Origin database is required",
+            ));
+        }
+        options = match &self.transport {
+            Transport::LocalPlaintext => {
+                if !matches!(options.get_host(), "127.0.0.1" | "::1")
+                    && options.get_socket().is_none()
+                {
+                    return Err(Error::Configuration(
+                        "plaintext PostgreSQL is restricted to explicit loopback or Unix sockets",
+                    ));
+                }
+                options.ssl_mode(PgSslMode::Disable)
+            }
+            Transport::VerifiedTls { ca } => {
+                let options = options.ssl_mode(PgSslMode::VerifyFull);
+                if let Some(ca) = ca {
+                    options.ssl_root_cert(ca)
+                } else {
+                    options
+                }
+            }
+        };
+        Ok(options
+            .application_name("mx-origin")
+            .disable_statement_logging())
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Database {
+    pub(super) pool: PgPool,
+    ready: Arc<AtomicBool>,
+}
+const SCHEMA: &str = include_str!("migrations/0001_federation.sql");
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, SCHEMA),
+    (2, include_str!("migrations/0002_workspace_identity.sql")),
+    (3, include_str!("migrations/0003_modules.sql")),
+    (4, include_str!("migrations/0004_settings.sql")),
+];
+impl Database {
+    /// Runtime validation is read-only. The deployment migrator, not an
+    /// application's DML credentials, owns schema upgrades.
+    pub(crate) async fn verify_schema(&self) -> Result<()> {
+        self.ready.store(false, Ordering::Release);
+        let mut tx = self.pool.begin().await?;
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let identity = query("SELECT product FROM mx_origin.identity WHERE singleton")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| Error::Identity)?
+            .try_get::<String, _>("product")?;
+        let versions = query("SELECT version,sha256 FROM mx_origin.migrations ORDER BY version")
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| Error::Identity)?;
+        if identity != super::PRODUCT || versions.len() != MIGRATIONS.len() {
+            return Err(Error::Identity);
+        }
+        for (row, (version, sql)) in versions.iter().zip(MIGRATIONS.iter()) {
+            let checksum: String = Sha256::digest(sql.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            if row.try_get::<i64, _>("version")? != *version
+                || row.try_get::<String, _>("sha256")? != checksum
+            {
+                return Err(Error::Identity);
+            }
+        }
+        tx.commit().await?;
+        self.ready.store(true, Ordering::Release);
+        Ok(())
+    }
+    pub(crate) async fn connect(config: &Config) -> Result<Self> {
+        let pool = PoolOptions::<Postgres>::new()
+            .max_connections(config.max_connections).min_connections(config.min_connections)
+            .acquire_timeout(Duration::from_secs(config.acquire_timeout_seconds))
+            .after_connect(|connection, _| Box::pin(async move {
+                query("SELECT set_config('statement_timeout','10s',false),set_config('lock_timeout','5s',false),set_config('idle_in_transaction_session_timeout','15s',false),set_config('synchronous_commit','on',false),set_config('search_path','pg_catalog',false)")
+                    .execute(connection).await?;
+                Ok(())
+            })).connect_with(config.options()?).await?;
+        Ok(Self {
+            pool,
+            ready: Arc::new(AtomicBool::new(false)),
+        })
+    }
+    pub(crate) fn require_ready(&self) -> Result<()> {
+        if self.ready.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err(Error::Identity)
+        }
+    }
+    pub(crate) async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    /// Explicit, migration-only call. Refuses another populated application DB.
+    /// Advisory serialization is limited to migrations, never normal writes.
+    pub(crate) async fn migrate_empty(&self) -> Result<()> {
+        self.ready.store(false, Ordering::Release);
+        let mut tx = self.pool.begin().await?;
+        query("SELECT pg_advisory_xact_lock(72020353187001)")
+            .execute(&mut *tx)
+            .await?;
+        let exists: bool =
+            query("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='mx_origin') AS present")
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get("present")?;
+        let checksum = |sql: &str| -> String {
+            Sha256::digest(sql.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let mut applied = 0;
+        if exists {
+            let identity: String = query("SELECT product FROM mx_origin.identity WHERE singleton")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| Error::Identity)?
+                .try_get("product")?;
+            let versions =
+                query("SELECT version,sha256 FROM mx_origin.migrations ORDER BY version")
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(|_| Error::Identity)?;
+            if identity != super::PRODUCT
+                || versions.is_empty()
+                || versions.len() > MIGRATIONS.len()
+            {
+                return Err(Error::Identity);
+            }
+            for (row, (version, sql)) in versions.iter().zip(MIGRATIONS.iter()) {
+                if row.try_get::<i64, _>("version")? != *version
+                    || row.try_get::<String, _>("sha256")? != checksum(sql)
+                {
+                    return Err(Error::Identity);
+                }
+            }
+            applied = versions.len();
+        } else {
+            let populated: bool = query("SELECT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema' AND c.relkind IN ('r','p','v','m','S','f')) AS present")
+                .fetch_one(&mut *tx).await?.try_get("present")?;
+            if populated {
+                return Err(Error::Identity);
+            }
+        }
+        for (version, sql) in &MIGRATIONS[applied..] {
+            raw_sql(sql).execute(&mut *tx).await?;
+            query("INSERT INTO mx_origin.migrations(version,sha256) VALUES($1,$2)")
+                .bind(*version)
+                .bind(checksum(sql))
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        self.ready.store(true, Ordering::Release);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+    fn config(url: &str) -> Config {
+        Config {
+            url: url.into(),
+            transport: Transport::LocalPlaintext,
+            max_connections: 8,
+            min_connections: 0,
+            acquire_timeout_seconds: 5,
+        }
+    }
+    #[test]
+    fn remote_plaintext_and_invalid_pool_are_refused_without_connecting() {
+        assert!(config("postgresql://u@192.0.2.1/origin").options().is_err());
+        assert!(config("postgresql://u@localhost/origin").options().is_err());
+        assert!(config("postgresql://u@127.0.0.1/origin").options().is_ok());
+        let mut c = config("postgresql://u@127.0.0.1/origin");
+        c.max_connections = 0;
+        assert!(c.options().is_err());
+    }
+    #[test]
+    fn url_cannot_disable_verified_tls_or_echo_secrets() {
+        let mut c = config("postgresql://u:SECRET@192.0.2.1/origin?sslmode=disable");
+        c.transport = Transport::VerifiedTls { ca: None };
+        assert!(matches!(
+            c.options().unwrap().get_ssl_mode(),
+            PgSslMode::VerifyFull
+        ));
+        let error = Error::from(sqlx_core::Error::Protocol("SECRET N1A1.object".into()));
+        assert!(!error.to_string().contains("SECRET"));
+        assert!(!error.to_string().contains("N1A1"));
+    }
+}

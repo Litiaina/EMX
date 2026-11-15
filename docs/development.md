@@ -20,13 +20,21 @@ in source control. Builds must not start production services or alter N1 source.
 
 ## Code map
 
-- `src/origin/`: new identity, direct native client and provisional SQLite catalogue.
+- `src/origin/`: new identity and direct native client; historical SQLite prototype.
+- `src/origin/postgres/`: async PostgreSQL driver, federation schema/repository,
+  account/module/settings repositories, explicit schema preparation/read-only
+  runtime verification and opt-in real PostgreSQL/two-N1/HTTP tests.
+- `src/origin/workspace/`: ported HTTP contracts and the mandatory unported-route
+  gate. Do not bind a legacy SQLite handler as a temporary fallback.
+- `deploy/origin_setup.py`: isolated three-component preparation, not host activation.
 - `vendor/n1-client/`: unchanged public N1 client/contracts at the recorded commit.
 - `src/api/`: inherited workspace behavior; file consumers still need integration.
 - `src/updates/`: independent product/feed identities; operational qualification held.
 - `frontend/`: inherited workspace UI with Origin identity/version preparation.
 
 The working read-only CLI is documented in [configuration](configuration.md).
+The explicit mutating deployment-preparation command is separately documented in
+[first setup](origin-first-deployment.md); it is never invoked by ordinary startup.
 The regular server is deliberately disabled before runtime initialization.
 
 ## Verification
@@ -35,6 +43,30 @@ Run focused Origin unit checks, then inherited workspace regressions, followed b
 real isolated N1 contract, streaming, restart/fault and 100-user mixed tests.
 Inherited HTTP storage mocks are not direct LINK verification. Add actual native
 protocol/recovery tests and retain evidence for every gate.
+
+Real PostgreSQL tests require `MX_ORIGIN_PG_TEST_CONFIRM=isolated-disposable-cluster`
+and `MX_ORIGIN_PG_TEST_ROOT` pointing at the isolated cluster fixture on the test HDD.
+The two-native-owner test additionally requires
+`MX_ORIGIN_PG_N1_TEST_CONFIRM=two-disposable-native-owners`. Invoke them explicitly
+with `cargo test --locked origin::postgres::tests:: -- --ignored --nocapture`.
+These environment gates are test-only, not runtime configuration.
+
+The real HTTP subset additionally requires
+`MX_ORIGIN_WORKSPACE_TEST_CONFIRM=isolated-http-identities`, a synthetic
+`AUTH_KEYS` bootstrap value and synthetic `JWT_SECRET` (32+ characters). Compile
+first and run the test executable from the private HDD configuration fixture with
+`origin::postgres::workspace_tests:: --ignored --nocapture`. Never use production
+credentials. Tests create their own disposable PostgreSQL databases/runtime role,
+launch two loopback routers and assert the configured SQLite file remains absent.
+The 100-account identity/settings scenario is not 100 full workspace users.
+
+Run setup guards with `PYTHONDONTWRITEBYTECODE=1`, HDD `TMPDIR`, and
+`python3 -m unittest discover -s deploy -p test_origin_setup.py -v`.
+Use a short temporary-directory path: PostgreSQL's Unix-socket path limit also
+applies to the generated fixture. Do not bypass that guard or move tests to NVMe.
+The real setup case is separately opt-in and requires explicit staged tool paths
+and a disposable HDD root; see the test source. An ordinary skipped invocation
+does not count as real setup verification.
 
 Use `cargo test --locked origin::` for focused foundation checks after setting
 the HDD paths. Build from the same locked dependency graph used for tests.

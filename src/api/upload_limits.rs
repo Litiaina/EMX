@@ -1,5 +1,6 @@
 //! One upload policy for the browser, request-body guard and file reader.
-//! Overrides live in SQLite; mx.config remains the startup fallback.
+//! Origin request guards use PostgreSQL policy. The inherited SQLite helpers
+//! are not a runtime fallback for the ported Origin endpoints.
 use axum::{
     Extension, Json,
     body::Body,
@@ -43,7 +44,7 @@ fn valid_mb(value: usize) -> bool {
         .is_some_and(|bytes| (bytes as u128) <= 9_007_199_254_740_991)
 }
 
-fn validate(settings: &UploadSettings) -> Result<(), &'static str> {
+pub(crate) fn validate(settings: &UploadSettings) -> Result<(), &'static str> {
     for value in [
         settings.record_max_size_mb,
         settings.collaboration_max_size_mb,
@@ -108,8 +109,8 @@ pub async fn get_limits(_claims: Claims) -> Response {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaveLimits {
-    revision: i64,
-    settings: UploadSettings,
+    pub(crate) revision: i64,
+    pub(crate) settings: UploadSettings,
 }
 
 pub async fn save_limits(
@@ -163,9 +164,19 @@ pub async fn chat_body(request: Request, next: Next) -> Response {
     guard(request, next, false).await
 }
 async fn guard(mut request: Request, next: Next, record: bool) -> Response {
-    let limits = match tokio::task::spawn_blocking(|| with_sql_connection(limits_db)).await {
-        Ok(Ok(limits)) => limits,
-        _ => return unavailable(),
+    let Some(db) = request
+        .extensions()
+        .get::<crate::origin::postgres::Database>()
+    else {
+        return unavailable();
+    };
+    let limits = match db.deployment_settings().await {
+        Ok((_, config, _)) => effective(
+            &config.uploads,
+            CONFIG.n1.attachment_max_size_mb,
+            CONFIG.n1.collaboration_file_max_size_mb,
+        ),
+        Err(_) => return unavailable(),
     };
     let limit = UploadLimit {
         bytes: if record { limits.0 } else { limits.1 },

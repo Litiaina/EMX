@@ -8,7 +8,6 @@ use axum_extra::TypedHeader;
 use headers::Authorization;
 use headers::authorization::Bearer;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashSet;
@@ -18,24 +17,10 @@ use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use crate::config::load_config::CONFIG;
-use crate::db::connector::{SqliteDatabaseError, with_sql_connection};
-use crate::util::authentication::{CredentialStatus, verify_user_credentials};
+pub use crate::origin::workspace::auth::{auth,bootstrap_status,authorize,refresh_access_token,session_info};
 
 const ACCESS_TOKEN_KIND: &str = "access";
 const REFRESH_TOKEN_KIND: &str = "refresh";
-const AUTH_ACCOUNT_QUERY: &str = r#"
-    SELECT uid, email, access_level, auth_version
-    FROM users
-    WHERE email = ?1
-    LIMIT 1
-"#;
-const REFRESH_ACCOUNT_QUERY: &str = r#"
-    SELECT uid, email, access_level, auth_version
-    FROM users
-    WHERE uid = ?1
-    LIMIT 1
-"#;
-
 pub const ACCESS_ADMINISTRATOR: i64 = 0;
 pub const ACCESS_MANAGER: i64 = 1;
 pub const ACCESS_EDITOR: i64 = 2;
@@ -120,13 +105,6 @@ pub struct AuthenticateRequest {
     pub password: String,
     pub otp: Option<String>,
     pub recovery_code: Option<String>,
-}
-
-pub struct RetrievedAuthData {
-    pub uid: String,
-    pub email: String,
-    pub access_level: i64,
-    pub auth_version: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -218,348 +196,7 @@ pub async fn signup_auth(request: Request, next: Next) -> Response {
     }
 }
 
-pub async fn auth(request: Request, next: Next) -> Result<Response, AuthError> {
-    let authorization_header = request
-        .headers()
-        .get("authorization")
-        .and_then(|value| value.to_str().ok());
-
-    let token = authorization_header
-        .and_then(|authorization| authorization.strip_prefix("Bearer "))
-        .ok_or(AuthError::InvalidToken)?;
-
-    let validation = Validation::new(Algorithm::HS256);
-
-    let token_data = decode::<Claims>(token, &JWT_KEYS.decoding, &validation)
-        .map_err(|_| AuthError::InvalidToken)?;
-
-    if token_data.claims.token_kind != ACCESS_TOKEN_KIND {
-        return Err(AuthError::InvalidToken);
-    }
-
-    if !valid_access_level(token_data.claims.access_level) {
-        return Err(AuthError::InvalidToken);
-    }
-
-    let uid = token_data.claims.uid.clone();
-    let token_auth_version = token_data.claims.auth_version;
-    let current_auth_version = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            connection.query_row(
-                "SELECT auth_version FROM users WHERE uid = ?1 LIMIT 1",
-                params![uid],
-                |row| row.get::<_, i64>(0),
-            )
-        })
-    })
-    .await
-    .map_err(|_| AuthError::InternalError)?
-    .map_err(|error| match error {
-        SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows) => {
-            AuthError::InvalidToken
-        }
-        _ => AuthError::InternalError,
-    })?;
-
-    if current_auth_version != token_auth_version {
-        return Err(AuthError::InvalidToken);
-    }
-
-    Ok(next.run(request).await)
-}
-
-pub async fn bootstrap_status() -> Result<Json<BootstrapStatus>, AuthError> {
-    let database_result =
-        tokio::task::spawn_blocking(move || -> Result<i64, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                let user_count: i64 =
-                    connection.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
-
-                Ok(user_count)
-            })
-        })
-        .await;
-
-    match database_result {
-        Ok(Ok(user_count)) => Ok(Json(BootstrapStatus {
-            setup_required: user_count == 0,
-        })),
-
-        Ok(Err(error)) => {
-            crate::report_error!(
-                format!("failed to check bootstrap status: {}", error),
-                "function",
-                "bootstrap_status()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-
-        Err(error) => {
-            crate::report_error!(
-                format!("bootstrap status blocking task failed: {}", error),
-                "function",
-                "bootstrap_status()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-    }
-}
-
-pub async fn authorize(
-    Json(payload): Json<AuthenticateRequest>,
-) -> Result<Json<AuthBody>, AuthError> {
-    if payload.email.trim().is_empty() || payload.password.is_empty() {
-        return Err(AuthError::MissingCredentials);
-    }
-    if payload.password.len() > crate::util::password::MAX_PASSWORD_LENGTH {
-        return Err(AuthError::WrongCredentials);
-    }
-
-    let email = payload.email.trim().to_string();
-
-    let password = payload.password;
-
-    let otp = payload.otp;
-
-    let database_result = crate::util::credential_worker::run(move || {
-        with_sql_connection(|connection| {
-            let data = connection.query_row(AUTH_ACCOUNT_QUERY, params![email], |row| {
-                Ok(RetrievedAuthData {
-                    uid: row.get("uid")?,
-                    email: row.get("email")?,
-                    access_level: row.get("access_level")?,
-                    auth_version: row.get("auth_version")?,
-                })
-            })?;
-
-            let status = verify_user_credentials(
-                connection,
-                &data.uid,
-                &password,
-                otp.as_deref(),
-                payload.recovery_code.as_deref(),
-            )?;
-
-            Ok((data, status))
-        })
-    })
-    .await;
-
-    match database_result {
-        Ok(Ok((data, CredentialStatus::Valid))) => {
-            if !valid_access_level(data.access_level) {
-                return Err(AuthError::InvalidToken);
-            }
-
-            issue_auth_body(data.uid, data.email, data.access_level, data.auth_version)
-        }
-
-        Ok(Ok((_, CredentialStatus::SecondFactorRequired))) => Err(AuthError::SecondFactorRequired),
-
-        Ok(Ok((_, CredentialStatus::Invalid))) => Err(AuthError::WrongCredentials),
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => {
-            Err(AuthError::WrongCredentials)
-        }
-
-        Ok(Err(error)) => {
-            crate::report_error!(
-                format!("failed to authorize user: {}", error),
-                "function",
-                "authorize()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-
-        Err(error) => {
-            crate::report_error!(
-                format!("authorization blocking task failed: {}", error),
-                "function",
-                "authorize()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-    }
-}
-
-pub async fn refresh_access_token(
-    Json(payload): Json<RefreshTokenRequest>,
-) -> Result<Json<AuthBody>, AuthError> {
-    if payload.refresh_token.is_empty() {
-        return Err(AuthError::MissingCredentials);
-    }
-
-    let validation = Validation::new(Algorithm::HS256);
-
-    let token_data = decode::<Claims>(&payload.refresh_token, &JWT_KEYS.decoding, &validation)
-        .map_err(|error| {
-            crate::report_error!(
-                format!("failed to validate refresh token: {}", error),
-                "function",
-                "refresh_access_token()"
-            );
-
-            AuthError::InvalidToken
-        })?;
-
-    let refresh_claims = token_data.claims;
-
-    if refresh_claims.token_kind != REFRESH_TOKEN_KIND {
-        return Err(AuthError::InvalidToken);
-    }
-
-    let uid = refresh_claims.uid.clone();
-
-    /*
-     * Reload the account from SQLite.
-     *
-     * This is deliberate:
-     * if an Administrator changes a
-     * user's access level, the next
-     * refresh token exchange receives
-     * the CURRENT access level.
-     */
-    let database_result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            connection.query_row(REFRESH_ACCOUNT_QUERY, params![uid], |row| {
-                Ok(RetrievedAuthData {
-                    uid: row.get("uid")?,
-                    email: row.get("email")?,
-                    access_level: row.get("access_level")?,
-                    auth_version: row.get("auth_version")?,
-                })
-            })
-        })
-    })
-    .await;
-
-    match database_result {
-        Ok(Ok(data)) => {
-            if !valid_access_level(data.access_level) {
-                return Err(AuthError::InvalidToken);
-            }
-
-            if data.auth_version != refresh_claims.auth_version {
-                return Err(AuthError::InvalidToken);
-            }
-
-            issue_auth_body(data.uid, data.email, data.access_level, data.auth_version)
-        }
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => {
-            Err(AuthError::InvalidToken)
-        }
-
-        Ok(Err(error)) => {
-            crate::report_error!(
-                format!("failed to reload user during token refresh: {}", error),
-                "function",
-                "refresh_access_token()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-
-        Err(error) => {
-            crate::report_error!(
-                format!("refresh-token database task failed: {}", error),
-                "function",
-                "refresh_access_token()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-    }
-}
-
-pub async fn session_info(claims: Claims) -> Result<Json<SessionBody>, AuthError> {
-    let uid = claims.uid;
-
-    let database_result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            connection.query_row(
-                r#"
-                                SELECT
-                                    uid,
-                                    email,
-                                    name,
-                                    access_level,
-                                    totp_secret,
-                                    totp_pending_secret,
-                                    (SELECT COUNT(*) FROM user_recovery_codes codes WHERE codes.user_uid = users.uid),
-                                    (SELECT updated_at FROM mx_user_profile_photos photo WHERE photo.user_uid = users.uid)
-                                FROM users
-                                WHERE uid = ?1
-                                LIMIT 1
-                                "#,
-                params![uid],
-                |row| {
-                    let uid: String = row.get("uid")?;
-
-                    let email: String = row.get("email")?;
-
-                    let name: String = row.get("name")?;
-
-                    let access_level: i64 = row.get("access_level")?;
-
-                    let totp_secret: Option<String> = row.get("totp_secret")?;
-
-                    let totp_pending_secret: Option<String> = row.get("totp_pending_secret")?;
-
-                    let recovery_codes_remaining: i64 = row.get(6)?;
-                    let profile_photo_updated_at: Option<i64> = row.get(7)?;
-
-                    Ok(SessionBody {
-                        uid,
-                        email,
-                        name,
-                        access_level,
-                        access_name: access_level_name(access_level).to_string(),
-                        totp_enabled: totp_secret.is_some(),
-                        totp_enrollment_pending: totp_pending_secret.is_some(),
-                        recovery_codes_remaining,
-                        profile_photo_updated_at,
-                    })
-                },
-            )
-        })
-    })
-    .await;
-
-    match database_result {
-        Ok(Ok(session)) => Ok(Json(session)),
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => {
-            Err(AuthError::InvalidToken)
-        }
-
-        Ok(Err(error)) => {
-            crate::report_error!(
-                format!("failed to retrieve current session: {}", error),
-                "function",
-                "session_info()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-
-        Err(error) => {
-            crate::report_error!(
-                format!("session lookup blocking task failed: {}", error),
-                "function",
-                "session_info()"
-            );
-
-            Err(AuthError::InternalError)
-        }
-    }
-}
-
-fn issue_auth_body(
+pub(crate) fn issue_auth_body(
     uid: String,
     email: String,
     access_level: i64,
@@ -742,6 +379,12 @@ struct Keys {
     decoding: DecodingKey,
 }
 
+pub(crate) fn refresh_claims(token:&str)->Result<Claims,AuthError> {
+    let claims=decode::<Claims>(token,&JWT_KEYS.decoding,&Validation::new(Algorithm::HS256)).map_err(|_|AuthError::InvalidToken)?.claims;
+    if claims.token_kind!=REFRESH_TOKEN_KIND || !valid_access_level(claims.access_level) { return Err(AuthError::InvalidToken); }
+    Ok(claims)
+}
+
 impl Keys {
     fn new(secret: &[u8]) -> Self {
         Self {
@@ -765,25 +408,13 @@ fn unauthorized_response() -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::{AUTH_ACCOUNT_QUERY, REFRESH_ACCOUNT_QUERY};
-    use rusqlite::Connection;
-
     #[test]
-    fn authentication_account_queries_are_valid_sql() {
-        let connection = Connection::open_in_memory().unwrap();
-        connection
-            .execute_batch(
-                r#"
-                    CREATE TABLE users (
-                        uid TEXT PRIMARY KEY,
-                        email TEXT NOT NULL,
-                        access_level INTEGER NOT NULL,
-                        auth_version INTEGER NOT NULL
-                    );
-                "#,
-            )
-            .unwrap();
-        connection.prepare(AUTH_ACCOUNT_QUERY).unwrap();
-        connection.prepare(REFRESH_ACCOUNT_QUERY).unwrap();
+    fn access_levels_and_names_preserve_the_existing_contract() {
+        use super::*;
+        for (level,name) in [(0,"Administrator"),(1,"Manager"),(2,"Editor"),(3,"Viewer")] {
+            assert!(valid_access_level(level));
+            assert_eq!(access_level_name(level),name);
+        }
+        for level in [-1,4,i64::MAX] { assert!(!valid_access_level(level)); }
     }
 }

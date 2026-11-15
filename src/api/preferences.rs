@@ -168,7 +168,7 @@ fn valid_clock(value: &str) -> bool {
         && value[3..].parse::<u8>().is_ok_and(|minute| minute < 60)
 }
 
-fn validate(preferences: &UserPreferences) -> Result<(), &'static str> {
+pub(crate) fn validate(preferences: &UserPreferences) -> Result<(), &'static str> {
     if preferences
         .theme
         .as_deref()

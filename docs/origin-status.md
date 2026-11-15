@@ -6,6 +6,8 @@
 No RC.1 or stable Origin release has been approved or published.
 See the [foundation verification report](origin-foundation-verification.md) for
 actual results and failures; it does not close the workspace qualification gates.
+The newer [PostgreSQL/setup verification](origin-postgres-verification.md) records
+the real database, two native owners and automated preparation checks separately.
 
 ## Implemented foundation
 
@@ -22,30 +24,63 @@ actual results and failures; it does not close the workspace qualification gates
   access tokens and explicit transport/upstream errors without secret echoing.
 - Read-only CLI protocol/pool inspection; low-level direct allocation, aligned
   multipart writes, finalization, streamed download and purge primitives.
-- Initial SQLite catalogue for immutable allocations, part receipts, publication,
-  retained owner references and durable purge intent. Legacy databases without
-  Origin identity are refused rather than modified.
+- Async PostgreSQL-only driver/pool with explicit verified TLS or local-only
+  plaintext, session deadlines and sanitized error codes.
+- Transactional, checksum-verified federation schema migration with an Origin
+  product marker and refusal to modify unrelated populated databases.
+- PostgreSQL storage-node/pool registry; immutable per-operation placement;
+  row-locked logical budgets; draining/offline state and verified endpoint changes.
+- Fenced upload claims, late-allocation observation journal, immutable part
+  receipts, publication and retained references/pins with durable claimed purge jobs.
+- Explicit private-file schema preparation and separate runtime DML grants;
+  offline, journaled development preparation of PostgreSQL, Origin settings and
+  an independent N1 pool. See [first setup](origin-first-deployment.md).
+- Ordered, checksummed workspace migrations for accounts/security, append-only
+  audit, blank module configuration, account grants and personal/deployment settings.
+- Native PostgreSQL HTTP ports for authentication, account/security administration,
+  audit, module creation/listing and account grants, personal preferences and
+  deployment/upload policy. Argon2 work runs outside database connections/locks;
+  recovery-code consumption and mutations commit or roll back together.
+- Read-only runtime schema verification using DML-only credentials. The intended
+  server path no longer initializes SQLite or starts its legacy workers.
+- Mandatory API gate: unported routes return 503 in isolated tests rather than
+  reaching inherited SQLite handlers. Normal server startup is separately held.
+- The prior SQLite catalogue is retained as a prototype/regression reference;
+  PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
-These primitives are not yet the business API integration. The existing named
+This is a partial business API port, not the complete database/storage swap.
+SQLite remains a compiled dependency because records, fields, Collaboration,
+Drive and other inherited components still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
+The [workspace verification report](origin-workspace-verification.md) separates
+the tested account/configuration subset from full-workspace qualification.
 
 ## Held or incomplete
 
+- Porting all inherited SQLite business paths, permissions, reports, imports,
+  notifications, backups and updater recovery to PostgreSQL without feature changes.
 - Wiring all workspace uploads/downloads, range/preview responses, Drive resume,
   batches, Office saves and file-bearing administration to the native catalogue.
 - Atomic registration/removal of every business/history/shared-file reference.
+- Shared live-event replay, presence, schema coordination and worker ownership
+  across replaceable application instances. Process-local state is not stateless.
 - Cancellation ownership, read/backup pins and restart reconciliation throughout
   the complete application, including the unused-allocation-loss boundary.
 - Operational native connection-pool/reuse tuning and complete bounded-memory
   streaming under real clients. A connection limit alone is not such a proof.
 - Fully specified Origin runtime configuration, service deployment and updater
   activation against the new storage identity.
+- Qualified all-three-component installer: trusted offline packages, dedicated
+  OS identities, production N1 members, registration and ordered systemd/reboot
+  behavior. Development preparation is not production installation.
 - Original-MX inventory/copy/hash verification, staged cutover and recovery.
 - Full browser, mixed 100-user, fault, backup/restore and package qualification.
 
-Normal server/update startup is currently refused before configuration, SQLite
+Normal server/update startup is currently refused before configuration, database
 or N1 access. The working CLI commands are `--version`, `--help`,
-`--origin-status` and `--origin-storage-check`. No production DB is imported,
+`--origin-status` and `--origin-storage-check`; explicit deployment preparation
+also supports `--origin-database-prepare PRIVATE_SETTINGS_JSON` and the read-only
+`--origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON`. No production DB is imported,
 no production service is restarted and no original N1 roots are enrolled.
 
 ## Version, privacy and release

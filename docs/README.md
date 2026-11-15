@@ -12,11 +12,13 @@ workspace integration is incomplete.
 | --- | --- |
 | What is actually implemented? | [Current status](origin-status.md) |
 | How is Origin different from original MX? | [Architecture](platform.md) |
+| What is the PostgreSQL/federation implementation boundary? | [Backend-only federation](origin-federation.md) |
 | Does it need M1? | [Direct N1 storage](n1-storage.md) — no |
 | What has to pass before release? | [Qualification gates](origin-qualification.md) |
-| What has actually been verified so far? | [Foundation verification](origin-foundation-verification.md) — limited scope, retained failures |
+| What has actually been verified so far? | [Workspace PostgreSQL subset](origin-workspace-verification.md), [PostgreSQL/setup](origin-postgres-verification.md), [earlier foundation](origin-foundation-verification.md) — limited scope, retained failures |
 | Can an existing MX deployment be converted? | [Migration boundaries](migration-and-releases.md) — not yet |
 | Can this be deployed or installed as an update? | [Deployment](deployment.md), [updates](updates.md) — currently held |
+| Will first installation configure PostgreSQL and N1 automatically? | [All-three-component setup](origin-first-deployment.md) — contract and development preparation |
 | How do I build/test without filling the source disk? | [Development](development.md) |
 | Which settings work now? | [Configuration](configuration.md) |
 

@@ -469,7 +469,7 @@ fn clean_logo_url(value: String) -> String {
     }
 }
 
-fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig {
+pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig {
     config.branding.display_name =
         clean_text(config.branding.display_name, DEFAULT_DISPLAY_NAME, 80);
     config.branding.subtitle = clean_text(config.branding.subtitle, DEFAULT_SUBTITLE, 160);

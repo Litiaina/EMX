@@ -6,6 +6,21 @@ No MX Origin release, stable qualification, release candidate, release assets or
 release tag has been created. The repository is private. Publishing RC.1 or
 changing repository visibility requires separate explicit approval.
 
+- Begin PostgreSQL-only runtime preparation and application-level federation of
+  independent N1 LINK nodes, with no business-feature or original-MX changes.
+- Add transactional migration checks, bounded async connection access, durable
+  placement budgets, fixed owner routing, upload fences and reference-safe purge.
+- Port authentication, account/security administration, audit, module creation/listing
+  and account grants, personal preferences and deployment/upload policy to native
+  PostgreSQL; retain a mandatory refusal for unported business/file routes.
+- Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
+  initialization and background-worker startup from the held Origin server path.
+- Add isolated offline three-component preparation with generated database roles,
+  private configuration/progress journal, existing-data refusal and replay checks.
+  Production packages, services and application activation remain held.
+- Retain startup/release holds: business SQL port, complete native integration,
+  multi-instance events/recovery and hardware-qualified capacity remain open.
+
 - Preserve the complete original MX Git ancestry and release tags as provenance.
 - Establish an independent executable, configuration, update-product identity and
   release-feed repository. Original MX and N1 Lite remain unchanged.

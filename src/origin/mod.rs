@@ -4,6 +4,8 @@ pub(crate) mod catalog;
 pub(crate) mod link;
 #[cfg(test)]
 mod live_tests;
+pub(crate) mod postgres;
+pub(crate) mod workspace;
 
 pub(crate) const PRODUCT: &str = "litiaina-mx-origin";
 pub(crate) const STATUS: &str = "development-unreleased";
@@ -15,6 +17,17 @@ pub(crate) fn status() -> serde_json::Value {
         "version": env!("CARGO_PKG_VERSION"),
         "status": STATUS,
         "storage_target": "N1 LINK / native NOA v2",
+        "database_target": "PostgreSQL",
+        "federation_target": "Origin-owned independent N1 installations",
+        "postgres_ported_areas": [
+            "authentication_and_accounts", "account_security", "audit",
+            "module_creation_listing_and_account_grants",
+            "deployment_settings_and_upload_policy", "personal_preferences"
+        ],
+        "postgres_workspace_integrated": false,
+        "multi_instance_qualified": false,
+        "federation_qualified": false,
+        "first_deployment_qualified": false,
         "m1_required": false,
         "n1_checkpoint": N1_CHECKPOINT,
         "workspace_storage_integrated": false,
@@ -26,7 +39,7 @@ pub(crate) fn status() -> serde_json::Value {
 
 pub(crate) fn server_gate() -> Result<(), &'static str> {
     Err(
-        "MX Origin 1.0.0 is an unreleased development system. Direct LINK workspace integration and migration are not complete. Server startup is disabled before configuration or database access; original MX deployments must remain unchanged. Use --origin-status or --origin-storage-check for preparation.",
+        "MX Origin 1.0.0 is an unreleased development system. PostgreSQL, federated LINK workspace integration and migration are not complete. Server startup is disabled before configuration or database access; original MX deployments must remain unchanged. Use --origin-status or --origin-storage-check for preparation.",
     )
 }
 
@@ -39,6 +52,10 @@ mod tests {
         assert_eq!(status["status"], "development-unreleased");
         for key in [
             "workspace_storage_integrated",
+            "postgres_workspace_integrated",
+            "multi_instance_qualified",
+            "federation_qualified",
+            "first_deployment_qualified",
             "production_qualified",
             "migration_available",
             "release_published",
@@ -46,6 +63,8 @@ mod tests {
         ] {
             assert_eq!(status[key], false, "{key}");
         }
+        assert_eq!(status["database_target"], "PostgreSQL");
+        assert!(status["postgres_ported_areas"].as_array().unwrap().len() >= 6);
         assert!(super::server_gate().is_err());
     }
 }

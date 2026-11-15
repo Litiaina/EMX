@@ -18,11 +18,13 @@ Original MX continues with N1 Lite independently.
 
 ## No automatic migration
 
-Origin targets direct N1 LINK and owns metadata in SQLite; it does not require
+Origin targets federated direct N1 LINK and owns metadata in PostgreSQL; it does not require
 M1. Original NCX/NDX storage is not LINK-compatible. Replacing an old engine
 binary, changing a URL or opening the old database is not migration.
 Normal startup is held and the provisional catalogue refuses existing databases
 without Origin product identity.
+The provisional PostgreSQL migration also refuses unrelated populated databases;
+it creates a fresh federation schema, not a SQLite-to-PostgreSQL business migrator.
 
 An eventual migrator must inventory every retained byte reference, including
 history, copies, trash, Collaboration, branding, photos, sounds and backups.

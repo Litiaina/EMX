@@ -29,7 +29,8 @@ Origin. The original repository and production deployments are unchanged.
 
 - **MX** uses the N1 Lite / NCX-NDX storage lineage.
 - **MX Origin** targets **direct N1 LINK**, native NOA v2 (`n1/1`).
-- Origin owns workspace metadata and LINK identities in **SQLite**.
+- Origin's target is **PostgreSQL** for workspace metadata, file ownership,
+  upload journals and exact LINK identities across independent N1 servers.
 - **M1 is not required.** Origin neither embeds N1's object engine nor accesses
   pool-member roots to locate files.
 
@@ -40,9 +41,15 @@ qualified before any of them is presented as working against LINK.
 
 ## What works at this checkpoint
 
-The independent product identity, pinned native client, read-only N1 inspection
-and initial SQLite object-lifecycle catalogue are implemented.
-**The native catalogue/transport are not yet connected to the workspace file APIs.**
+The independent product identity, pinned native client, read-only N1 inspection,
+async PostgreSQL pool/migrations and initial federated object-lifecycle catalogue
+are implemented. Authentication, accounts/security, audit, module creation/listing
+and account grants, deployment/upload policy and personal preferences now have
+native PostgreSQL API implementations verified in isolated HTTP tests.
+The earlier SQLite catalogue remains a prototype, and unported business code
+still compiles with SQLite dependencies. It is not a runtime fallback.
+**Records, fields, Collaboration, Drive, Office and other business/file workflows
+are not yet ported end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**
 configuration or database access. This is an intentional safety boundary, not
 a ready deployment or an automatic migration tool.
@@ -50,6 +57,13 @@ a ready deployment or an automatic migration tool.
 Read [implementation status](docs/origin-status.md),
 [architecture](docs/platform.md) and
 [qualification requirements](docs/origin-qualification.md) before building.
+The backend-only scope and staged implementation are described in
+[PostgreSQL and storage federation](docs/origin-federation.md).
+First deployment must automatically provision Origin, PostgreSQL and N1;
+[isolated setup preparation](docs/origin-first-deployment.md) is available for
+development verification, with production activation still held.
+See the [workspace port verification](docs/origin-workspace-verification.md) for
+the tested subset and explicit remaining boundaries, not a full swap claim.
 
 ## Build and inspect
 

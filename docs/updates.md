@@ -23,6 +23,12 @@ Origin's identity/storage before use. A rollback after users have accepted new
 LINK-backed work is a recovery decision, not permission to restore an older
 database blindly.
 
+The inherited SQLite snapshot/restore commands are not an Origin PostgreSQL
+backup implementation. Before activation opens, updates must coordinate a
+verified PostgreSQL recovery point with N1 retained-object/recovery ownership and
+private configuration. First setup must not run during an upgrade or reinitialize
+any of those components. See [automated deployment](origin-first-deployment.md).
+
 The repository remains private until the maintainer explicitly authorizes
 publication. Committing or pushing development source must not create a release,
 RC.1, stable tag or public visibility.

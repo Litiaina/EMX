@@ -23,7 +23,6 @@ use crate::api::route::{api_route, handler_404};
 use crate::config::init_config::init_default_config;
 use crate::config::init_env::create_env_file;
 use crate::config::load_config::CONFIG;
-use crate::db::init_db::initialize_sql_db;
 
 mod api;
 mod config;
@@ -70,10 +69,56 @@ async fn main() {
             "Litiaina MX Origin {} — development, unreleased\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nNormal server startup, update activation and package signing are held until\ndirect LINK workspace integration and release qualification are complete.\nSee docs/origin-status.md and docs/origin-qualification.md.",
             env!("CARGO_PKG_VERSION")
         );
+        println!(
+            "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
+        );
         return;
     }
     if arguments.as_slice() == ["--origin-status"] {
         println!("{}", origin::status());
+        return;
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-database-check")
+    {
+        if arguments.len() != 2 {
+            eprintln!("Use --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON");
+            std::process::exit(2);
+        }
+        match origin::postgres::runtime::open(Path::new(&arguments[1])).await {
+            Ok(database) => {
+                database.close().await;
+                println!(
+                    "{}",
+                    serde_json::json!({"product":origin::PRODUCT,"database_runtime_verified":true,"read_only_schema_check":true,"server_started":false})
+                );
+            }
+            Err(error) => {
+                eprintln!("Origin database runtime check failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-database-prepare")
+    {
+        if arguments.len() != 2 {
+            eprintln!(
+                "Use --origin-database-prepare PRIVATE_SETTINGS_JSON; this is explicit deployment preparation, not normal startup."
+            );
+            std::process::exit(2);
+        }
+        if let Err(error) = origin::postgres::setup::prepare(Path::new(&arguments[1])).await {
+            eprintln!("MX Origin database preparation failed: {error}");
+            std::process::exit(1);
+        }
+        println!(
+            "{}",
+            serde_json::json!({"product":origin::PRODUCT,"database_schema_prepared":true,"production_qualified":false,"server_started":false})
+        );
         return;
     }
     if arguments
@@ -214,23 +259,18 @@ async fn server() {
         )
     });
 
-    initialize_sql_db().await;
-    db::checkpoint::start();
-    api::notifications::start_delivery_worker();
-    // Do not let background storage cleanup run against a candidate database
-    // until the independent updater has accepted activation.
-    tokio::spawn(async {
-        while updates::in_maintenance() {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        tokio::spawn(crate::api::preferences::warm_notification_sound_cache());
-        crate::api::drive::run_cleanup().await;
-    });
-
-    tracing::info!(
-        "SQLite database initialized from '{}'.",
-        CONFIG.database.db_path
-    );
+    let database_settings = std::env::var_os("MX_ORIGIN_DATABASE_CONFIG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "config/database-runtime.json".into());
+    let database = origin::postgres::runtime::open(&database_settings)
+        .await
+        .unwrap_or_else(|error| {
+            eprintln!("MX Origin database startup refused: {error}");
+            std::process::exit(1);
+        });
+    // Legacy SQLite checkpoint/outbox/Drive cleanup workers MUST NOT be started.
+    // Their PostgreSQL/durable-worker ports remain required release gates.
+    tracing::info!("Origin PostgreSQL schema verified; legacy workers remain disabled");
 
     let current_time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
@@ -264,6 +304,7 @@ async fn server() {
 
     let application = Router::new()
         .merge(api_route())
+        .layer(axum::Extension(database))
         .route(
             "/mx/v1/system/update-health",
             axum::routing::get(updates::api::health),

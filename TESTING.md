@@ -6,6 +6,15 @@ and [current implementation status](docs/origin-status.md). All new build output
 fixtures, databases, browser profiles and reports belong on a verified mounted HDD,
 never in the source checkout or an unmounted mountpoint.
 
+The newer PostgreSQL/federation and automated first-deployment preparation work
+has separate [verification evidence](docs/origin-postgres-verification.md),
+[scope and qualification gates](docs/origin-federation.md) and
+[setup instructions](docs/origin-first-deployment.md). It is not covered by the
+historical SQLite/NOA evidence below and is not a full workspace capacity pass.
+The subsequent [workspace PostgreSQL port report](docs/origin-workspace-verification.md)
+records the account/configuration HTTP subset separately; it does not qualify
+record, Drive, Collaboration or Office workflows.
+
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1
 LINK implementation. They must not be presented as a 100-user Origin pass.
