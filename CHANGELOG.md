@@ -13,6 +13,11 @@ changing repository visibility requires separate explicit approval.
 - Port authentication, account/security administration, audit, module creation/listing
   and account grants, personal preferences and deployment/upload policy to native
   PostgreSQL; retain a mandatory refusal for unported business/file routes.
+- Port field creation/schema reads/ordering and core record data, scoped history
+  reads, calculations/relationships, per-field conflicts, uniqueness, deduplicated
+  creation, paging/search/summaries and restricted-field/creator isolation to
+  PostgreSQL. Keep file/lifecycle/import/notification integration held; this is
+  not completion of the database/storage swap or release qualification.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,

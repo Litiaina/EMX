@@ -132,7 +132,7 @@ pub struct DynamicPage {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum NormalizedValue {
+pub(crate) enum NormalizedValue {
     Text(String),
     Integer(i64),
     Real(f64),
@@ -140,7 +140,7 @@ enum NormalizedValue {
 }
 
 impl NormalizedValue {
-    fn normalized_unique(&self) -> String {
+    pub(crate) fn normalized_unique(&self) -> String {
         match self {
             Self::Text(value) => value.trim().to_ascii_lowercase(),
             Self::Integer(value) => value.to_string(),
@@ -228,7 +228,7 @@ fn is_empty_json(value: &Value) -> bool {
     }
 }
 
-fn normalize_field_value(
+pub(crate) fn normalize_field_value(
     field: &FieldDefinition,
     value: &Value,
 ) -> Result<Option<NormalizedValue>, String> {
@@ -366,7 +366,7 @@ pub(super) fn validate_autofill_value(
     normalize_field_value(field, value).map(|_| ())
 }
 
-pub(super) fn canonical_rule_value(
+pub(crate) fn canonical_rule_value(
     field: &FieldDefinition,
     value: &Value,
 ) -> Result<Value, String> {
@@ -385,7 +385,7 @@ pub(super) fn canonical_rule_value(
         .unwrap_or(Value::Null))
 }
 
-fn validate_payload(
+pub(crate) fn validate_payload(
     fields: &[FieldDefinition],
     raw_values: &BTreeMap<String, Value>,
 ) -> Result<BTreeMap<String, NormalizedValue>, String> {
@@ -424,7 +424,7 @@ fn validate_payload(
     Ok(normalized)
 }
 
-fn validate_patch_payload(
+pub(crate) fn validate_patch_payload(
     fields: &[FieldDefinition],
     raw_changes: &BTreeMap<String, Value>,
 ) -> Result<BTreeMap<String, Option<NormalizedValue>>, String> {
@@ -848,7 +848,7 @@ pub(crate) fn ensure_record_collaboration_schema(
     Ok(())
 }
 
-fn normalized_to_json(value: &NormalizedValue) -> Value {
+pub(crate) fn normalized_to_json(value: &NormalizedValue) -> Value {
     match value {
         NormalizedValue::Text(value) => json!(value),
         NormalizedValue::Integer(value) => json!(value),

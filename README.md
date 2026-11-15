@@ -46,10 +46,14 @@ async PostgreSQL pool/migrations and initial federated object-lifecycle catalogu
 are implemented. Authentication, accounts/security, audit, module creation/listing
 and account grants, deployment/upload policy and personal preferences now have
 native PostgreSQL API implementations verified in isolated HTTP tests.
+Field creation/schema reads/ordering and record data creation, reads, updates,
+history reads, paging, calculations and viewer restrictions also have native
+PostgreSQL implementations; file-bearing and lifecycle workflows are not complete.
 The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
-**Records, fields, Collaboration, Drive, Office and other business/file workflows
-are not yet ported end-to-end. Multi-instance operation is not qualified.**
+**Field updates/archive checks, record trash/restore, imports, notifications,
+Collaboration, Drive, Office and other business/file workflows are not yet ported
+end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**
 configuration or database access. This is an intentional safety boundary, not
 a ready deployment or an automatic migration tool.

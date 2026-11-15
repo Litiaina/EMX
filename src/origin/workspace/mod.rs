@@ -3,6 +3,8 @@ pub(crate) mod accounts;
 pub(crate) mod audit;
 pub(crate) mod auth;
 pub(crate) mod modules;
+pub(crate) mod records;
+pub(crate) mod schema;
 pub(crate) mod settings;
 use crate::{middleware::auth::AuthError, origin::postgres::Database};
 use axum::{
@@ -32,41 +34,80 @@ impl<S: Send + Sync> FromRequestParts<S> for WorkspaceDatabase {
 /// Startup remains separately held. Do not let legacy routes initialize SQLite.
 pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    let ported = matches!(
-        path,
-        "/ping"
-            | "/mx/v1/auth/bootstrap/status"
-            | "/mx/v1/auth/authenticate"
-            | "/mx/v1/auth/refresh"
-            | "/mx/v1/auth/session"
-            | "/mx/v1/auth/create"
-            | "/mx/v1/auth/get"
-            | "/mx/v1/auth/modify"
-            | "/mx/v1/auth/delete"
-            | "/mx/v1/user/create"
-            | "/mx/v1/user/modify"
-            | "/mx/v1/user/delete"
-            | "/mx/v1/account/profile"
-            | "/mx/v1/account/password"
-            | "/mx/v1/account/totp/enroll"
-            | "/mx/v1/account/totp/confirm"
-            | "/mx/v1/account/totp"
-            | "/mx/v1/account/recovery-codes/regenerate"
-            | "/mx/v1/admin/audit"
-            | "/mx/v1/modules"
-            | "/mx/v1/admin/modules"
-            | "/mx/v1/deployment/config"
-            | "/mx/v1/admin/deployment-config"
-            | "/mx/v1/account/preferences"
-            | "/mx/v1/uploads/limits"
-            | "/mx/v1/admin/upload-limits"
-    ) || path
-        .strip_prefix("/mx/v1/admin/accounts/")
-        .is_some_and(|s| {
-            s.split('/').count() == 2
-                && (s.ends_with("/password-reset")
-                    || s.ends_with("/security-reset")
-                    || s.ends_with("/modules"))
+    let method = request.method().as_str();
+    // Paths can have still-unported methods (notably DELETE). A path-only
+    // allowlist must never open an inherited SQLite sibling handler.
+    let record_path = path
+        .strip_prefix("/mx/v1/modules/")
+        .and_then(|p| p.split_once('/'))
+        .map(|(_, p)| p)
+        .or_else(|| {
+            path.strip_prefix("/mx/v1/")
+                .filter(|p| p.starts_with("records"))
+        });
+    let record_ported = record_path.is_some_and(|p| {
+        (p == "records" && matches!(method, "GET" | "HEAD" | "POST"))
+            || (p
+                .strip_prefix("records/")
+                .is_some_and(|uid| !uid.is_empty() && !uid.contains('/'))
+                && matches!(method, "GET" | "HEAD" | "PUT" | "PATCH"))
+            || (matches!(method, "GET" | "HEAD")
+                && p.strip_prefix("records/").is_some_and(|tail| {
+                    let parts: Vec<_> = tail.split('/').collect();
+                    (parts.len() == 2 || parts.len() == 3)
+                        && !parts[0].is_empty()
+                        && parts[1] == "versions"
+                        && parts.iter().all(|s| !s.is_empty())
+                }))
+    });
+    let ported = record_ported
+        || matches!(
+            path,
+            "/ping"
+                | "/mx/v1/auth/bootstrap/status"
+                | "/mx/v1/auth/authenticate"
+                | "/mx/v1/auth/refresh"
+                | "/mx/v1/auth/session"
+                | "/mx/v1/auth/create"
+                | "/mx/v1/auth/get"
+                | "/mx/v1/auth/modify"
+                | "/mx/v1/auth/delete"
+                | "/mx/v1/user/create"
+                | "/mx/v1/user/modify"
+                | "/mx/v1/user/delete"
+                | "/mx/v1/account/profile"
+                | "/mx/v1/account/password"
+                | "/mx/v1/account/totp/enroll"
+                | "/mx/v1/account/totp/confirm"
+                | "/mx/v1/account/totp"
+                | "/mx/v1/account/recovery-codes/regenerate"
+                | "/mx/v1/admin/audit"
+                | "/mx/v1/modules"
+                | "/mx/v1/admin/modules"
+                | "/mx/v1/deployment/config"
+                | "/mx/v1/admin/deployment-config"
+                | "/mx/v1/account/preferences"
+                | "/mx/v1/uploads/limits"
+                | "/mx/v1/admin/upload-limits"
+                | "/mx/v1/schema"
+                | "/mx/v1/admin/schema"
+                | "/mx/v1/admin/schema/fields"
+                | "/mx/v1/admin/schema/order"
+        )
+        || path
+            .strip_prefix("/mx/v1/admin/accounts/")
+            .is_some_and(|s| {
+                s.split('/').count() == 2
+                    && (s.ends_with("/password-reset")
+                        || s.ends_with("/security-reset")
+                        || s.ends_with("/modules"))
+            })
+        || path
+            .strip_prefix("/mx/v1/modules/")
+            .is_some_and(|p| p.split('/').count() == 2 && p.ends_with("/schema"))
+        || path.strip_prefix("/mx/v1/admin/modules/").is_some_and(|p| {
+            (p.split('/').count() == 3 && p.ends_with("/schema/order"))
+                || (p.split('/').count() == 2 && p.ends_with("/fields") && method == "POST")
         });
     if !ported
         || request

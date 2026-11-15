@@ -45,15 +45,24 @@ the real database, two native owners and automated preparation checks separately
   server path no longer initializes SQLite or starts its legacy workers.
 - Mandatory API gate: unported routes return 503 in isolated tests rather than
   reaching inherited SQLite handlers. Normal server startup is separately held.
+- Native field creation/schema reads/order, preserved relationship/formula/form-rule
+  validation, archived-key reservation and transactional formula backfill.
+- Native record data CRUD (excluding deletion), history reads, same-transaction
+  operation deduplication, uniqueness, sequences, per-cell revisions/history and
+  pending events. Viewer-scoped linked labels/lookups/totals, restrictions, search,
+  summaries and query-bound keyset/numbered navigation are implemented.
 - The prior SQLite catalogue is retained as a prototype/regression reference;
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
-SQLite remains a compiled dependency because records, fields, Collaboration,
-Drive and other inherited components still need porting. The existing named
+SQLite remains a compiled dependency because field updates/archive checks,
+record trash/restore/imports, Collaboration, Drive and other inherited components
+still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates
 the tested account/configuration subset from full-workspace qualification.
+The subsequent [record-data verification](origin-records-verification.md) covers
+native fields and core records separately from file/lifecycle completion.
 
 ## Held or incomplete
 

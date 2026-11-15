@@ -80,9 +80,11 @@ for the implemented subset and the all-three-component installation contract.
 ## Work not yet complete
 
 Authentication, accounts/security, audit, module creation/listing and account
-grants, preferences and deployment/upload policy now have native PostgreSQL
-implementations tested through the existing HTTP contracts. Records/fields,
-Collaboration, Drive, search, reports, imports, notifications, backups, updates and
+grants, preferences and deployment/upload policy have native PostgreSQL
+implementations tested through the existing HTTP contracts. Field creation/schema
+reads/order and core record data, history reads, calculations, search/summaries
+and navigation are also ported. Field updates/archive checks, record trash/restore,
+Collaboration, Drive, reports, imports, notifications, backups, updates and
 their transaction/authorization semantics still need PostgreSQL parity and file
 integration. Unported routes are refused, not redirected to SQLite. The historical
 SQLite catalogue is not runtime authority, but SQLite dependencies remain compiled

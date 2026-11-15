@@ -76,7 +76,9 @@ async fn real_postgres_workspace_migration_and_read_only_startup() {
         "Origin workspace migration: v1 federation data preserved, missing workspace schema refused by read-only startup, ordered workspace migrations applied explicitly, tampered migration refused without resetting data. DB retained: {name}."
     );
 }
-async fn api(db: Database) -> (String, oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
+pub(super) async fn api(
+    db: Database,
+) -> (String, oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let (close, closed) = oneshot::channel();
@@ -91,7 +93,7 @@ async fn api(db: Database) -> (String, oneshot::Sender<()>, tokio::task::JoinHan
     });
     (base, close, task)
 }
-async fn call(
+pub(super) async fn call(
     client: &Client,
     base: &str,
     method: Method,
@@ -118,7 +120,7 @@ async fn call(
     }
     response.json().await.unwrap()
 }
-async fn login(
+pub(super) async fn login(
     client: &Client,
     base: &str,
     email: &str,

@@ -59,6 +59,10 @@ first and run the test executable from the private HDD configuration fixture wit
 credentials. Tests create their own disposable PostgreSQL databases/runtime role,
 launch two loopback routers and assert the configured SQLite file remains absent.
 The 100-account identity/settings scenario is not 100 full workspace users.
+`origin::postgres::schema_tests::` and `origin::postgres::record_tests::` use the
+same explicit disposable-cluster/authentication gates for native field and record
+data. Run real database creation separately from disk-intensive legacy regressions;
+retain timeouts rather than increasing runtime deadlines to force a pass.
 
 Run setup guards with `PYTHONDONTWRITEBYTECODE=1`, HDD `TMPDIR`, and
 `python3 -m unittest discover -s deploy -p test_origin_setup.py -v`.

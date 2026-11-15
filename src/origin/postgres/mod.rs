@@ -4,7 +4,16 @@
 pub(crate) mod accounts;
 mod federation;
 pub(crate) mod modules;
+mod record_history;
+mod record_list;
+mod record_read;
+#[cfg(test)]
+mod record_tests;
+pub(crate) mod records;
 pub(crate) mod runtime;
+pub(crate) mod schema;
+#[cfg(test)]
+mod schema_tests;
 pub(crate) mod settings;
 pub(crate) mod setup;
 #[cfg(test)]
@@ -31,6 +40,10 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Error {
     Configuration(&'static str),
+    Validation(String),
+    Duplicate(String),
+    NotFound,
+    Forbidden,
     Identity,
     Conflict(&'static str),
     NoPlacement,
@@ -41,6 +54,16 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Configuration(message) => write!(f, "Origin PostgreSQL configuration: {message}"),
+            Self::Validation(_) => write!(
+                f,
+                "Origin workspace validation failed; inspect the authorized API response"
+            ),
+            Self::NotFound => write!(f, "Origin workspace resource not found"),
+            Self::Duplicate(_) => write!(
+                f,
+                "Origin workspace unique field conflict; inspect the authorized API response"
+            ),
+            Self::Forbidden => write!(f, "Origin workspace access denied"),
             Self::Identity => write!(
                 f,
                 "The database is not the expected MX Origin schema/version; no automatic import is permitted"
@@ -145,6 +168,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (2, include_str!("migrations/0002_workspace_identity.sql")),
     (3, include_str!("migrations/0003_modules.sql")),
     (4, include_str!("migrations/0004_settings.sql")),
+    (5, include_str!("migrations/0005_record_structure.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

@@ -14,6 +14,9 @@ historical SQLite/NOA evidence below and is not a full workspace capacity pass.
 The subsequent [workspace PostgreSQL port report](docs/origin-workspace-verification.md)
 records the account/configuration HTTP subset separately; it does not qualify
 record, Drive, Collaboration or Office workflows.
+The subsequent [field/record-data port](docs/origin-records-verification.md)
+verifies native core record APIs separately; complete lifecycle/file workflows
+and the overall migration remain held.
 
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1

@@ -160,7 +160,7 @@ fn read_denied() -> Response {
     )
 }
 
-fn normalize_key(value: &str) -> Result<String, String> {
+pub(crate) fn normalize_key(value: &str) -> Result<String, String> {
     let key = value.trim().to_ascii_lowercase();
 
     if key.is_empty() {
@@ -190,7 +190,7 @@ fn normalize_key(value: &str) -> Result<String, String> {
     Ok(key)
 }
 
-fn normalize_type(value: &str) -> Result<String, String> {
+pub(crate) fn normalize_type(value: &str) -> Result<String, String> {
     let field_type = value.trim().to_ascii_lowercase();
 
     match field_type.as_str() {
@@ -203,7 +203,7 @@ fn normalize_type(value: &str) -> Result<String, String> {
     }
 }
 
-fn normalize_attachment_storage_name(value: &str) -> String {
+pub(crate) fn normalize_attachment_storage_name(value: &str) -> String {
     let mut normalized = String::new();
 
     for character in value.trim().chars() {
@@ -236,7 +236,7 @@ fn normalize_attachment_storage_name(value: &str) -> String {
     normalized
 }
 
-fn validate_config(field_type: &str, config: &Value) -> Result<Value, String> {
+pub(crate) fn validate_config(field_type: &str, config: &Value) -> Result<Value, String> {
     let clean = validate_type_config(field_type, config)?;
     let clean = super::column_summaries::validate(field_type, config, clean)?;
     let clean = super::form_rules::normalize(field_type, config, clean)?;
@@ -378,22 +378,37 @@ fn validate_formula_references(
     field_key: &str,
     config: &Value,
 ) -> rusqlite::Result<()> {
+    let fields = load_module_fields_initialized_db(connection, module_uid, false)?;
+    validate_formula_catalog(&fields, field_key, config)
+        .map_err(|message| rusqlite::Error::InvalidParameterName(format!("MX_CONFIG:{message}")))
+}
+
+/// Shared domain validation over a database-owned schema snapshot.
+pub(crate) fn validate_formula_catalog(
+    fields: &[FieldDefinition],
+    field_key: &str,
+    config: &Value,
+) -> Result<(), String> {
     let references = super::calculated::references(config);
     if references.contains(&field_key.to_ascii_lowercase()) {
-        return Err(rusqlite::Error::InvalidParameterName(
-            "MX_CONFIG:A formula cannot reference itself.".to_string(),
-        ));
+        return Err("A formula cannot reference itself.".into());
     }
-    let available = connection
-        .prepare("SELECT LOWER(COALESCE(module_key,field_key)) FROM mx_fields WHERE module_uid=?1 AND active=1 AND field_type NOT IN ('lookup','relationship','attachments')")?
-        .query_map(params![module_uid], |row| row.get::<_, String>(0))?
-        .collect::<Result<HashSet<_>, _>>()?;
+    let available = fields
+        .iter()
+        .filter(|f| {
+            f.active
+                && !matches!(
+                    f.field_type.as_str(),
+                    "lookup" | "relationship" | "attachments"
+                )
+        })
+        .map(|f| f.key.to_ascii_lowercase())
+        .collect::<HashSet<_>>();
     let unknown = references
         .into_iter()
         .filter(|field| !available.contains(field))
         .collect::<Vec<_>>();
     if unknown.is_empty() {
-        let fields = load_module_fields_initialized_db(connection, module_uid, false)?;
         if config
             .get("table_summary")
             .and_then(Value::as_str)
@@ -402,30 +417,28 @@ fn validate_formula_references(
                 fields
                     .iter()
                     .find(|f| f.key == *key)
-                    .is_some_and(|f| super::calculated::live(f, &fields))
+                    .is_some_and(|f| super::calculated::live(f, fields))
             })
         {
-            return Err(rusqlite::Error::InvalidParameterName("MX_CONFIG:Column summaries require saved numeric values, not live linked calculations. Use the incoming total directly or summarize its saved source amount.".into()));
+            return Err("Column summaries require saved numeric values, not live linked calculations. Use the incoming total directly or summarize its saved source amount.".into());
         }
         if super::calculated::text(config)
             && super::calculated::references(config).iter().any(|key| {
                 fields
                     .iter()
                     .find(|f| f.key == *key)
-                    .is_some_and(|f| super::calculated::live(f, &fields))
+                    .is_some_and(|f| super::calculated::live(f, fields))
             })
         {
-            return Err(rusqlite::Error::InvalidParameterName(
-                "MX_CONFIG:Combined text uses saved scalar fields, not live linked totals.".into(),
-            ));
+            return Err("Combined text uses saved scalar fields, not live linked totals.".into());
         }
         Ok(())
     } else {
-        Err(rusqlite::Error::InvalidParameterName(format!(
-            "MX_CONFIG:Unknown field key{} in formula: {}.",
+        Err(format!(
+            "Unknown field key{} in formula: {}.",
             if unknown.len() == 1 { "" } else { "s" },
             unknown.join(", ")
-        )))
+        ))
     }
 }
 

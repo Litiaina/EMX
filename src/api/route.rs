@@ -15,23 +15,27 @@ use crate::origin::workspace::accounts::{
 };
 
 use crate::api::lifecycle::{
-    delete_default_record, delete_module_record, get_default_record_version,
-    get_module_record_version, get_trashed_record, list_default_record_versions,
-    list_module_record_versions, list_trash, restore_default_record_version,
-    restore_module_record_version, restore_trashed_record,
+    delete_default_record, delete_module_record, get_trashed_record, list_trash,
+    restore_default_record_version, restore_module_record_version, restore_trashed_record,
 };
 use crate::api::mx::handler::{
     delete_mx_attachment, download_mx_attachment, issue_mx_attachment_preview_ticket,
     preview_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
 };
-use crate::api::mx::records::{
+use crate::api::mx::schema::{update_schema_field, update_system_schema_field};
+use crate::origin::workspace::records::{
     create_module_record, create_mx_record, get_module_record, get_mx_record, list_module_records,
     list_mx_records, patch_module_record, patch_mx_record, update_module_record, update_mx_record,
 };
-use crate::api::mx::schema::{
+use crate::origin::workspace::records::{
+    get_default_version as get_default_record_version,
+    get_module_version as get_module_record_version,
+    list_default_versions as list_default_record_versions,
+    list_module_versions as list_module_record_versions,
+};
+use crate::origin::workspace::schema::{
     create_module_schema_field, create_schema_field, get_admin_record_schema,
-    get_module_record_schema, get_record_schema, update_module_schema_order, update_schema_field,
-    update_schema_order, update_system_schema_field,
+    get_module_record_schema, get_record_schema, update_module_schema_order, update_schema_order,
 };
 
 use crate::api::mx::storage::{

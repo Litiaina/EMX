@@ -22,7 +22,9 @@ pub(crate) fn status() -> serde_json::Value {
         "postgres_ported_areas": [
             "authentication_and_accounts", "account_security", "audit",
             "module_creation_listing_and_account_grants",
-            "deployment_settings_and_upload_policy", "personal_preferences"
+            "deployment_settings_and_upload_policy", "personal_preferences",
+            "field_creation_schema_reads_and_ordering",
+            "record_data_reads_writes_history_and_linked_calculations"
         ],
         "postgres_workspace_integrated": false,
         "multi_instance_qualified": false,

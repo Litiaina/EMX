@@ -85,6 +85,41 @@ fn intersect(r: &ModulePermission, g: &AccountModuleGrant) -> ModulePermission {
         can_attachments: r.can_attachments && g.can_attachments,
     }
 }
+/// Query current grants inside the caller's transaction. Never trust a cached
+/// module list or user-supplied role when authorizing records/schema.
+pub(super) async fn can(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    capability: &str,
+) -> Result<bool> {
+    let column = match capability {
+        "read" => "can_read",
+        "create" => "can_create",
+        "update" => "can_update",
+        "delete" => "can_delete",
+        "configure" => "can_configure",
+        "report" => "can_report",
+        "attachments" => "can_attachments",
+        _ => return Err(Error::Configuration("invalid module capability")),
+    };
+    if claims.access_level == 0 {
+        return Ok(query(
+            "SELECT EXISTS(SELECT 1 FROM mx_workspace.modules WHERE uid=$1 AND active) AS allowed",
+        )
+        .bind(module)
+        .fetch_one(&mut **tx)
+        .await?
+        .try_get("allowed")?);
+    }
+    let read = if capability == "configure" {
+        ""
+    } else {
+        " AND r.can_read AND g.can_read"
+    };
+    Ok(query(&format!("SELECT EXISTS(SELECT 1 FROM mx_workspace.modules m JOIN mx_workspace.module_permissions r ON r.module_uid=m.uid AND r.access_level=$2 JOIN mx_workspace.module_account_permissions g ON g.module_uid=m.uid AND g.user_uid=$3 WHERE m.uid=$1 AND m.active AND r.{column} AND g.{column}{read}) AS allowed"))
+        .bind(module).bind(claims.access_level).bind(&claims.uid).fetch_one(&mut **tx).await?.try_get("allowed")?)
+}
 async fn definitions(
     tx: &mut Transaction<'_, Postgres>,
     uid: Option<&str>,

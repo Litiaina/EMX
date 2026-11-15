@@ -4,8 +4,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub struct ClientOperation {
-    key: String,
-    fingerprint: String,
+    pub(crate) key: String,
+    pub(crate) fingerprint: String,
 }
 
 impl ClientOperation {
