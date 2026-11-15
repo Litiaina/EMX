@@ -25,7 +25,8 @@ pub(crate) fn status() -> serde_json::Value {
             "deployment_settings_and_upload_policy", "personal_preferences",
             "field_structure_mutations_and_nonfile_archive_dependencies",
             "record_data_crud_history_restore_and_linked_calculations",
-            "module_layout_and_process_configuration"
+            "module_layout_and_process_configuration",
+            "workflow_decisions_history_and_bounded_queues"
         ],
         "postgres_workspace_integrated": false,
         "multi_instance_qualified": false,

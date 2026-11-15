@@ -60,7 +60,8 @@ credentials. Tests create their own disposable PostgreSQL databases/runtime role
 launch two loopback routers and assert the configured SQLite file remains absent.
 The 100-account identity/settings scenario is not 100 full workspace users.
 `origin::postgres::schema_tests::`, `origin::postgres::record_tests::`,
-`origin::postgres::configuration_tests::` and `origin::postgres::lifecycle_tests::` use the
+`origin::postgres::configuration_tests::`, `origin::postgres::lifecycle_tests::`
+and `origin::postgres::workflow_tests::` use the
 same explicit disposable-cluster/authentication gates for native field and record
 data. Run real database creation separately from disk-intensive legacy regressions;
 retain timeouts rather than increasing runtime deadlines to force a pass.

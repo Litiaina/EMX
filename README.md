@@ -56,7 +56,9 @@ The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
 Recoverable record Trash and value-version restoration also use native PostgreSQL;
 historical file-reference handling remains explicitly held.
-**File/storage-layout archive checks, file-bearing lifecycle, workflow decisions/books, imports, notifications,
+Workflow decisions, history and bounded queues also have native transactions,
+with exact snapshot/revision checks, retry receipts and pending notification intents.
+**File/storage-layout archive checks, file-bearing lifecycle, operational books, imports, notification delivery,
 Collaboration, Drive, Office and other business/file workflows are not yet ported
 end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**

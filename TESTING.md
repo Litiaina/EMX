@@ -25,6 +25,9 @@ Its HTTP scenario also covers the subsequent
 The [lifecycle port](docs/origin-lifecycle-verification.md) separately tests
 recoverable Trash/version restoration, revision boundaries and link-publication
 races; it is not qualification of file restoration or full-workspace recovery.
+The [workflow port](docs/origin-workflows-verification.md) separately tests native
+CRM/ERP/accounting decisions, bounded queues, concurrency and transactional rollback.
+Pending notification intents are not proof of notification delivery or stateless operation.
 
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1

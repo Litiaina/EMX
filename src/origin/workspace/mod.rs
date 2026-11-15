@@ -9,6 +9,7 @@ pub(crate) mod records;
 pub(crate) mod relationships;
 pub(crate) mod schema;
 pub(crate) mod settings;
+pub(crate) mod workflows;
 use crate::{middleware::auth::AuthError, origin::postgres::Database};
 use axum::{
     Json,
@@ -71,8 +72,23 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                     || (parts[1] == "preview" && method == "POST")))
                 || (parts.len() == 3 && parts[2] == "related" && matches!(method, "GET" | "HEAD")))
     });
+    let workflow_ported = path.strip_prefix("/mx/v1/modules/").is_some_and(|tail| {
+        let p: Vec<_> = tail.split('/').collect();
+        p.iter().all(|v| !v.is_empty())
+            && ((p.len() == 2 && p[1] == "work-queue" && matches!(method, "GET" | "HEAD"))
+                || (p.len() == 4
+                    && p[1] == "records"
+                    && p[3] == "workflow"
+                    && matches!(method, "GET" | "HEAD"))
+                || (p.len() == 5
+                    && p[1] == "records"
+                    && p[3] == "workflow"
+                    && ((p[4] == "history" && matches!(method, "GET" | "HEAD"))
+                        || (p[4] == "actions" && method == "POST"))))
+    });
     let ported = record_ported
         || relationship_ported
+        || workflow_ported
         || matches!(
             path,
             "/ping"

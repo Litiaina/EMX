@@ -86,7 +86,9 @@ reads/order and core record data, history reads, calculations, search/summaries
 and navigation are also ported. Module/field settings, non-file archive dependency
 checks and layout/process configuration are ported with transactional revisions
 and evidence. Recoverable record Trash and value-version restoration now have
-native transactions and current authorization checks. File/storage-layout checks,
+native transactions and current authorization checks. Workflow decisions, history
+and bounded queues have native revision-checked transactions and pending delivery
+intents; shared notification delivery is still unported. File/storage-layout checks,
 file-bearing lifecycle,
 Collaboration, Drive, reports, imports, notifications, backups, updates and
 their transaction/authorization semantics still need PostgreSQL parity and file

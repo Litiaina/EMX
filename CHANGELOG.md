@@ -29,6 +29,10 @@ changing repository visibility requires separate explicit approval.
   to PostgreSQL, with strong target-selection fences, native relationship guards,
   lifecycle cell revisions, uniqueness rollback and current form/access validation.
   Keep file-bearing restoration held until native file consumers are integrated.
+- Port workflow decisions/history and bounded work queues to native PostgreSQL,
+  preserving exact revision/snapshot ownership, reviewer separation, request
+  deduplication, filtered stage totals and transactional pending notifications.
+  Shared notification delivery, operational books and whole-workspace gates remain held.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
   initialization and background-worker startup from the held Origin server path.
 - Add isolated offline three-component preparation with generated database roles,

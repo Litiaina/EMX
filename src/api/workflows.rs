@@ -80,26 +80,26 @@ pub(crate) struct SaveConfiguration {
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Execute {
-    operation_uid: String,
-    action: String,
-    configuration_revision: i64,
-    workflow_revision: i64,
-    record_revision: i64,
-    note: String,
+pub(crate) struct Execute {
+    pub operation_uid: String,
+    pub action: String,
+    pub configuration_revision: i64,
+    pub workflow_revision: i64,
+    pub record_revision: i64,
+    pub note: String,
 }
 #[derive(Default, Deserialize)]
-struct QueueQuery {
-    after: Option<String>,
-    state: Option<String>,
-    actionable: Option<bool>,
-    q: Option<String>,
-    counts_only: Option<bool>,
-    include_total: Option<bool>,
+pub(crate) struct QueueQuery {
+    pub after: Option<String>,
+    pub state: Option<String>,
+    pub actionable: Option<bool>,
+    pub q: Option<String>,
+    pub counts_only: Option<bool>,
+    pub include_total: Option<bool>,
 }
 #[derive(Default, Deserialize)]
-struct HistoryQuery {
-    before: Option<i64>,
+pub(crate) struct HistoryQuery {
+    pub before: Option<i64>,
 }
 
 fn fail(code: &str, message: impl AsRef<str>) -> rusqlite::Error {
@@ -515,14 +515,14 @@ fn position(
         restarted,
     })
 }
-fn state_name<'a>(d: &'a Definition, state: &'a str) -> &'a str {
+pub(crate) fn state_name<'a>(d: &'a Definition, state: &'a str) -> &'a str {
     d.states
         .iter()
         .find(|s| s.key == state)
         .map(|s| s.name.as_str())
         .unwrap_or(state)
 }
-fn actor_allowed(a: &Action, actor: &Claims, creator: Option<&str>) -> bool {
+pub(crate) fn actor_allowed(a: &Action, actor: &Claims, creator: Option<&str>) -> bool {
     a.access_levels.contains(&actor.access_level)
         && match a.creator_policy.as_str() {
             "creator" => creator == Some(actor.uid.as_str()),

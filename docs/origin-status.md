@@ -52,8 +52,8 @@ the real database, two native owners and automated preparation checks separately
   and named cross-field/layout/process dependencies. Attachment-field archiving
   remains held until the native file/storage-layout consumers are integrated.
 - Native opt-in workspace layout and process configuration, revision-checked saves,
-  immutable configuration history and preserved stage identities. Workflow decisions,
-  work queues and operational books are not enabled by configuration porting.
+  immutable configuration history and preserved stage identities. Operational books
+  remain a separate held integration.
 - Native record data CRUD, recoverable Trash/restoration, metadata-only version
   restoration, history reads, same-transaction
   operation deduplication, uniqueness, sequences, per-cell revisions/history and
@@ -66,12 +66,17 @@ the real database, two native owners and automated preparation checks separately
 - Native relationship option search/paging, no-write automatic-fill/lookup/rollup
   previews and reverse linked-record lists enforce current grants and field/creator
   visibility before pagination. See [relationship verification](origin-relationships-verification.md).
+- Native workflow decisions/status/history and bounded work queues preserve
+  current grants/creator rules, exact record/configuration/process revisions,
+  immutable snapshot ownership, deduplicated requests and transactional pending
+  notification intents. Shared notification delivery remains held; see
+  [workflow verification](origin-workflows-verification.md).
 - The prior SQLite catalogue is retained as a prototype/regression reference;
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
 SQLite remains a compiled dependency because file/storage-layout archive checks,
-file-bearing lifecycle/imports, workflow decisions/books, Collaboration, Drive and other inherited components
+file-bearing lifecycle/imports, operational books, Collaboration, Drive and other inherited components
 still need porting. The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates

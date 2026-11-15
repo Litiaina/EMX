@@ -26,6 +26,10 @@ pub(crate) mod settings;
 pub(crate) mod setup;
 #[cfg(test)]
 mod tests;
+mod workflow_decisions;
+mod workflow_queue;
+#[cfg(test)]
+mod workflow_tests;
 #[cfg(test)]
 mod workspace_tests;
 pub(crate) use federation::*;
@@ -184,6 +188,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (5, include_str!("migrations/0005_record_structure.sql")),
     (6, include_str!("migrations/0006_module_configuration.sql")),
     (7, include_str!("migrations/0007_record_lifecycle.sql")),
+    (8, include_str!("migrations/0008_workflow_decisions.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

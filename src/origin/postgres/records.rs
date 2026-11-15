@@ -287,13 +287,14 @@ pub(super) async fn version(
     uid: &str,
     claims: &Claims,
     kind: &str,
-) -> Result<()> {
+) -> Result<String> {
     let value = values(tx, uid).await?;
+    let snapshot_uid = Uuid::new_v4().to_string();
     // Future file consumers attach retained LINK references in this same
     // transaction; no file endpoint is enabled with this metadata-only path.
     query("INSERT INTO mx_workspace.record_versions(uid,record_uid,version_no,revision,event,actor_uid,created_at,snapshot) SELECT $1,r.uid,coalesce((SELECT max(version_no) FROM mx_workspace.record_versions WHERE record_uid=r.uid),0)+1,r.revision,$3,$4,$5,$6 FROM mx_workspace.records r WHERE uid=$2")
-        .bind(Uuid::new_v4().to_string()).bind(uid).bind(kind).bind(&claims.uid).bind(chrono::Utc::now().timestamp_millis()).bind(Json(json!({"values":value,"attachments":[]}))).execute(&mut **tx).await?;
-    Ok(())
+        .bind(&snapshot_uid).bind(uid).bind(kind).bind(&claims.uid).bind(chrono::Utc::now().timestamp_millis()).bind(Json(json!({"values":value,"attachments":[]}))).execute(&mut **tx).await?;
+    Ok(snapshot_uid)
 }
 async fn activity(
     tx: &mut Transaction<'_, Postgres>,
