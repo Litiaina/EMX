@@ -43,16 +43,19 @@ async fn definition(
 }
 async fn archive_check(tx: &mut Transaction<'_, Postgres>, uid: &str) -> Result<ArchiveCheck> {
     let (module_uid, module_name, field) = definition(tx, uid).await?;
-    // File/layout consumers are not enabled by this checkpoint. Do not claim
-    // their deletion checks are implemented by silently returning zero files.
-    if field.field_type == "attachments" {
-        return Err(Error::Conflict(
-            "Attachment field archiving remains unavailable until native file-reference and storage-layout integration is complete. Nothing was archived.",
-        ));
-    }
     let dependencies=query("SELECT f.*,m.name AS module_name FROM mx_workspace.fields f JOIN mx_workspace.modules m ON m.uid=f.module_uid WHERE f.active ORDER BY lower(m.name COLLATE \"C\"),lower(f.label COLLATE \"C\"),f.uid")
         .fetch_all(&mut **tx).await?.into_iter().map(|r|Ok(Dependency{uid:r.try_get("uid")?,module:r.try_get("module_uid")?,module_name:r.try_get("module_name")?,key:r.try_get("key")?,label:r.try_get("label")?,kind:r.try_get("field_type")?,config:r.try_get::<Json<Value>,_>("config")?.0})).collect::<Result<Vec<_>>>()?;
     let mut blockers = Vec::new();
+    let layouts:i64=query("SELECT count(*) n FROM mx_workspace.storage_layouts WHERE prefix_field=$1 OR folder_fields @> jsonb_build_array($1::text)").bind(uid).fetch_one(&mut **tx).await?.try_get("n")?;
+    if layouts > 0 {
+        blockers.push(ArchiveBlocker{kind:"storage_layout".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Storage layout".into()),field_key:None,field_type:None,reason:format!("{} is used in this module's configured storage folders or filename prefix.",field.label),resolution:"Replace or remove this field from Storage layout before archiving it. Already frozen record paths are preserved.".into(),section:"storage".into(),count:Some(layouts)});
+    }
+    if field.field_type == "attachments" {
+        let count:i64=query("SELECT count(*) n FROM mx_workspace.record_files WHERE field_uid=$1 AND deleted_at IS NULL").bind(uid).fetch_one(&mut **tx).await?.try_get("n")?;
+        if count > 0 {
+            blockers.push(ArchiveBlocker{kind:"stored_attachments".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:None,field_key:None,field_type:None,reason:format!("{count} current attachment(s) still use {} (including trashed records).",field.label),resolution:"Remove current attachments from these records before archiving. Retained history is preserved.".into(),section:"records".into(),count:Some(count)});
+        }
+    }
     for reason in workspace_views::layout_dependencies(
         &configuration::layout(tx, &module_uid).await?.layout,
         &field.key,

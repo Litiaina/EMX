@@ -22,7 +22,7 @@ fn default_timeout() -> u64 {
     10
 }
 
-pub(crate) async fn open(path: &Path) -> Result<Database> {
+pub(super) fn read_private(path: &Path) -> Result<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -61,6 +61,10 @@ pub(crate) async fn open(path: &Path) -> Result<Database> {
             "runtime database settings are too large",
         ));
     }
+    Ok(data)
+}
+pub(crate) async fn open(path: &Path) -> Result<Database> {
+    let data = read_private(path)?;
     let settings: Settings = serde_json::from_slice(&data)
         .map_err(|_| Error::Configuration("invalid runtime settings; values withheld"))?;
     if settings.local_plaintext && settings.ca_file.is_some() {

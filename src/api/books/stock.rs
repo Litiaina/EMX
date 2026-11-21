@@ -1,4 +1,6 @@
+#[cfg(test)]
 use super::*;
+#[cfg(test)]
 fn enabled(s: &Settings) -> rusqlite::Result<()> {
     if !s.inventory {
         Err(fail(
@@ -9,6 +11,7 @@ fn enabled(s: &Settings) -> rusqlite::Result<()> {
         Ok(())
     }
 }
+#[cfg(test)]
 fn event(
     c: &Connection,
     m: &str,
@@ -30,6 +33,7 @@ fn event(
     c.execute("INSERT INTO mx_book_stock_events(uid,module_uid,item_uid,movement,quantity,on_hand,reserved,note,actor_uid,source_uid,snapshot_uid,reservation_uid,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![uid,m,item,movement,q,on_hand,reserved,note.trim(),a.uid,source.0,source.1,reservation,chrono::Utc::now().timestamp_millis()])?;
     Ok(uid)
 }
+#[cfg(test)]
 pub(super) fn move_stock(
     tx: &rusqlite::Transaction<'_>,
     m: &str,
@@ -93,6 +97,7 @@ pub(super) fn move_stock(
         reservation.as_deref(),
     )
 }
+#[cfg(test)]
 pub(super) fn finish(
     tx: &rusqlite::Transaction<'_>,
     m: &str,
@@ -155,6 +160,7 @@ pub(super) fn finish(
         Some(uid),
     )
 }
+#[cfg(test)]
 pub(super) fn list(
     c: &Connection,
     m: &str,

@@ -4,6 +4,7 @@
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import Search from '@lucide/svelte/icons/search';
@@ -19,7 +20,7 @@
   import ModuleBrowser from './ModuleBrowser.svelte';
   import { matchingModules, orderedModules } from '../util/moduleNavigation';
 
-  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'admin' | 'account';
+  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
 
   let {
     deployment,
@@ -29,6 +30,7 @@
     selectedModuleUid,
     selectedModule,
     live,
+    filesAvailable = false,
     open,
     onToggle,
     onNavigate,
@@ -42,6 +44,7 @@
     selectedModuleUid: string;
     selectedModule: ModuleDefinition | null;
     live: boolean;
+    filesAvailable?: boolean;
     open: boolean;
     onToggle: () => void;
     onNavigate: (view: View) => void;
@@ -113,6 +116,7 @@
       <span><MessagesSquare size={18} /></span><b>Collaboration</b>
     </button>
     <button class:active={view === 'drive'} title="MX Drive" onclick={() => onNavigate('drive')}><span><HardDrive size={18} /></span><b>MX Drive</b></button>
+    {#if filesAvailable || session.access_level===0}<button class:active={view==='files'} title="Files" onclick={()=>onNavigate('files')}><span><FolderOpen size={18}/></span><b>Files</b></button>{/if}
     {#if session.access_level === 0}
       <button class:active={view === 'admin'} title={deployment.terminology.administration_label} onclick={() => onNavigate('admin')}>
         <span><ShieldCheck size={18} /></span><b>{deployment.terminology.administration_label}</b>

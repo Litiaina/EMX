@@ -1,4 +1,9 @@
-use super::{Database, Error, Result, accounts::actor, modules::event, query};
+use super::{
+    Database, Error, Result,
+    accounts::{actor, read_actor},
+    modules::event,
+    query,
+};
 use crate::{
     api::{
         deployment::{DeploymentConfig, normalize_config},
@@ -92,7 +97,10 @@ impl Database {
     ) -> Result<(i64, UserPreferences, i64)> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        actor(&mut tx, claims, false).await?;
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        read_actor(&mut tx, claims).await?;
         let row=query("SELECT revision,preferences,updated_at FROM mx_workspace.user_preferences WHERE user_uid=$1").bind(&claims.uid).fetch_optional(&mut *tx).await?;
         let result = match row {
             Some(row) => (

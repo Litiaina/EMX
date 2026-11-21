@@ -71,7 +71,6 @@ async fn operator(
 async fn admission(
     tx: &mut Transaction<'_, Postgres>,
     claims: &Claims,
-    module: &str,
     exclusive: bool,
 ) -> Result<()> {
     query(if exclusive {
@@ -175,7 +174,7 @@ impl Database {
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             .execute(&mut *tx)
             .await?;
-        admission(&mut tx, claims, module, false).await?;
+        admission(&mut tx, claims, false).await?;
         let value = info(&mut tx, claims, module).await?;
         tx.commit().await?;
         Ok(value)
@@ -188,7 +187,7 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        admission(&mut tx, claims, module, true).await?;
+        admission(&mut tx, claims, true).await?;
         if !can(&mut tx, claims, module, "configure").await? {
             return Err(Error::Forbidden);
         }
@@ -272,7 +271,7 @@ impl Database {
         .ok_or(Error::Configuration("book operation identity missing"))?;
         let key = Uuid::parse_str(&op.key).map_err(|_| invalid("operation_uid must be a UUID"))?;
         let mut tx = self.pool.begin().await?;
-        admission(&mut tx, claims, module, false).await?;
+        admission(&mut tx, claims, false).await?;
         let scope = format!("books:{module}");
         query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("{}:{scope}:{key}", claims.uid))

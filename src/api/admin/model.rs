@@ -1,17 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct User {
-    pub uid: String,
-    pub email: String,
-    pub password_hash: String,
-    pub name: String,
-    pub created_at: i64,
-    pub access_level: i64,
-    pub totp_secret: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
 pub struct UserSummary {
     pub uid: String,
     pub email: String,

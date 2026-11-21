@@ -1,48 +1,6 @@
-use super::{Error, database, error, store, write_database};
-use crate::{config::load_config::CONFIG, middleware::auth::Claims};
-use axum::{Json, extract::Path};
+use super::store;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use serde::Deserialize;
-use serde_json::{Value, json};
 use uuid::Uuid;
-
-pub(super) fn snapshot(c: &Connection, uid: &str) -> rusqlite::Result<Value> {
-    let exists: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM users WHERE uid=?1)",
-        [uid],
-        |row| row.get(0),
-    )?;
-    if !exists {
-        return Err(store::problem(404, "Account not found."));
-    }
-    let row = c
-        .query_row(
-            "SELECT quota_bytes,revision FROM mx_drive_quotas WHERE user_uid=?1",
-            [uid],
-            |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, i64>(1)?)),
-        )
-        .optional()?;
-    let default = CONFIG.drive.quota_mb as i64 * 1024 * 1024;
-    let used: i64 = c.query_row("SELECT COALESCE(SUM(v.size),0) FROM mx_drive_versions v JOIN mx_drive_items i ON i.uid=v.item_uid WHERE i.owner_uid=?1", [uid], |row| row.get(0))?;
-    let reserved: i64 = c.query_row("SELECT COALESCE(SUM(size),0) FROM mx_drive_uploads WHERE owner_uid=?1 AND completed=0 AND ABS(attempted_at)>?2", params![uid,store::now()-super::uploads::retention_ms()], |row| row.get(0))?;
-    let assigned = row.and_then(|r| r.0);
-    Ok(
-        json!({"user_uid":uid,"quota_bytes":assigned.unwrap_or(default),"default_quota_bytes":default,"assigned":assigned.is_some(),"revision":row.map(|r|r.1).unwrap_or(0),"used_bytes":used,"reserved_bytes":reserved}),
-    )
-}
-
-pub(super) async fn get(claims: Claims, Path(uid): Path<String>) -> Result<Json<Value>, Error> {
-    if claims.access_level != 0 {
-        return Err(error(403, "Only administrators can manage Drive quotas."));
-    }
-    Ok(Json(database(move |c| snapshot(c, &uid)).await?))
-}
-
-#[derive(Deserialize)]
-pub(super) struct Change {
-    base_revision: i64,
-    quota_bytes: Option<i64>,
-}
 
 fn change(
     c: &Connection,
@@ -83,23 +41,6 @@ fn change(
     tx.execute("INSERT INTO mx_drive_quotas(user_uid,quota_bytes,revision) VALUES(?1,?2,1) ON CONFLICT(user_uid) DO UPDATE SET quota_bytes=excluded.quota_bytes,revision=mx_drive_quotas.revision+1", params![uid,quota])?;
     tx.execute("INSERT INTO mx_drive_quota_activity(uid,user_uid,actor_uid,previous_bytes,quota_bytes,created_at) VALUES(?1,?2,?3,?4,?5,?6)", params![Uuid::new_v4().to_string(),uid,actor,prior.and_then(|r|r.0),quota,store::now()])?;
     tx.commit()
-}
-
-pub(super) async fn set(
-    claims: Claims,
-    Path(uid): Path<String>,
-    Json(value): Json<Change>,
-) -> Result<Json<Value>, Error> {
-    if claims.access_level != 0 {
-        return Err(error(403, "Only administrators can manage Drive quotas."));
-    }
-    Ok(Json(
-        write_database(move |c| {
-            change(c, &claims.uid, &uid, value.base_revision, value.quota_bytes)?;
-            snapshot(c, &uid)
-        })
-        .await?,
-    ))
 }
 
 #[cfg(test)]

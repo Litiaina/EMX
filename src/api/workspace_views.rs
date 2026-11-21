@@ -1,21 +1,23 @@
 //! Presentation is opt-in and independent of record values and process decisions.
-use crate::{
-    api::{
-        modules::module_can_for_user_initialized as can,
-        mx::schema::load_module_fields_initialized_db,
-    },
-    db::connector::{SqliteDatabaseError, with_sql_connection},
-    middleware::auth::Claims,
-};
-use axum::{
-    Json, Router,
-    extract::Path,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+#[cfg(test)]
+use crate::api::modules::module_can_for_user_initialized as can;
+#[cfg(test)]
+use crate::api::mx::schema::load_module_fields_initialized_db;
+#[cfg(test)]
+use crate::middleware::auth::Claims;
+use axum::Router;
+#[cfg(test)]
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OptionalExtension;
+#[cfg(test)]
+use rusqlite::TransactionBehavior;
+#[cfg(test)]
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -53,6 +55,7 @@ pub(crate) struct Configuration {
     pub revision: i64,
     pub layout: Layout,
 }
+#[cfg(test)]
 pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(c) {
         return Ok(());
@@ -60,9 +63,11 @@ pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS mx_module_workspaces(module_uid TEXT PRIMARY KEY REFERENCES mx_modules(uid) ON DELETE CASCADE, revision INTEGER NOT NULL CHECK(revision>0), layout_json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mx_workspace_history(module_uid TEXT NOT NULL REFERENCES mx_modules(uid) ON DELETE CASCADE, revision INTEGER NOT NULL, layout_json TEXT NOT NULL, actor_uid TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(module_uid,revision));")
 }
+#[cfg(test)]
 fn fail(code: &str, message: impl AsRef<str>) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(format!("MX_LAYOUT_{code}:{}", message.as_ref()))
 }
+#[cfg(test)]
 fn access(c: &Connection, module: &str, actor: &Claims, capability: &str) -> rusqlite::Result<()> {
     if can(c, module, &actor.uid, actor.access_level, capability)? {
         Ok(())
@@ -73,6 +78,7 @@ fn access(c: &Connection, module: &str, actor: &Claims, capability: &str) -> rus
         ))
     }
 }
+#[cfg(test)]
 fn load(c: &Connection, module: &str) -> rusqlite::Result<Configuration> {
     c.query_row(
         "SELECT revision,layout_json FROM mx_module_workspaces WHERE module_uid=?1",
@@ -101,6 +107,7 @@ fn load(c: &Connection, module: &str) -> rusqlite::Result<Configuration> {
 fn text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
+#[cfg(test)]
 fn validate(c: &Connection, module: &str, layout: &Layout) -> rusqlite::Result<()> {
     let fields = load_module_fields_initialized_db(c, module, false)?;
     let enabled = if layout.views.iter().any(|v| v.kind == "board") {
@@ -284,6 +291,7 @@ pub(crate) fn validate_catalog(
     }
     Ok(())
 }
+#[cfg(test)]
 fn save(
     c: &Connection,
     module: &str,
@@ -310,6 +318,7 @@ fn save(
     tx.commit()?;
     Ok(json!({"revision":revision,"layout":request.layout}))
 }
+#[cfg(test)]
 pub(crate) fn field_dependencies(
     c: &Connection,
     module: &str,
@@ -337,55 +346,6 @@ pub(crate) fn layout_dependencies(layout: &Layout, key: &str) -> Vec<String> {
         }
     }
     result
-}
-async fn run(
-    task: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
-) -> Response {
-    match tokio::task::spawn_blocking(move || with_sql_connection(task)).await {
-        Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            let code = if message.starts_with("MX_LAYOUT_FORBIDDEN:") {
-                StatusCode::FORBIDDEN
-            } else if message.starts_with("MX_LAYOUT_CONFLICT:") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            (
-                code,
-                Json(json!({"response":message.split_once(':').map(|(_,s)|s).unwrap_or(&message)})),
-            )
-                .into_response()
-        }
-        result => {
-            tracing::error!("Module workspace operation failed: {result:?}");
-            (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"response":"MX could not load or save this workspace. Retry after checking its current configuration."}))).into_response()
-        }
-    }
-}
-async fn get_config(actor: Claims, Path(module): Path<String>) -> Response {
-    run(move |c| {
-        access(c, &module, &actor, "read")?;
-        Ok(json!(load(c, &module)?))
-    })
-    .await
-}
-async fn put_config(
-    actor: Claims,
-    Path(module): Path<String>,
-    Json(request): Json<Configuration>,
-) -> Response {
-    let event_module = module.clone();
-    let event_actor = actor.uid.clone();
-    let response = run(move |c| save(c, &module, &actor, request)).await;
-    if response.status().is_success() {
-        crate::api::live::publish_live_event(
-            "module.workspace.updated",
-            Some(&event_actor),
-            json!({"module_uid":event_module}),
-        );
-    }
-    response
 }
 pub fn routes() -> Router {
     // HTTP ownership moved to Origin; inherited functions remain regression oracles.

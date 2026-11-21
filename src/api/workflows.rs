@@ -1,25 +1,30 @@
 //! Opt-in module processes. Ordinary record writes cannot set a workflow state.
 //! Decisions reference an exact record snapshot; reapproval after edits is an
 //! explicit policy, evaluated without adding writes to any record read path.
-use crate::{
-    api::{
-        modules::module_can_for_user_initialized,
-        mx::{privacy, schema::load_module_fields_initialized_db},
-        operations::{self, ClientOperation},
-    },
-    db::connector::{SqliteDatabaseError, with_sql_connection, with_sql_write},
-    middleware::auth::{Claims, auth},
-};
-use axum::{
-    Json, Router,
-    extract::{Path, Query},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::{get, post},
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+#[cfg(test)]
+use crate::api::modules::module_can_for_user_initialized;
+#[cfg(test)]
+use crate::api::mx::privacy;
+#[cfg(test)]
+use crate::api::mx::schema::load_module_fields_initialized_db;
+#[cfg(test)]
+use crate::api::operations;
+#[cfg(test)]
+use crate::api::operations::ClientOperation;
+use crate::middleware::auth::Claims;
+#[cfg(test)]
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OptionalExtension;
+#[cfg(test)]
+use rusqlite::TransactionBehavior;
+#[cfg(test)]
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+#[cfg(test)]
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -102,9 +107,11 @@ pub(crate) struct HistoryQuery {
     pub before: Option<i64>,
 }
 
+#[cfg(test)]
 fn fail(code: &str, message: impl AsRef<str>) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(format!("MX_WORKFLOW_{code}:{}", message.as_ref()))
 }
+#[cfg(test)]
 pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(c) {
         return Ok(());
@@ -131,6 +138,7 @@ pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
         snapshot_uid TEXT NOT NULL, created_at INTEGER NOT NULL,
         UNIQUE(record_uid,sequence));")
 }
+#[cfg(test)]
 fn load(c: &Connection, module: &str) -> rusqlite::Result<Configuration> {
     c.query_row(
         "SELECT revision,definition_json FROM mx_workflows WHERE module_uid=?1",
@@ -162,6 +170,7 @@ fn key(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
+#[cfg(test)]
 pub(crate) fn validate_book_stage(
     c: &Connection,
     module: &str,
@@ -176,6 +185,7 @@ pub(crate) fn validate_book_stage(
     }
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn check_book_stage(
     c: &Connection,
     module: &str,
@@ -198,6 +208,7 @@ pub(crate) fn check_book_stage(
 fn label(s: &str) -> bool {
     !s.trim().is_empty() && s.chars().count() <= 120 && !s.chars().any(char::is_control)
 }
+#[cfg(test)]
 fn validate(c: &Connection, module: &str, d: &Definition) -> rusqlite::Result<()> {
     validate_catalog(&load_module_fields_initialized_db(c, module, false)?, d)
         .map_err(|message| fail("INVALID", message))
@@ -316,6 +327,7 @@ pub(crate) fn validate_catalog(
     }
     Ok(())
 }
+#[cfg(test)]
 /// Field edits/archives must not strand a saved process. Never creates tables.
 pub(crate) fn validate_module_fields(c: &Connection, module: &str) -> rusqlite::Result<()> {
     let exists: bool = c.query_row(
@@ -337,6 +349,7 @@ pub(crate) fn validate_module_fields(c: &Connection, module: &str) -> rusqlite::
     }
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn field_dependencies(
     c: &Connection,
     module: &str,
@@ -370,6 +383,7 @@ pub(crate) fn definition_dependencies(d: &Definition, key: &str) -> Vec<String> 
     }
     reasons
 }
+#[cfg(test)]
 fn access(c: &Connection, module: &str, actor: &Claims, capability: &str) -> rusqlite::Result<()> {
     if !module_can_for_user_initialized(c, module, &actor.uid, actor.access_level, capability)? {
         return Err(fail(
@@ -379,6 +393,7 @@ fn access(c: &Connection, module: &str, actor: &Claims, capability: &str) -> rus
     }
     Ok(())
 }
+#[cfg(test)]
 fn record_access(
     c: &Connection,
     module: &str,
@@ -388,35 +403,7 @@ fn record_access(
     access(c, module, actor, "read")?;
     c.query_row(&format!("SELECT r.revision FROM mx_records r WHERE r.uid=?1 AND r.module_uid=?2 AND r.deleted_at IS NULL AND {}",privacy::record_sql("r",&actor.uid,actor.access_level)),params![record,module],|r|r.get(0))
 }
-fn read_configuration(c: &Connection, module: &str, actor: &Claims) -> rusqlite::Result<Value> {
-    // A short snapshot transaction keeps the config revision/count coherent.
-    let tx = c.unchecked_transaction()?;
-    let can_read =
-        module_can_for_user_initialized(&tx, module, &actor.uid, actor.access_level, "read")?;
-    let can_configure =
-        module_can_for_user_initialized(&tx, module, &actor.uid, actor.access_level, "configure")?;
-    if !can_read && !can_configure {
-        return Err(fail(
-            "FORBIDDEN",
-            "You do not have permission to view this module process.",
-        ));
-    }
-    let configuration = load(&tx, module)?;
-    // Count is an administration-only impact preview, not a privacy bypass.
-    let count = if can_configure {
-        Some(tx.query_row(
-            "SELECT COUNT(*) FROM mx_records WHERE module_uid=?1 AND deleted_at IS NULL",
-            [module],
-            |r| r.get::<_, i64>(0),
-        )?)
-    } else {
-        None
-    };
-    tx.commit()?;
-    Ok(
-        json!({"revision":configuration.revision,"definition":configuration.definition,"existing_records":count}),
-    )
-}
+#[cfg(test)]
 fn save(
     c: &Connection,
     module: &str,
@@ -475,12 +462,14 @@ fn save(
     tx.commit()?;
     Ok(json!({"revision":revision,"definition":request.definition}))
 }
+#[cfg(test)]
 struct Position {
     state: String,
     revision: i64,
     changed: bool,
     restarted: bool,
 }
+#[cfg(test)]
 fn position(
     c: &Connection,
     record: &str,
@@ -532,6 +521,7 @@ pub(crate) fn actor_allowed(a: &Action, actor: &Claims, creator: Option<&str>) -
             _ => false,
         }
 }
+#[cfg(test)]
 fn missing(
     c: &Connection,
     module: &str,
@@ -550,6 +540,7 @@ fn missing(
         )?
         .collect()
 }
+#[cfg(test)]
 fn status(c: &Connection, module: &str, record: &str, actor: &Claims) -> rusqlite::Result<Value> {
     let revision = record_access(c, module, record, actor)?;
     let configuration = load(c, module)?;
@@ -597,6 +588,7 @@ fn status(c: &Connection, module: &str, record: &str, actor: &Claims) -> rusqlit
         json!({"enabled":true,"name":d.name,"kind":d.kind,"state":p.state,"state_name":state_name(d,&p.state),"workflow_revision":p.revision,"configuration_revision":configuration.revision,"record_revision":revision,"changed_since_action":p.changed,"restarted":p.restarted,"actions":actions}),
     )
 }
+#[cfg(test)]
 fn execute(
     c: &Connection,
     module: &str,
@@ -695,6 +687,7 @@ fn execute(
     // recovered on restart without keeping this foreground transaction open.
     Ok(result)
 }
+#[cfg(test)]
 fn decision_notifications(
     c: &Connection,
     module: &str,
@@ -756,6 +749,7 @@ fn decision_notifications(
     }
     Ok(notifications)
 }
+#[cfg(test)]
 fn queue(
     c: &Connection,
     module: &str,
@@ -877,6 +871,7 @@ fn queue(
         json!({"enabled":true,"name":d.name,"states":d.states,"configuration_revision":configuration.revision,"items":items,"total":total,"has_next":has_next,"next_cursor":if has_next {items.last().map(|i|i["uid"].clone())}else{None}}),
     )
 }
+#[cfg(test)]
 fn history(
     c: &Connection,
     module: &str,
@@ -891,156 +886,6 @@ fn history(
     Ok(
         json!({"items":items,"has_next":has_next,"next_cursor":if has_next {items.last().map(|i|i["sequence"].clone())}else{None}}),
     )
-}
-
-fn response(result: Result<Value, SqliteDatabaseError>) -> Response {
-    match result {
-        Ok(v) => Json(v).into_response(),
-        Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"response":"This record is unavailable or you do not have access."})),
-        )
-            .into_response(),
-        Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message))) => {
-            let status = if message.starts_with("MX_WORKFLOW_FORBIDDEN:") {
-                StatusCode::FORBIDDEN
-            } else if message.starts_with("MX_WORKFLOW_CONFLICT:")
-                || message.starts_with("MX_OPERATION:")
-            {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            (
-                status,
-                Json(json!({"response":message.split_once(':').map(|(_,m)|m).unwrap_or(&message)})),
-            )
-                .into_response()
-        }
-        Err(e) => {
-            tracing::error!("Module process database operation failed: {e}");
-            (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"response":"MX could not complete the process operation. Reload its status before retrying."}))).into_response()
-        }
-    }
-}
-async fn run(
-    write: bool,
-    task: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
-) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        if write {
-            with_sql_write(task)
-        } else {
-            with_sql_connection(task)
-        }
-    })
-    .await
-    {
-        Ok(r) => response(r),
-        Err(e) => {
-            tracing::error!("Module process task failed: {e}");
-            (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"response":"MX could not complete the process task. Reload before retrying."}))).into_response()
-        }
-    }
-}
-async fn get_config(actor: Claims, Path(module): Path<String>) -> Response {
-    run(false, move |c| read_configuration(c, &module, &actor)).await
-}
-async fn put_config(
-    actor: Claims,
-    Path(module): Path<String>,
-    Json(request): Json<SaveConfiguration>,
-) -> Response {
-    let module_event = module.clone();
-    let actor_event = actor.uid.clone();
-    let result = run(true, move |c| save(c, &module, &actor, request)).await;
-    if result.status().is_success() {
-        crate::api::live::publish_live_event(
-            "module.workflow.updated",
-            Some(&actor_event),
-            json!({"module_uid":module_event}),
-        );
-    }
-    result
-}
-async fn get_status(actor: Claims, Path((module, record)): Path<(String, String)>) -> Response {
-    run(false, move |c| {
-        let tx = c.unchecked_transaction()?;
-        let result = status(&tx, &module, &record, &actor)?;
-        tx.commit()?;
-        Ok(result)
-    })
-    .await
-}
-async fn get_queue(
-    actor: Claims,
-    Path(module): Path<String>,
-    Query(query): Query<QueueQuery>,
-) -> Response {
-    run(false, move |c| {
-        let tx = c.unchecked_transaction()?;
-        let result = queue(&tx, &module, &actor, query)?;
-        tx.commit()?;
-        Ok(result)
-    })
-    .await
-}
-async fn get_history(
-    actor: Claims,
-    Path((module, record)): Path<(String, String)>,
-    Query(query): Query<HistoryQuery>,
-) -> Response {
-    run(false, move |c| {
-        let tx = c.unchecked_transaction()?;
-        let result = history(
-            &tx,
-            &module,
-            &record,
-            &actor,
-            query.before.unwrap_or(i64::MAX),
-        )?;
-        tx.commit()?;
-        Ok(result)
-    })
-    .await
-}
-async fn take_action(
-    actor: Claims,
-    Path((module, record)): Path<(String, String)>,
-    Json(request): Json<Execute>,
-) -> Response {
-    let module_event = module.clone();
-    let record_event = record.clone();
-    let actor_event = actor.uid.clone();
-    let result = run(true, move |c| {
-        execute(c, &module, &record, &actor, &request)
-    })
-    .await;
-    if result.status().is_success() {
-        crate::api::live::publish_live_event(
-            "record.workflow.updated",
-            Some(&actor_event),
-            json!({"module_uid":module_event,"record_uid":record_event,"requires_refresh":true}),
-        );
-    }
-    result
-}
-pub fn routes() -> Router {
-    Router::new()
-        .route("/mx/v1/modules/{module}/work-queue", get(get_queue))
-        .route(
-            "/mx/v1/modules/{module}/records/{record}/workflow",
-            get(get_status),
-        )
-        .route(
-            "/mx/v1/modules/{module}/records/{record}/workflow/history",
-            get(get_history),
-        )
-        .route(
-            "/mx/v1/modules/{module}/records/{record}/workflow/actions",
-            post(take_action),
-        )
-        .layer(axum::middleware::from_fn(auth))
 }
 
 #[cfg(test)]

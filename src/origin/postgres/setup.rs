@@ -116,6 +116,8 @@ pub(super) async fn grant_runtime(db: &Database, role: &str) -> Result<()> {
         "retention_pins",
         "purge_jobs",
         "allocation_observations",
+        "object_payloads",
+        "retirement_candidates",
     ] {
         query(&format!(
             "GRANT INSERT,UPDATE,DELETE ON mx_origin.{table} TO {safe_role}"

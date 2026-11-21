@@ -50,7 +50,7 @@ pub(super) async fn values(
         .map(|r| Ok((r.try_get("key")?, r.try_get::<Json<Value>, _>("value")?.0)))
         .collect()
 }
-async fn admission(
+pub(super) async fn admission(
     tx: &mut Transaction<'_, Postgres>,
     claims: &Claims,
     module: &str,
@@ -138,6 +138,23 @@ pub(super) async fn linked_changes(
     fields: &[FieldDefinition],
     raw: &mut BTreeMap<String, Value>,
 ) -> Result<()> {
+    selected_changes(tx, claims, fields, raw, true).await
+}
+pub(super) async fn preview_linked_changes(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    fields: &[FieldDefinition],
+    raw: &mut BTreeMap<String, Value>,
+) -> Result<()> {
+    selected_changes(tx, claims, fields, raw, false).await
+}
+async fn selected_changes(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    fields: &[FieldDefinition],
+    raw: &mut BTreeMap<String, Value>,
+    pin_sources: bool,
+) -> Result<()> {
     let mut fills = BTreeMap::new();
     for f in fields.iter().filter(|f| f.field_type == "relationship") {
         let Some(value) = raw.get(&f.key) else {
@@ -154,9 +171,10 @@ pub(super) async fn linked_changes(
         }
         let mut source = None;
         for uid in &ids {
-            // KEY SHARE prevents deletion/key changes while allowing unrelated
-            // values on that record to be saved. Trash must take FOR UPDATE.
-            let exists=query("SELECT uid FROM mx_workspace.records WHERE uid=$1 AND module_uid=$2 AND deleted_at IS NULL FOR KEY SHARE")
+            // Mutations pin selected targets against Trash. A no-write preview
+            // uses its read-only snapshot and must not create WAL row locks.
+            let pin = if pin_sources { " FOR KEY SHARE" } else { "" };
+            let exists=query(&format!("SELECT uid FROM mx_workspace.records WHERE uid=$1 AND module_uid=$2 AND deleted_at IS NULL{pin}"))
                 .bind(uid).bind(target).fetch_optional(&mut **tx).await?;
             if exists.is_none() {
                 return Err(Error::Validation(
@@ -290,10 +308,10 @@ pub(super) async fn version(
 ) -> Result<String> {
     let value = values(tx, uid).await?;
     let snapshot_uid = Uuid::new_v4().to_string();
-    // Future file consumers attach retained LINK references in this same
-    // transaction; no file endpoint is enabled with this metadata-only path.
+    let attachments = super::files::snapshot(tx, uid).await?;
     query("INSERT INTO mx_workspace.record_versions(uid,record_uid,version_no,revision,event,actor_uid,created_at,snapshot) SELECT $1,r.uid,coalesce((SELECT max(version_no) FROM mx_workspace.record_versions WHERE record_uid=r.uid),0)+1,r.revision,$3,$4,$5,$6 FROM mx_workspace.records r WHERE uid=$2")
-        .bind(&snapshot_uid).bind(uid).bind(kind).bind(&claims.uid).bind(chrono::Utc::now().timestamp_millis()).bind(Json(json!({"values":value,"attachments":[]}))).execute(&mut **tx).await?;
+        .bind(&snapshot_uid).bind(uid).bind(kind).bind(&claims.uid).bind(chrono::Utc::now().timestamp_millis()).bind(Json(json!({"values":value,"attachments":attachments}))).execute(&mut **tx).await?;
+    super::files::retain_version(tx, &snapshot_uid, uid).await?;
     Ok(snapshot_uid)
 }
 async fn activity(

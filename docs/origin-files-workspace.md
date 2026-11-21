@@ -1,0 +1,114 @@
+# MX Origin Files workspace
+
+Files is a read-only file manager for published record attachments, Drive files,
+conversation attachments and workspace assets. It uses MX Origin’s interface,
+not an embedded or copied N1 Console. Discovery does not move or duplicate stored
+objects.
+
+This is local, unreleased Origin work. It does not complete the backend migration
+or enable ordinary server startup. Original MX and N1 source are unchanged.
+
+## Administrator setup
+
+1. Open **Files → Access settings**. Files is disabled initially; administrators
+   can see the entry to configure it.
+2. Enable it and choose which roles may browse/download.
+3. Set non-administrator visibility:
+   - **Own files only** (default): record creator, Drive owner, message sender or
+     personal asset owner.
+   - **Own and authorized shared files**: also discover files already readable
+     in their original workspace.
+4. Optionally permit ZIP exports. Export roles must also have browse permission.
+5. Add individual account overrides as needed. These replace role defaults,
+   including an explicit browse denial. Removing an override restores defaults.
+   Each override can use its own visibility scope.
+
+Administrator availability follows the workspace-wide enabled setting, not
+individual overrides. Original source permissions still apply to administrators.
+
+Settings are revision-checked. Reload after a conflict instead of overwriting
+another administrator’s changes.
+
+Files permissions never grant additional source access:
+
+| Source | Server-enforced rule |
+| --- | --- |
+| Record attachment | Active module, role/account read and attachment grants, creator-only records and restricted fields |
+| Drive version | Current inherited account/space grants and no trashed ancestor |
+| Conversation attachment | Current membership and undeleted message/file |
+| Notification sound | Its account only, including for administrators |
+| Photo / logo | Existing source read policy, further narrowed by own-only scope |
+
+Administrators cannot use Files to enter private conversations. Authorization is
+applied before grouping folders, searching and paging; restricted folder names
+are not sent to the browser. Configured storage paths containing private record
+values are not exposed as discovery paths.
+
+## Everyday use
+
+- Select a source, open folders and use breadcrumbs to navigate. These are
+  virtual business locations, not physical N1 directories.
+- Search file names and visible locations within the selected folder/source.
+  Clear search to return to folder navigation.
+- Select **Include Drive history** for retained versions of accessible Drive
+  items. Current versions are shown by default.
+- Click a file name for a read-only preview. Browser codecs and existing Office
+  conversion/size limits still apply. Unsupported formats remain downloadable.
+  Escape, the close button or an outside click dismisses the preview.
+- Use **Open source** to edit, replace, move, share or delete in the owning
+  workspace. Files intentionally does not bypass those workflows.
+- Select files and choose **Export selected as ZIP**. Navigation/search clears
+  selection so unseen files are not accidentally exported.
+
+Only current published references are discoverable, plus optional Drive history.
+Unfinished uploads, retired assets, deleted records/messages and record-history-
+only attachments are not exposed around their source lifecycle. One immutable
+object can legitimately appear through several business references.
+
+## Download and export behavior
+
+Short-lived application tickets contain no N1 credentials, roots or LINK keys.
+Each use checks current account auth version, Files policy and source access.
+Single-file tickets last fifteen minutes and allow repeated byte ranges.
+Archive tickets last one minute and are consumed once; request another download
+after expiration or consumption.
+
+ZIP preparation:
+
+- Authorizes every selection; a valid/private mixed selection fails as a whole.
+- Pins native objects while reading and joins the I/O before releasing pins.
+- Rechecks current source permissions during preparation and before response.
+- Uses private disk spools in the service’s `TMPDIR`, not whole-file RAM buffers.
+  Linux spools are immediately unlinked.
+- Returns an archive only after all reads and ZIP finalization succeed. Storage
+  or disk-capacity errors do not become apparently successful partial archives.
+- Uses distinct safe entry names, with a `manifest.json` mapping archive names
+  to application identities and visible source locations. Native keys are absent.
+
+The resource guard is **100 selected files / 8 GiB uncompressed data** and two
+simultaneous exports per application process. These are not upload limits.
+The UI uses fifty entries per page; the API allows up to one hundred. Individual
+large-file downloads do not have the archive-size cap. Provide scratch capacity
+for complete concurrent archives plus the file currently being added.
+
+The browser download manager owns delivery progress. The UI reports handoff,
+not completed delivery, and does not invent an archive-preparation percentage.
+This is not a restart-durable background export job: restarting the application
+interrupts preparation; request another export. A disconnected caller may finish
+bounded admitted preparation before its unused result/spools close. Process-crash
+read pins retain Origin’s existing conservative reconciliation limitation.
+
+## SFTP and WebDAV
+
+Neither is implemented or advertised by this change. Files provides the requested
+non-console interface first.
+
+A future adapter must authenticate Origin accounts and use the same catalogue,
+business authorization and virtual paths. Pointing operating-system SFTP or a
+WebDAV service at N1 pool roots would bypass permissions and expose encoded
+internal storage; it is not supported. Writable adapters also require the native
+Drive upload/version/CAS migration to be complete. They need separate protocol
+and authentication testing, not a new N1 engine feature.
+
+See [verification](origin-files-workspace-verification.md) for the tested scope
+and remaining holds. This feature is not whole-product enterprise certification.

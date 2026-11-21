@@ -1,10 +1,16 @@
 //! MX Origin's independent identity and direct-LINK preparation.
 //! The inherited named-object adapter is not an Origin storage implementation.
-pub(crate) mod catalog;
+// Superseded SQLite prototype retained only as a regression oracle. It must not
+// be linked into the PostgreSQL runtime or mistaken for a fallback backend.
+#[cfg(test)]
+mod catalog;
+pub(crate) mod drive_storage;
 pub(crate) mod link;
 #[cfg(test)]
 mod live_tests;
 pub(crate) mod postgres;
+pub(crate) mod reclamation;
+pub(crate) mod storage;
 pub(crate) mod workspace;
 
 pub(crate) const PRODUCT: &str = "litiaina-mx-origin";
@@ -27,7 +33,14 @@ pub(crate) fn status() -> serde_json::Value {
             "record_data_crud_history_restore_and_linked_calculations",
             "module_layout_and_process_configuration",
             "workflow_decisions_history_and_bounded_queues",
-            "operational_books_exact_balances_and_immutable_posting"
+            "operational_books_exact_balances_and_immutable_posting",
+            "notification_inbox_bounded_delivery_and_shared_read_receipts",
+            "record_files_native_transfers_retained_history_and_storage_layouts",
+            "shared_live_tickets_commit_ordered_replay_and_presence",
+            "profile_branding_and_personal_sound_native_assets",
+            "read_only_files_workspace_source_isolation_and_bounded_exports",
+            "conversations_messages_membership_and_native_shared_files",
+            "drive_native_resume_versions_transfers_quotas_and_scoped_sharing"
         ],
         "postgres_workspace_integrated": false,
         "multi_instance_qualified": false,

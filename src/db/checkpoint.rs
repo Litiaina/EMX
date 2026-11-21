@@ -1,29 +1,42 @@
 //! Keep database-page checkpoint I/O out of a foreground writer's FIFO turn.
 //! FULL synchronous commits still sync the WAL before acknowledging a save.
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OpenFlags;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::thread;
+#[cfg(test)]
+use std::thread::JoinHandle;
+#[cfg(test)]
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
 #[derive(Default)]
 struct State {
     ready: AtomicBool,
+    #[cfg(test)]
     stop: AtomicBool,
     generation: AtomicU64,
+    #[cfg(test)]
     completed_generation: AtomicU64,
+    #[cfg(test)]
     incomplete_passes: AtomicU64,
 }
 
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
-static WORKER: OnceLock<Worker> = OnceLock::new();
 
+#[cfg(test)]
 struct Worker {
     state: Arc<State>,
     thread: JoinHandle<()>,
 }
 
+#[cfg(test)]
 impl Drop for Worker {
     fn drop(&mut self) {
         self.state.stop.store(true, Ordering::Release);
@@ -57,29 +70,7 @@ pub(super) fn changed(connection: &Connection, previous_changes: u64) {
     }
 }
 
-pub(crate) fn start() {
-    WORKER.get_or_init(|| {
-        let state = STATE.get_or_init(|| Arc::new(State::default())).clone();
-        // The server initializes schema first. The worker must never create a
-        // different/empty database after a deployment-path mistake.
-        spawn(
-            crate::config::load_config::CONFIG
-                .database
-                .db_path
-                .clone()
-                .into(),
-            state,
-        )
-        .unwrap_or_else(|error| {
-            crate::fatal_error!(
-                format!("failed to start SQLite checkpoint worker: {error}"),
-                "database",
-                "checkpoint"
-            )
-        })
-    });
-}
-
+#[cfg(test)]
 fn spawn(path: PathBuf, state: Arc<State>) -> std::io::Result<Worker> {
     let thread_state = state.clone();
     let thread = thread::Builder::new().name("mx-checkpoint".into()).spawn(move || {

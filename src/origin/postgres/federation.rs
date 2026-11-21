@@ -13,7 +13,7 @@ pub(crate) struct NodeSpec {
     pub ca_ref: Option<String>,
 }
 impl NodeSpec {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         let address = n1_native_client::parse_native_address(&self.endpoint)
             .map_err(|_| Error::Configuration("invalid N1 native endpoint"))?;
         if !address.tls && !matches!(address.host.as_str(), "127.0.0.1" | "::1") {
@@ -289,12 +289,30 @@ impl Database {
         }
         // Lock the selected budget and registry state. Concurrent draining and
         // reservations linearize at this transaction, never a cached free-space guess.
-        let pool=query("SELECT p.node_uid,p.pool_id,p.generation FROM mx_origin.storage_pools p JOIN mx_origin.storage_nodes n ON n.uid=p.node_uid
+        let placement="SELECT p.node_uid,p.pool_id,p.generation FROM mx_origin.storage_pools p JOIN mx_origin.storage_nodes n ON n.uid=p.node_uid
           WHERE n.state='active' AND NOT p.sealed AND p.verified_at>clock_timestamp()-interval '90 seconds'
           AND $1<=p.capacity_bytes-p.committed_bytes-p.reserved_bytes
           ORDER BY (p.reserved_bytes::numeric+p.committed_bytes)/p.capacity_bytes,p.node_uid,p.pool_id
-          LIMIT 1 FOR UPDATE OF p FOR SHARE OF n")
-            .bind(size).fetch_optional(&mut *tx).await?.ok_or(Error::NoPlacement)?;
+          LIMIT 1";
+        // Prefer an eligible budget that is not already serving a reservation.
+        // Otherwise concurrent ORDER BY snapshots all queue behind one pool
+        // while another independent owner is idle. SKIP LOCKED is a preference,
+        // not a false 'no capacity' result: retain bounded ordinary waiting when
+        // every eligible budget is momentarily locked. No mutation is retried.
+        let available = query(&format!(
+            "{placement} FOR UPDATE OF p SKIP LOCKED FOR SHARE OF n"
+        ))
+        .bind(size)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let pool = match available {
+            Some(pool) => pool,
+            None => query(&format!("{placement} FOR UPDATE OF p FOR SHARE OF n"))
+                .bind(size)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Error::NoPlacement)?,
+        };
         let node: Uuid = pool.try_get("node_uid")?;
         let pool_id: String = pool.try_get("pool_id")?;
         let generation: i64 = pool.try_get("generation")?;
@@ -503,6 +521,7 @@ impl Database {
         tx.commit().await?;
         Ok(object)
     }
+    #[cfg(test)]
     pub(crate) async fn add_reference(&self, uid: Uuid, kind: &str, owner: &str) -> Result<()> {
         self.require_ready()?;
         if !text(kind, 100) || !text(owner, 200) {
@@ -516,6 +535,7 @@ impl Database {
             .await?;
         Ok(())
     }
+    #[cfg(test)]
     pub(crate) async fn remove_reference(&self, uid: Uuid, kind: &str, owner: &str) -> Result<()> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
@@ -525,6 +545,7 @@ impl Database {
         tx.commit().await?;
         Ok(())
     }
+    #[cfg(test)]
     /// Persistent conservative pin: it does NOT expire on worker lease expiry.
     /// Recovery must resolve crashed readers/backups before explicitly releasing.
     pub(crate) async fn pin(&self, uid: Uuid, kind: &str) -> Result<Uuid> {
@@ -549,6 +570,7 @@ impl Database {
             .await?;
         Ok(())
     }
+    #[cfg(test)]
     pub(crate) async fn retire(&self, uid: Uuid, revision: i64) -> Result<()> {
         self.require_ready()?;
         let changed=query("UPDATE mx_origin.objects SET state='retiring',revision=revision+1 WHERE uid=$1 AND state='ready' AND revision=$2")
@@ -561,7 +583,7 @@ impl Database {
     pub(crate) async fn claim_purge(&self, owner: Uuid, seconds: i32) -> Result<Option<Claim>> {
         self.require_ready()?;
         checked_claim(seconds)?;
-        let row=query("WITH candidate AS (SELECT object_uid FROM mx_origin.purge_jobs WHERE lease_until IS NULL OR lease_until<=clock_timestamp() ORDER BY object_uid LIMIT 1 FOR UPDATE SKIP LOCKED)
+        let row=query("WITH candidate AS (SELECT object_uid FROM mx_origin.purge_jobs WHERE next_attempt_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp()) ORDER BY next_attempt_at,object_uid LIMIT 1 FOR UPDATE SKIP LOCKED)
           UPDATE mx_origin.purge_jobs j SET lease_owner=$1,lease_until=clock_timestamp()+make_interval(secs=>$2),fence=j.fence+1 FROM candidate c WHERE j.object_uid=c.object_uid RETURNING j.object_uid,j.fence")
             .bind(owner).bind(seconds as f64).fetch_optional(&self.pool).await?;
         row.map(|r| {
@@ -594,6 +616,10 @@ impl Database {
             return Err(Error::LeaseLost);
         }
         query("UPDATE mx_origin.objects SET state='purged',revision=revision+1 WHERE uid=$1 AND state='retiring'").bind(object.uid).execute(&mut *tx).await?;
+        query("DELETE FROM mx_origin.retirement_candidates WHERE object_uid=$1")
+            .bind(object.uid)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

@@ -1,16 +1,44 @@
 //! PostgreSQL-only Origin foundation. Never falls back to inherited SQLite.
 //! Identity/configuration routes use this repository in isolated HTTP tests.
 //! Full workspace integration and ordinary server startup remain held.
+pub(crate) use federation::*;
 pub(crate) mod accounts;
+#[cfg(test)]
+mod asset_tests;
+pub(crate) mod assets;
 mod books;
 pub(crate) mod configuration;
 #[cfg(test)]
 mod configuration_tests;
+#[cfg(test)]
+mod conversation_file_tests;
+pub(crate) mod conversation_files;
+mod conversation_messages;
+#[cfg(test)]
+mod conversation_tests;
+mod conversations;
+pub(crate) mod drive;
+#[cfg(test)]
+mod drive_tests;
 mod federation;
 pub(crate) mod field_changes;
+pub(crate) mod file_browser;
+#[cfg(test)]
+mod file_browser_tests;
+#[cfg(test)]
+mod file_tests;
+pub(crate) mod files;
 #[cfg(test)]
 mod lifecycle_tests;
+pub(crate) mod live;
+mod live_signals;
+#[cfg(test)]
+mod live_tests;
 pub(crate) mod modules;
+#[cfg(test)]
+mod notification_tests;
+pub(crate) mod notifications;
+mod payloads;
 mod record_history;
 mod record_lifecycle;
 mod record_list;
@@ -19,12 +47,15 @@ mod record_read;
 mod record_tests;
 pub(crate) mod records;
 mod relationship_reads;
+mod retirement;
 pub(crate) mod runtime;
 pub(crate) mod schema;
 #[cfg(test)]
 mod schema_tests;
 pub(crate) mod settings;
 pub(crate) mod setup;
+mod storage_layout;
+pub(crate) mod storage_setup;
 #[cfg(test)]
 mod tests;
 mod workflow_decisions;
@@ -33,7 +64,6 @@ mod workflow_queue;
 mod workflow_tests;
 #[cfg(test)]
 mod workspace_tests;
-pub(crate) use federation::*;
 use sha2::{Digest, Sha256};
 use sqlx_core::{connection::ConnectOptions, pool::PoolOptions, raw_sql::raw_sql, row::Row};
 use sqlx_postgres::{PgConnectOptions, PgPool, PgSslMode, Postgres};
@@ -54,6 +84,8 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 pub(crate) enum Error {
     Configuration(&'static str),
     Validation(String),
+    Quota,
+    Gone,
     Duplicate(String),
     ConflictDetail(String),
     NotFound,
@@ -63,10 +95,20 @@ pub(crate) enum Error {
     NoPlacement,
     LeaseLost,
     Database(String),
+    Storage(u16),
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Quota => write!(f, "Drive owner quota would be exceeded"),
+            Self::Gone => write!(
+                f,
+                "This operation was cancelled or its destination was permanently removed"
+            ),
+            Self::Storage(status) => write!(
+                f,
+                "Origin native storage operation failed ({status}); preserve the upload operation identity"
+            ),
             Self::Configuration(message) => write!(f, "Origin PostgreSQL configuration: {message}"),
             Self::Validation(_) => write!(
                 f,
@@ -179,6 +221,7 @@ impl Config {
 pub(crate) struct Database {
     pub(super) pool: PgPool,
     ready: Arc<AtomicBool>,
+    live_signals: Arc<live_signals::Signals>,
 }
 const SCHEMA: &str = include_str!("migrations/0001_federation.sql");
 const MIGRATIONS: &[(i64, &str)] = &[
@@ -191,6 +234,26 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (7, include_str!("migrations/0007_record_lifecycle.sql")),
     (8, include_str!("migrations/0008_workflow_decisions.sql")),
     (9, include_str!("migrations/0009_operational_books.sql")),
+    (10, include_str!("migrations/0010_notifications.sql")),
+    (11, include_str!("migrations/0011_record_files.sql")),
+    (12, include_str!("migrations/0012_storage_layout.sql")),
+    (13, include_str!("migrations/0013_live_delivery.sql")),
+    (14, include_str!("migrations/0014_workspace_assets.sql")),
+    (15, include_str!("migrations/0015_retirement_backoff.sql")),
+    (16, include_str!("migrations/0016_collaboration.sql")),
+    (17, include_str!("migrations/0017_file_activity.sql")),
+    (18, include_str!("migrations/0018_drive.sql")),
+    (19, include_str!("migrations/0019_file_browser.sql")),
+    (20, include_str!("migrations/0020_browser_delivery.sql")),
+    (21, include_str!("migrations/0021_drive_cancellation.sql")),
+    (
+        22,
+        include_str!("migrations/0022_drive_reconciliation_indexes.sql"),
+    ),
+    (
+        23,
+        include_str!("migrations/0023_live_foreground_admission.sql"),
+    ),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an
@@ -240,6 +303,7 @@ impl Database {
         Ok(Self {
             pool,
             ready: Arc::new(AtomicBool::new(false)),
+            live_signals: Arc::new(live_signals::Signals::new()),
         })
     }
     pub(crate) fn require_ready(&self) -> Result<()> {

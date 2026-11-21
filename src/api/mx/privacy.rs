@@ -1,7 +1,9 @@
 //! Server-enforced opt-in record/field isolation. UI visibility is not security.
 use super::schema::FieldDefinition;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn ensure(c: &Connection) -> rusqlite::Result<()> {
@@ -104,14 +106,6 @@ pub(crate) fn record_allowed(
         [record],
         |r| r.get(0),
     )
-}
-pub(crate) fn check_record(c: &Connection, record: &str, actor: &str) -> rusqlite::Result<()> {
-    let level = level(c, actor)?;
-    if record_allowed(c, record, actor, level)? {
-        Ok(())
-    } else {
-        Err(rusqlite::Error::QueryReturnedNoRows)
-    }
 }
 pub(crate) fn level(c: &Connection, actor: &str) -> rusqlite::Result<i64> {
     c.query_row(
@@ -250,59 +244,7 @@ pub(crate) fn check_values(
     }
     Ok(())
 }
-pub(crate) fn redact(
-    c: &Connection,
-    actor: &str,
-    level: i64,
-    record: &mut Value,
-) -> rusqlite::Result<()> {
-    let uid = record
-        .get("uid")
-        .or_else(|| record.get("record_uid"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    if uid.is_empty() {
-        return Ok(());
-    }
-    if !record_allowed(c, &uid, actor, level)? {
-        return Err(rusqlite::Error::QueryReturnedNoRows);
-    }
-    let module: String = c.query_row(
-        "SELECT module_uid FROM mx_records WHERE uid=?1",
-        [&uid],
-        |r| r.get(0),
-    )?;
-    let fields = super::schema::load_module_fields_initialized_db(c, &module, true)?;
-    let owner = creator(c, &uid)?;
-    let hidden = restricted(&fields, owner.as_deref() == Some(actor), level);
-    if let Some(values) = record.get_mut("values").and_then(Value::as_object_mut) {
-        values.retain(|key, _| !hidden.contains(key));
-    }
-    if let Some(labels) = record
-        .get_mut("relationships")
-        .and_then(Value::as_object_mut)
-    {
-        labels.retain(|key, _| !hidden.contains(key));
-    }
-    for name in ["attached_files", "attachments"] {
-        if let Some(files) = record.get_mut(name).and_then(Value::as_array_mut) {
-            files.retain(|file| {
-                file.get("attachment_field_uid")
-                    .or_else(|| file.get("field_uid"))
-                    .and_then(Value::as_str)
-                    .is_none_or(|field_uid| {
-                        !fields
-                            .iter()
-                            .any(|f| f.uid == field_uid && hidden.contains(&f.key))
-                    })
-            });
-        }
-    }
-    record["restricted_fields"] = json!(hidden);
-    record["creator_uid"] = json!(owner);
-    Ok(())
-}
+#[cfg(test)]
 pub(crate) fn field_record_allowed(
     c: &Connection,
     record: &str,

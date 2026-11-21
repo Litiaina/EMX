@@ -59,8 +59,19 @@ fn multipart_plan(total_size: usize, configured_part_size_mb: usize) -> (usize, 
 }
 
 fn transient_write_error(response: &reqwest::Response) -> Option<MxOperationError> {
-    matches!(response.status(),StatusCode::TOO_MANY_REQUESTS|StatusCode::SERVICE_UNAVAILABLE|StatusCode::GATEWAY_TIMEOUT)
-        .then(||MxOperationError::N1Write {status:response.status(),retry_after:response.headers().get(axum::http::header::RETRY_AFTER).cloned()})
+    matches!(
+        response.status(),
+        StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT
+    )
+    .then(|| MxOperationError::N1Write {
+        status: response.status(),
+        retry_after: response
+            .headers()
+            .get(axum::http::header::RETRY_AFTER)
+            .cloned(),
+    })
 }
 
 impl<'a> N1Storage<'a> {
@@ -70,78 +81,27 @@ impl<'a> N1Storage<'a> {
     }
 
     async fn admit_upload(&self) -> Result<Option<SemaphorePermit<'a>>, MxOperationError> {
-        let Some(slots) = self.upload_slots else { return Ok(None); };
+        let Some(slots) = self.upload_slots else {
+            return Ok(None);
+        };
         tokio::time::timeout(Duration::from_secs(300), slots.acquire())
-            .await.ok().and_then(Result::ok).map(Some)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(Some)
             .ok_or_else(|| MxOperationError::N1Write {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 retry_after: Some(axum::http::HeaderValue::from_static("1")),
             })
     }
 
-    pub(crate) async fn upload_batch(
-        &self,
-        objects: Vec<(String, String, Vec<u8>)>,
-    ) -> Result<serde_json::Value, MxOperationError> {
-        let _slot = self.admit_upload().await?;
-        let boundary = format!("mx-{}", uuid::Uuid::new_v4().simple());
-        let mut body = Vec::new();
-        for (key, mime, bytes) in objects {
-            validate_object_key(&key)?;
-            if bytes.len() > 1024 * 1024 || mime.chars().any(char::is_control) {
-                return Err(MxOperationError::InvalidRequest(
-                    "Invalid small-file batch object".into(),
-                ));
-            }
-            let encoded: String = key
-                .bytes()
-                .map(|b| {
-                    if b.is_ascii_alphanumeric() || b"._-".contains(&b) {
-                        (b as char).to_string()
-                    } else {
-                        format!("%{b:02X}")
-                    }
-                })
-                .collect();
-            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"object\"; filename=\"{encoded}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
-            body.extend_from_slice(&bytes);
-            body.extend_from_slice(b"\r\n");
-        }
-        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-        let response = self
-            .client
-            .post(format!("{}/noa/v1/upload/batch", self.base_url))
-            .bearer_auth(self.token)
-            .query(&[("concurrency", "2"), ("durability", "batched")])
-            .header(
-                CONTENT_TYPE,
-                format!("multipart/form-data; boundary={boundary}"),
-            )
-            .body(body)
-            .timeout(Duration::from_secs(120))
-            .send()
-            .await
-            .map_err(|_| MxOperationError::N1("Batch acknowledgement interrupted".into()))?;
-        Self::durable_json(response).await
-    }
-    /// Drive keeps session identities server-side; browsers receive only MX operation IDs.
-    pub(crate) async fn durable_init(
-        &self,
-        key: &str,
-        mime: &str,
-        size: u64,
-        part_size: u64,
-    ) -> Result<serde_json::Value, MxOperationError> {
-        let response=self.client.post(self.object_url("/noa/v1/upload/multipart/durable/init",key)?)
-          .bearer_auth(self.token).timeout(Duration::from_secs(30))
-          .json(&json!({"content_type":mime,"total_size_bytes":size,"expected_parts":size.div_ceil(part_size).max(1),"part_size_bytes":part_size})).send().await
-          .map_err(|_|MxOperationError::N1("Durable initialization interrupted".into()))?;
-        Self::durable_json(response).await
-    }
+    #[cfg(test)]
     async fn durable_json(
         response: reqwest::Response,
     ) -> Result<serde_json::Value, MxOperationError> {
-        if let Some(error)=transient_write_error(&response) {return Err(error);}
+        if let Some(error) = transient_write_error(&response) {
+            return Err(error);
+        }
         if !response.status().is_success() {
             return Err(MxOperationError::N1(format!(
                 "Durable multipart returned HTTP {}",
@@ -153,6 +113,8 @@ impl<'a> N1Storage<'a> {
             .await
             .map_err(|_| MxOperationError::N1("Invalid durable multipart response".into()))
     }
+
+    #[cfg(test)]
     pub(crate) async fn durable_request(
         &self,
         method: reqwest::Method,
@@ -167,7 +129,9 @@ impl<'a> N1Storage<'a> {
         let uploading_part = method == reqwest::Method::PUT;
         let _slot = if uploading_part || method == reqwest::Method::POST {
             self.admit_upload().await?
-        } else { None };
+        } else {
+            None
+        };
         if version.is_empty()
             || !version
                 .bytes()
@@ -219,9 +183,7 @@ impl<'a> N1Storage<'a> {
         }
         Self::durable_json(response).await
     }
-    pub(crate) async fn is_finalized(&self, key: &str, version: &str) -> bool {
-        self.finalized_version(key, version).await
-    }
+
     pub(super) fn new(
         client: &'a Client,
         base_url: &str,
@@ -271,7 +233,9 @@ impl<'a> N1Storage<'a> {
         let status = response.status();
 
         if !status.is_success() {
-            if let Some(error)=transient_write_error(&response) {return Err(error);}
+            if let Some(error) = transient_write_error(&response) {
+                return Err(error);
+            }
             let text = response.text().await.unwrap_or_default();
 
             return Err(MxOperationError::N1(format!(
@@ -308,6 +272,7 @@ impl<'a> N1Storage<'a> {
 
     /// Disk-spooled module/chat files use the same retry/finalize protocol as
     /// in-memory callers, keeping at most a configured N1 part in RAM.
+    #[cfg(test)]
     pub(crate) async fn upload_reader<R: AsyncRead + Unpin>(
         &self,
         object_key: &str,
@@ -363,7 +328,9 @@ impl<'a> N1Storage<'a> {
 
         let status = response.status();
         if !status.is_success() {
-            if let Some(error)=transient_write_error(&response) {return Err(error);}
+            if let Some(error) = transient_write_error(&response) {
+                return Err(error);
+            }
             let text = response.text().await.unwrap_or_default();
             return Err(MxOperationError::N1(format!(
                 "N1 multipart initialization failed for '{object_key}' with HTTP {status}: {text}"
@@ -479,6 +446,7 @@ impl<'a> N1Storage<'a> {
             .unwrap_or(false)
     }
 
+    #[cfg(test)]
     pub(crate) async fn verify_finalized_size(
         &self,
         object_key: &str,
@@ -717,6 +685,7 @@ impl<'a> N1Storage<'a> {
         Ok(bytes.to_vec())
     }
 
+    #[cfg(test)]
     pub(super) async fn stream(
         &self,
         object_key: &str,

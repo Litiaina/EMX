@@ -15,11 +15,19 @@ workspace integration is incomplete.
 | What is the PostgreSQL/federation implementation boundary? | [Backend-only federation](origin-federation.md) |
 | Does it need M1? | [Direct N1 storage](n1-storage.md) — no |
 | What has to pass before release? | [Qualification gates](origin-qualification.md) |
+| What is the latest native regression result? | [Native workspace checkpoint](origin-native-workspace-verification.md) — clean compiler, scoped 100-user phases and retained fault-fixture failures/rerun |
 | What has actually been verified so far? | [Operational books](origin-books-verification.md), [workflow decisions/queues](origin-workflows-verification.md), [record lifecycle](origin-lifecycle-verification.md), [relationship UI APIs](origin-relationships-verification.md), [module/field configuration](origin-configuration-verification.md), [record-data PostgreSQL subset](origin-records-verification.md), [workspace identity/configuration](origin-workspace-verification.md), [PostgreSQL/setup](origin-postgres-verification.md), [earlier foundation](origin-foundation-verification.md) — limited scope, retained failures |
 | Can an existing MX deployment be converted? | [Migration boundaries](migration-and-releases.md) — not yet |
 | Can this be deployed or installed as an update? | [Deployment](deployment.md), [updates](updates.md) — currently held |
 | Will first installation configure PostgreSQL and N1 automatically? | [All-three-component setup](origin-first-deployment.md) — contract and development preparation |
+| How are prepared native owners registered? | [Native storage configuration](origin-storage-configuration.md) — explicit private-file enrollment, activation and verified endpoint changes |
 | How do I build/test without filling the source disk? | [Development](development.md) |
+| How are warning-heavy pushes prevented? | [Compiler and push quality gate](origin-compiler-quality.md) |
+| What is verified for notification delivery? | [Native inbox verification](origin-notifications-verification.md) and [shared live verification](origin-live-verification.md) — browser/OS and separate-process qualification still held |
+| Are branding, photos and custom sounds native? | [Workspace asset verification](origin-assets-verification.md) — native metadata/transfer component checks, not complete migration |
+| What native file paths have been verified? | [Record file migration](origin-files-verification.md) — scoped evidence, not full migration |
+| Is Drive using PostgreSQL and native LINK? | [Drive verification](origin-drive-verification.md) — resumed uploads, Office versions, transfers and sharing; full-workspace capacity still held |
+| Can users find and export files without a storage console? | [Files workspace](origin-files-workspace.md) and [verification](origin-files-workspace-verification.md) — read-only, administrator-controlled; not SFTP/WebDAV |
 | Which settings work now? | [Configuration](configuration.md) |
 
 ## Inherited workspace guides

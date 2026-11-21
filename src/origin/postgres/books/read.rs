@@ -26,7 +26,7 @@ impl Database {
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             .execute(&mut *tx)
             .await?;
-        admission(&mut tx, claims, module, false).await?;
+        admission(&mut tx, claims, false).await?;
         let cfg = load(&mut tx, module).await?;
         operator(&mut tx, claims, module, &cfg.settings).await?;
         let s = &cfg.settings;
@@ -65,7 +65,7 @@ impl Database {
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             .execute(&mut *tx)
             .await?;
-        admission(&mut tx, claims, module, false).await?;
+        admission(&mut tx, claims, false).await?;
         let cfg = load(&mut tx, module).await?;
         operator(&mut tx, claims, module, &cfg.settings).await?;
         let r=query("SELECT j.*,u.name actor_name FROM mx_workspace.book_journals j LEFT JOIN mx_workspace.users u ON u.uid=j.actor_uid WHERE j.uid=$1 AND j.module_uid=$2").bind(uid).bind(module).fetch_optional(&mut *tx).await?.ok_or_else(||invalid("This journal was not found in this module."))?;

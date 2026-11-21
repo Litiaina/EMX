@@ -88,11 +88,14 @@ checks and layout/process configuration are ported with transactional revisions
 and evidence. Recoverable record Trash and value-version restoration now have
 native transactions and current authorization checks. Workflow decisions, history
 and bounded queues have native revision-checked transactions and pending delivery
-intents; shared notification delivery is still unported.
+intents. Native inbox delivery/read receipts are also implemented and separately
+verified; shared live delivery is under active migration/verification.
 Operational books also have native exact-integer posting/compensation, source
-snapshot and reservation transactions with immutable evidence. File/storage-layout checks,
-file-bearing lifecycle,
-Collaboration, Drive, reports, imports, notifications, backups, updates and
+snapshot and reservation transactions with immutable evidence.
+[Record files](origin-files-verification.md) now include native transfer,
+current/history retention, restoration and configured storage layouts.
+Full file-bearing administration, Collaboration, Drive, reports, imports,
+shared live/browser delivery, backups, updates and
 their transaction/authorization semantics still need PostgreSQL parity and file
 integration. Unported routes are refused, not redirected to SQLite. The historical
 SQLite catalogue is not runtime authority, but SQLite dependencies remain compiled

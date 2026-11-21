@@ -2,7 +2,7 @@
 //! Revisions, immutable evidence and pending delivery commit in one transaction.
 use super::{
     Database, Error, Result,
-    accounts::actor,
+    accounts::{actor, read_actor},
     modules::{can, event},
     query,
     schema::{self, STRUCTURE_LOCK},
@@ -75,7 +75,11 @@ async fn admission(
     module: &str,
     capability: &str,
 ) -> Result<()> {
-    actor(tx, claims, false).await?;
+    if capability == "read" {
+        read_actor(tx, claims).await?;
+    } else {
+        actor(tx, claims, false).await?;
+    }
     if !can(tx, claims, module, capability).await? {
         return Err(Error::Forbidden);
     }
@@ -89,7 +93,7 @@ impl Database {
     ) -> Result<Workspace> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
         admission(&mut tx, claims, module, "read").await?;
@@ -147,10 +151,10 @@ impl Database {
     pub(crate) async fn workspace_process(&self, claims: &Claims, module: &str) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         let configure = can(&mut tx, claims, module, "configure").await?;
         if !configure && !can(&mut tx, claims, module, "read").await? {
             return Err(Error::Forbidden);

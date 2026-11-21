@@ -1,24 +1,15 @@
 //! Explain every archive dependency using names, not opaque field IDs.
+#[cfg(test)]
+use super::schema::load_module_fields_initialized_db;
+#[cfg(test)]
+use rusqlite::Connection;
 use std::collections::BTreeMap;
 
-use axum::{
-    Json,
-    extract::Path,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use rusqlite::Connection;
+use axum::http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{
-    schema::{FieldDefinition, ensure_dynamic_schema, load_module_fields_initialized_db},
-    storage::ensure_storage_layout_schema,
-};
-use crate::{
-    db::connector::{SqliteDatabaseError, with_sql_connection},
-    middleware::auth::Claims,
-};
+use super::schema::FieldDefinition;
 
 #[derive(Debug, Serialize)]
 pub struct ArchiveBlocker {
@@ -175,6 +166,7 @@ pub(crate) fn field_dependencies(
     blockers
 }
 
+#[cfg(test)]
 pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck> {
     let (module_uid,module_name):(String,String)=c.query_row("SELECT f.module_uid,m.name FROM mx_fields f JOIN mx_modules m ON m.uid=f.module_uid WHERE f.uid=?1",[uid],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let field = load_module_fields_initialized_db(c, &module_uid, true)?
@@ -220,24 +212,6 @@ pub(crate) fn check(c: &Connection, uid: &str) -> rusqlite::Result<ArchiveCheck>
         module_name,
         blockers,
     })
-}
-
-pub async fn get_archive_check(claims: Claims, Path(uid): Path<String>) -> Response {
-    if !claims.can_manage_accounts() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({"response":"Access denied."})),
-        )
-            .into_response();
-    }
-    match tokio::task::spawn_blocking(move||with_sql_connection(|c|{
-        ensure_dynamic_schema(c)?;ensure_storage_layout_schema(c)?;
-        let tx=c.unchecked_transaction()?;let result=check(&tx,&uid)?;tx.commit()?;Ok(result)
-    })).await {
-        Ok(Ok(result))=>Json(result).into_response(),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows)))=>(StatusCode::NOT_FOUND,Json(json!({"response":"The field no longer exists. Refresh the module settings."}))).into_response(),
-        _=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"response":"Could not check field dependencies. Nothing was archived; retry the check."}))).into_response(),
-    }
 }
 
 #[cfg(test)]

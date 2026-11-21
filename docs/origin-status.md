@@ -8,6 +8,9 @@ See the [foundation verification report](origin-foundation-verification.md) for
 actual results and failures; it does not close the workspace qualification gates.
 The newer [PostgreSQL/setup verification](origin-postgres-verification.md) records
 the real database, two native owners and automated preparation checks separately.
+The [native workspace checkpoint](origin-native-workspace-verification.md)
+records the latest-engine regression, fault reruns, compiler checks and scoped
+100-user component phases without claiming a complete-workspace pass.
 
 ## Implemented foundation
 
@@ -49,8 +52,8 @@ the real database, two native owners and automated preparation checks separately
   validation, archived-key reservation and transactional formula backfill.
 - Native module updates/permissions/privacy, field updates including in-place
   Text → Long text, transactional uniqueness rebuilds, non-file archive/reactivation
-  and named cross-field/layout/process dependencies. Attachment-field archiving
-  remains held until the native file/storage-layout consumers are integrated.
+  and named cross-field/layout/process dependencies. Native file/storage-layout
+  dependencies now participate in attachment-field archive checks.
 - Native opt-in workspace layout and process configuration, revision-checked saves,
   immutable configuration history and preserved stage identities.
 - Native record data CRUD, recoverable Trash/restoration, metadata-only version
@@ -60,28 +63,58 @@ the real database, two native owners and automated preparation checks separately
   summaries and query-bound keyset/numbered navigation are implemented.
 - Lifecycle changes advance empty/archived cell revisions, preserve unique-value
   ownership in Trash, reject active incoming links and validate historical values
-  against current rules/permissions before restoring. File-bearing version
-  restoration remains held until native file consumers are integrated.
+  against current rules/permissions before restoring. Native retained-file
+  references now participate in file-bearing version restoration.
 - Native relationship option search/paging, no-write automatic-fill/lookup/rollup
   previews and reverse linked-record lists enforce current grants and field/creator
   visibility before pagination. See [relationship verification](origin-relationships-verification.md).
 - Native workflow decisions/status/history and bounded work queues preserve
   current grants/creator rules, exact record/configuration/process revisions,
   immutable snapshot ownership, deduplicated requests and transactional pending
-  notification intents. Shared notification delivery remains held; see
+  notification intents. Browser/OS delivery remains unqualified; see
   [workflow verification](origin-workflows-verification.md).
 - Native operational books preserve exact scaled-integer amounts, current operator
   permissions, locked balances, one-time reversals/reservation decisions, closed
   periods, reviewed source snapshots, immutable evidence and atomic retry receipts.
   Per-book/kind publication counters preserve bounded pagination order across
   instances; see [books verification](origin-books-verification.md).
+- Native notification inbox/read receipts and bounded transactional delivery jobs
+  work across independent PostgreSQL pools. Delivery checks permissions and
+  preferences; current privacy filters inbox rows and counts before paging.
+  Job progress, deduplication, inbox state and pending invalidations commit
+  together, with retained/backed-off failed work; see
+  [inbox verification](origin-notifications-verification.md).
+- Native shared WebSocket tickets, commit-ordered replay and presence use
+  PostgreSQL, with scoped wake-ups and current authorization. The
+  [shared live verification](origin-live-verification.md) records 100 real sockets
+  across two routers in one process, not a multi-process or browser/OS pass.
+- A repository-local [compiler/push gate](origin-compiler-quality.md) rejects
+  warning-heavy source. Retired SQLite HTTP duplicates are removed and tested
+  oracles are test-only. Still-unconnected runtime components keep the gate
+  closed; passing component tests does not override it.
+- Native record-file uploads/downloads, ranges, shared preview tickets,
+  retained history/restoration, filters and configured folder/filename layouts
+  now have PostgreSQL/native LINK implementations. The
+  [file verification report](origin-files-verification.md) records 100 distinct
+  file users and interrupted-publication tests, not whole-workspace readiness.
+- Profile photos, deployment logos and custom notification sounds now use native
+  objects with revision-bound transactional metadata, current access checks and
+  retained read ownership. See [asset verification](origin-assets-verification.md).
+- A read-only [Files workspace](origin-files-workspace.md) unifies published
+  record, Drive, conversation and asset references with account overrides,
+  current source authorization and bounded native ZIP exports. Its
+  [feature verification](origin-files-workspace-verification.md) is not complete
+  runtime/release qualification. SFTP and WebDAV are not implemented.
 - The prior SQLite catalogue is retained as a prototype/regression reference;
   PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
-SQLite remains a compiled dependency because file/storage-layout archive checks,
-file-bearing lifecycle/imports, notifications, Collaboration, Drive and other inherited components
-still need porting. The existing named
+Native conversations, shared-file transfers and Drive now use PostgreSQL and
+N1 LINK, including resumable uploads, batches, Office versions, metadata copies,
+range reads and scoped sharing. See [Drive verification](origin-drive-verification.md).
+SQLite remains a compiled dependency because imports, reports and other
+inherited components still need porting, alongside exercised regression oracles.
+The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates
 the tested account/configuration subset from full-workspace qualification.
@@ -93,13 +126,13 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Porting all inherited SQLite business paths, permissions, reports, imports,
-  notifications, backups and updater recovery to PostgreSQL without feature changes.
-- Wiring all workspace uploads/downloads, range/preview responses, Drive resume,
-  batches, Office saves and file-bearing administration to the native catalogue.
+- Porting remaining inherited SQLite business paths, reports, imports,
+  backups and updater recovery to PostgreSQL without feature changes.
+- Completing workspace integration and qualifying all native uploads/downloads,
+  range/preview responses, Drive resume, batches and Office saves together.
 - Atomic registration/removal of every business/history/shared-file reference.
-- Shared live-event replay, presence, schema coordination and worker ownership
-  across replaceable application instances. Process-local state is not stateless.
+- Qualifying shared live replay/presence and worker ownership across separate,
+  replaceable OS-process instances, including browser/OS notification delivery.
 - Cancellation ownership, read/backup pins and restart reconciliation throughout
   the complete application, including the unused-allocation-loss boundary.
 - Operational native connection-pool/reuse tuning and complete bounded-memory
@@ -116,7 +149,10 @@ Normal server/update startup is currently refused before configuration, database
 or N1 access. The working CLI commands are `--version`, `--help`,
 `--origin-status` and `--origin-storage-check`; explicit deployment preparation
 also supports `--origin-database-prepare PRIVATE_SETTINGS_JSON` and the read-only
-`--origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON`. No production DB is imported,
+`--origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON`. Native owner enrollment,
+state and verified endpoint changes use
+`--origin-storage-configure PRIVATE_RUNTIME_SETTINGS_JSON PRIVATE_STORAGE_JSON`;
+see [storage configuration](origin-storage-configuration.md). No production DB is imported,
 no production service is restarted and no original N1 roots are enrolled.
 
 ## Version, privacy and release

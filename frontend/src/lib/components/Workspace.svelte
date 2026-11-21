@@ -26,6 +26,8 @@
   import AdminView from './AdminView.svelte';
   import CollaborationView from './CollaborationView.svelte';
   import DriveView from './DriveView.svelte';
+  import WorkspaceFiles from './WorkspaceFiles.svelte';
+  import { fileBrowserAccess } from '../api/fileBrowser';
   import DriveUploadPanel from './DriveUploadPanel.svelte';
   import { createDriveUploads } from '../drive/uploads.svelte';
   import CollaborationCall from './CollaborationCall.svelte';
@@ -39,7 +41,9 @@
 
   let { session, deployment, onSessionChanged, onSessionEnded, onDeploymentChanged }:
     { session: Session; deployment: DeploymentConfig; onSessionChanged: () => Promise<unknown>; onSessionEnded: (message: string) => void; onDeploymentChanged: () => Promise<void> } = $props();
-  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'admin' | 'account';
+  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
+  let filesAvailable=$state(false), filesRevision=$state(0);
+  async function refreshFilesAccess(){try{const a=await fileBrowserAccess();if(!disposed)filesAvailable=a.can_browse;}catch{if(!disposed)filesAvailable=false;}}
   const readingPreferences = writable<ModuleReadingMap>({});
   let disposed=false;let preferenceLoad=0;
   let notificationRequests=new AbortController();
@@ -97,7 +101,7 @@
   const accentPresets = ['#c94128', '#397653', '#1d4ed8', '#047857', '#6d28d9', '#b45309', '#be123c', '#0e7490'];
   const selectedModule = $derived(modules.find((module) => module.uid === selectedModuleUid) || null);
   const selectedModulePermission = $derived(selectedModule?.effective_permission || selectedModule?.permissions.find((permission) => permission.access_level === session.access_level) || null);
-  const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'MX Drive' : view === 'admin' ? deployment.terminology.administration_label : 'My account');
+  const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'MX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
   const incomingCall = $derived(ongoingCalls
     .filter((call) => call.channel_uid !== activeCall?.channelUid && !call.participants.some((participant) => participant.user_uid === session.uid) && !dismissedCallUids.includes(call.channel_uid))
     .sort((left, right) => right.started_at - left.started_at)[0] || null);
@@ -107,6 +111,7 @@
     applyPersonalAppearance();
     void loadAccountPreferences().finally(() => { notificationPreferencesReady = true; void refreshOngoingCalls();void catchUpNotifications(); });
     void loadWorkspaceModules();
+    void refreshFilesAccess();
     const fromHash = hashView();
     view = fromHash || defaultView();
     if (!fromHash) history.replaceState(null, '', `#${view}`);
@@ -201,9 +206,11 @@
     if (next === 'admin') return session.access_level === 0;
     return true;
   }
-  function hashView(): View | null { if (/^#\/?module\//.test(location.hash)) return allowed('records') ? 'records' : null; const candidate = location.hash.replace(/^#\/?/, '').split('?')[0] as View; return ['dashboard', 'records', 'collaboration', 'drive', 'admin', 'account'].includes(candidate) && allowed(candidate) ? candidate : null; }
+  function hashView(): View | null { if (/^#\/?module\//.test(location.hash)) return allowed('records') ? 'records' : null; const candidate = location.hash.replace(/^#\/?/, '').split('?')[0] as View; return ['dashboard', 'records', 'collaboration', 'drive', 'files', 'admin', 'account'].includes(candidate) && allowed(candidate) ? candidate : null; }
   function handleLive(message: LiveMessage) {
     if(disposed||pageLeaving)return;
+    if(message.type.startsWith('file.browser_')){void refreshFilesAccess();filesRevision++;return;}
+    if(message.type==='module.access.changed'){void refreshFilesAccess();filesRevision++;}
     if (message.type === 'notification.created' || message.type.startsWith('notification.')) {
       notificationRevision += 1;
       if (message.type === 'notification.created') announceNotification(message);
@@ -238,6 +245,7 @@
     lastRecordEvent = { type: 'sync.required' };
     lastCollaborationEvent = { type: 'sync.required' };
     void loadWorkspaceModules(); void refreshUnreadCount(); void refreshOngoingCalls();
+    void refreshFilesAccess();filesRevision++;
     void loadAccountPreferences(); void onDeploymentChanged();
   }
   async function startCollaborationCall(channel: CollaborationChannel, mode: CallMode) {
@@ -522,6 +530,7 @@
     if (view === 'records') recordRevision += 1;
     else if (view === 'dashboard') dashboardRevision += 1;
     else if (view === 'drive') dashboardRevision += 1;
+    else if (view === 'files') { filesRevision++;void refreshFilesAccess(); }
     else if (view === 'admin') { adminRevision += 1; if (explicit) adminRefreshRevision += 1; }
   }
   function setTheme(value: string) { theme = value; document.documentElement.dataset.theme = value || deployment.appearance.default_theme; }
@@ -640,7 +649,7 @@
 </script>
 
 <div class="application">
-  <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} open={mobileOpen} onToggle={() => mobileOpen = !mobileOpen} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
+  <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={mobileOpen} onToggle={() => mobileOpen = !mobileOpen} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
   <main class="main-stage">
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} navigationOpen={mobileOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={() => mobileOpen = !mobileOpen} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
@@ -657,6 +666,7 @@
     </section>
     {:else if view === 'collaboration'}<CollaborationView {session} openChannelUid={linkedChannelUid} revision={collaborationRevision} connected={live} liveEvent={lastCollaborationEvent} {callEvents} activeCalls={ongoingCalls} activeCallChannelUid={activeCall?.channelUid || ''} onStartCall={startCollaborationCall} onChannelChanged={setActiveCollaborationChannel} />
     {:else if view === 'drive'}<DriveView accountUid={session.uid} revision={dashboardRevision} uploads={driveUploads} itemUid={linkedDriveItemUid} onDismissLinkedItem={dismissLinkedDriveItem} />
+    {:else if view === 'files'}<WorkspaceFiles isAdmin={session.access_level===0} revision={filesRevision} onAccessChanged={()=>void refreshFilesAccess()}/>
     {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
     {:else}<AccountSecurity {session} {onSessionChanged} {onSessionEnded} />{/if}
   </main>

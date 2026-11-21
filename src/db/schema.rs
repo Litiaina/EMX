@@ -12,6 +12,7 @@ pub(crate) fn initialized(connection: &Connection) -> bool {
         .is_some_and(|path| connection.path() == Some(path.as_str()))
 }
 
+#[cfg(test)]
 pub(crate) fn initialize(connection: &Connection) -> rusqlite::Result<()> {
     use crate::api;
     api::modules::ensure_module_schema(connection)?;

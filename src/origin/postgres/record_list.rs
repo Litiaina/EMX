@@ -2,7 +2,7 @@
 //! aggregation uses the same record/field authorization predicates as the rows.
 use super::{
     Database, Error, Result,
-    accounts::actor,
+    accounts::read_actor,
     modules::can,
     record_read::{present, scope},
     schema,
@@ -46,6 +46,28 @@ fn searchable<'a>(fields: &'a [FieldDefinition], key: &str) -> Result<&'a FieldD
     }
     Ok(f)
 }
+fn file_predicate(
+    q: &mut QueryBuilder<'_, Postgres>,
+    claims: &Claims,
+    field: Option<&str>,
+    name: Option<(&str, &str)>,
+) {
+    q.push("EXISTS(SELECT 1 FROM mx_workspace.record_files rf JOIN mx_workspace.fields ff ON ff.uid=rf.field_uid WHERE rf.record_uid=r.uid AND rf.deleted_at IS NULL AND ");
+    if claims.access_level == 0 {
+        q.push("true");
+    } else {
+        q.push("(coalesce(ff.config->>'access_scope','module')='module' OR (ff.config->>'access_scope'='creator' AND r.creator_uid=").push_bind(claims.uid.clone()).push("))");
+    }
+    if let Some(field) = field {
+        q.push(" AND rf.field_uid=").push_bind(field.to_owned());
+    }
+    if let Some((name, mode)) = name {
+        q.push(" AND lower(rf.file_name COLLATE \"C\") LIKE lower(")
+            .push_bind(pattern(name, mode))
+            .push(") ESCAPE '!'");
+    }
+    q.push(")");
+}
 fn predicate(
     q: &mut QueryBuilder<'_, Postgres>,
     claims: &Claims,
@@ -74,13 +96,18 @@ fn predicate(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        q.push(" AND EXISTS(SELECT 1 FROM mx_workspace.record_values v JOIN mx_workspace.fields f ON f.uid=v.field_uid WHERE v.record_uid=r.uid AND f.active AND f.searchable AND ");
+        q.push(" AND (EXISTS(SELECT 1 FROM mx_workspace.record_values v JOIN mx_workspace.fields f ON f.uid=v.field_uid WHERE v.record_uid=r.uid AND f.active AND f.searchable AND ");
         if claims.access_level == 0 {
             q.push("true");
         } else {
             q.push("(coalesce(f.config->>'access_scope','module')='module' OR (f.config->>'access_scope'='creator' AND r.creator_uid=").push_bind(claims.uid.clone()).push("))");
         }
         q.push(" AND lower(CASE WHEN jsonb_typeof(v.value)='boolean' THEN CASE WHEN v.value='true'::jsonb THEN 'true' ELSE 'false' END ELSE v.value#>>'{}' END) LIKE lower(").push_bind(pattern(search,&mode)).push(") ESCAPE '!')");
+        if files {
+            q.push(" OR ");
+            file_predicate(q, claims, None, Some((search, &mode)));
+        }
+        q.push(")");
     }
     if let Some(raw) = options
         .filters
@@ -106,6 +133,14 @@ fn predicate(
             if text.is_empty() {
                 continue;
             }
+            if f.field_type == "attachments" {
+                if !files {
+                    return Err(Error::Forbidden);
+                }
+                q.push(" AND ");
+                file_predicate(q, claims, Some(&f.uid), Some((&text, &mode)));
+                continue;
+            }
             q.push(" AND (");
             scope(
                 q,
@@ -129,9 +164,13 @@ fn predicate(
         }
         match attachment {
             "with" => {
-                q.push(" AND false");
+                q.push(" AND ");
+                file_predicate(q, claims, None, None);
             }
-            "without" => {}
+            "without" => {
+                q.push(" AND NOT ");
+                file_predicate(q, claims, None, None);
+            }
             _ => {
                 return Err(Error::Validation(
                     "attachments must be 'with', 'without', or empty.".into(),
@@ -178,10 +217,10 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        super::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        super::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         if !can(&mut tx, claims, module, "read").await? {
             return Err(Error::Forbidden);
         }

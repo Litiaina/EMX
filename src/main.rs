@@ -72,10 +72,33 @@ async fn main() {
         println!(
             "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
         );
+        println!("\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server.");
         return;
     }
     if arguments.as_slice() == ["--origin-status"] {
         println!("{}", origin::status());
+        return;
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-storage-configure")
+    {
+        if arguments.len() != 3 {
+            eprintln!("Use --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON");
+            std::process::exit(2);
+        }
+        match origin::postgres::storage_setup::configure(
+            Path::new(&arguments[1]),
+            Path::new(&arguments[2]),
+        )
+        .await
+        {
+            Ok(report) => println!("{report}"),
+            Err(error) => {
+                eprintln!("Origin storage configuration failed: {error}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if arguments
@@ -271,6 +294,18 @@ async fn server() {
     // Legacy SQLite checkpoint/outbox/Drive cleanup workers MUST NOT be started.
     // Their PostgreSQL/durable-worker ports remain required release gates.
     tracing::info!("Origin PostgreSQL schema verified; legacy workers remain disabled");
+    let notifications = tokio::spawn(origin::workspace::notifications::delivery_worker(
+        database.clone(),
+    ));
+    let storage_health = tokio::spawn(origin::storage::health_worker(database.clone()));
+    let (cleanup_stop, cleanup_stopped) = tokio::sync::oneshot::channel();
+    let native_cleanup = tokio::spawn(origin::reclamation::worker(
+        database.clone(),
+        cleanup_stopped,
+    ));
+    let live_publication = tokio::spawn(origin::workspace::live::publication_worker(
+        database.clone(),
+    ));
 
     let current_time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
@@ -331,6 +366,14 @@ async fn server() {
             "server()"
         );
     }
+    let _ = cleanup_stop.send(());
+    let _ = native_cleanup.await;
+    storage_health.abort();
+    live_publication.abort();
+    let _ = live_publication.await;
+    let _ = storage_health.await;
+    notifications.abort();
+    let _ = notifications.await;
 }
 
 async fn serve(

@@ -1,15 +1,26 @@
 //! Incremental business API port. No inherited SQLite handler is a fallback.
 pub(crate) mod accounts;
+pub(crate) mod assets;
 pub(crate) mod audit;
 pub(crate) mod auth;
 pub(crate) mod books;
 pub(crate) mod configuration;
+pub(crate) mod conversation_files;
+pub(crate) mod conversations;
+pub(crate) mod drive;
+pub(crate) mod drive_batch;
+pub(crate) mod drive_transfers;
+pub(crate) mod file_browser;
+pub(crate) mod files;
 pub(crate) mod lifecycle;
+pub(crate) mod live;
 pub(crate) mod modules;
+pub(crate) mod notifications;
 pub(crate) mod records;
 pub(crate) mod relationships;
 pub(crate) mod schema;
 pub(crate) mod settings;
+pub(crate) mod storage_layout;
 pub(crate) mod workflows;
 use crate::{middleware::auth::AuthError, origin::postgres::Database};
 use axum::{
@@ -97,7 +108,130 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                     && matches!(p[2], "list" | "journals")
                     && matches!(method, "GET" | "HEAD")))
     });
+    let collaboration_ported = path
+        .strip_prefix("/mx/v1/collaboration/")
+        .is_some_and(|tail| {
+            let parts: Vec<_> = tail.split('/').collect();
+            parts.iter().all(|s| !s.is_empty())
+                && ((parts.len() == 1
+                    && ((parts[0] == "channels" && matches!(method, "GET" | "HEAD" | "POST"))
+                        || (parts[0] == "people" && matches!(method, "GET" | "HEAD"))
+                        || (parts[0] == "direct" && method == "POST")))
+                    || (parts.len() == 2 && parts[0] == "channels" && method == "PUT")
+                    || (parts.len() == 3
+                        && parts[0] == "channels"
+                        && ((matches!(parts[2], "messages" | "members")
+                            && matches!(method, "GET" | "HEAD" | "POST"))
+                            || (matches!(parts[2], "search" | "files")
+                                && matches!(method, "GET" | "HEAD"))
+                            || (parts[2] == "read" && method == "POST")))
+                    || (parts.len() == 4
+                        && parts[0] == "channels"
+                        && parts[2] == "members"
+                        && method == "DELETE")
+                    || (parts.len() == 2
+                        && parts[0] == "messages"
+                        && matches!(method, "PUT" | "DELETE"))
+                    || (parts.len() == 3
+                        && parts[0] == "messages"
+                        && ((parts[2] == "reactions" && method == "POST")
+                            || (parts[2] == "pin" && matches!(method, "PUT" | "DELETE"))
+                            || (parts[2] == "files" && method == "POST"))))
+                || (parts.len() == 3
+                    && parts[0] == "files"
+                    && ((matches!(parts[2], "download" | "preview")
+                        && matches!(method, "GET" | "HEAD"))
+                        || (parts[2] == "preview-ticket" && method == "POST")))
+                || (parts.len() == 2 && parts[0] == "media" && matches!(method, "GET" | "HEAD"))
+        });
+    let drive_ported = path.strip_prefix("/mx/v1/drive").is_some_and(|tail| {
+        let p: Vec<_> = tail.trim_start_matches('/').split('/').collect();
+        (tail.is_empty() && matches!(method, "GET" | "HEAD"))
+            || (p.len() == 1
+                && ((p[0] == "folders" && method == "POST")
+                    || (matches!(p[0], "people" | "spaces") && matches!(method, "GET" | "HEAD"))))
+            || (p.len() == 2
+                && p[0] == "items"
+                && !p[1].is_empty()
+                && matches!(method, "GET" | "HEAD" | "PATCH" | "DELETE"))
+            || (p.len() == 3
+                && p[0] == "items"
+                && !p[1].is_empty()
+                && ((matches!(p[2], "neighbors" | "history" | "office" | "download")
+                    && matches!(method, "GET" | "HEAD"))
+                    || (p[2] == "star" && method == "POST")
+                    || (p[2] == "sharing" && matches!(method, "GET" | "HEAD" | "POST"))
+                    || (p[2] == "links" && method == "POST")
+                    || (matches!(p[2], "ticket" | "restore-version") && method == "POST")))
+            || (p.len() == 4 && p[0] == "items" && p[2] == "links" && method == "DELETE")
+            || (matches!(tail, "/upload" | "/uploads" | "/batch" | "/transfers")
+                && method == "POST")
+            || (p.first() == Some(&"guest")
+                && matches!(method, "GET" | "HEAD")
+                && ((p.len() == 2 && !p[1].is_empty())
+                    || (p.len() == 3 && p[2] == "neighbors")
+                    || (p.len() == 4 && p[2] == "media")))
+            || (p.len() == 3
+                && p[0] == "conversations"
+                && p[2] == "items"
+                && matches!(method, "GET" | "HEAD"))
+            || (p.len() == 2
+                && p[0] == "uploads"
+                && !p[1].is_empty()
+                && matches!(method, "GET" | "HEAD" | "DELETE"))
+            || (p.len() == 4 && p[0] == "uploads" && p[2] == "parts" && method == "PUT")
+            || (p.len() == 3 && p[0] == "uploads" && p[2] == "finish" && method == "POST")
+            || (p.len() == 2
+                && p[0] == "media"
+                && !p[1].is_empty()
+                && matches!(method, "GET" | "HEAD"))
+            || (p.len() == 3
+                && p[0] == "admin"
+                && p[1] == "quotas"
+                && !p[2].is_empty()
+                && matches!(method, "GET" | "HEAD" | "PUT"))
+            || (tail == "/trash/empty" && method == "POST")
+    });
+    let files_ported = (matches!(
+        path,
+        "/mx/v1/files" | "/mx/v1/files/access" | "/mx/v1/files/content"
+    ) && matches!(method, "GET" | "HEAD"))
+        || (path == "/mx/v1/files/policy" && matches!(method, "GET" | "HEAD" | "PUT"))
+        || (matches!(path, "/mx/v1/files/export" | "/mx/v1/files/tickets") && method == "POST")
+        || (path
+            .strip_prefix("/mx/v1/files/media/")
+            .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+            && matches!(method, "GET" | "HEAD"))
+        || (path
+            .strip_prefix("/mx/v1/files/grants/")
+            .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+            && method == "PUT");
     let ported = record_ported
+        || files_ported
+        || drive_ported
+        || collaboration_ported
+        || (record_path.is_some_and(|p| {
+            let parts: Vec<_> = p.split('/').collect();
+            (parts.len() == 5
+                && parts[0] == "records"
+                && parts[2] == "attachments"
+                && parts[3] == "fields"
+                && method == "POST")
+                || (parts.len() == 4
+                    && parts[0] == "records"
+                    && parts[2] == "attachments"
+                    && method == "DELETE")
+                || (parts.len() == 5
+                    && parts[0] == "records"
+                    && parts[2] == "attachments"
+                    && ((matches!(parts[4], "download" | "preview")
+                        && matches!(method, "GET" | "HEAD"))
+                        || (parts[4] == "preview-ticket" && method == "POST")))
+                || (parts.len() == 3
+                    && parts[0] == "records"
+                    && parts[1] == "media"
+                    && matches!(method, "GET" | "HEAD"))
+        }))
         || book_ported
         || relationship_ported
         || workflow_ported
@@ -116,6 +250,11 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/user/modify"
                 | "/mx/v1/user/delete"
                 | "/mx/v1/account/profile"
+                | "/mx/v1/account/profile-photo"
+                | "/mx/v1/account/notification-sound"
+                | "/mx/v1/account/notification-sound/info"
+                | "/mx/v1/deployment/logo"
+                | "/mx/v1/admin/deployment-logo"
                 | "/mx/v1/account/password"
                 | "/mx/v1/account/totp/enroll"
                 | "/mx/v1/account/totp/confirm"
@@ -125,9 +264,15 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/admin/trash"
                 | "/mx/v1/modules"
                 | "/mx/v1/admin/modules"
+                | "/mx/v1/admin/storage-layout"
                 | "/mx/v1/deployment/config"
                 | "/mx/v1/admin/deployment-config"
                 | "/mx/v1/account/preferences"
+                | "/mx/v1/notifications"
+                | "/mx/v1/live"
+                | "/mx/v1/live/ticket"
+                | "/mx/v1/presence"
+                | "/mx/v1/notifications/read-all"
                 | "/mx/v1/uploads/limits"
                 | "/mx/v1/admin/upload-limits"
                 | "/mx/v1/schema"
@@ -135,6 +280,14 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/admin/schema/fields"
                 | "/mx/v1/admin/schema/order"
         )
+        || path
+            .strip_prefix("/mx/v1/account/profile-photo/")
+            .is_some_and(|uid| {
+                !uid.is_empty() && !uid.contains('/') && matches!(method, "GET" | "HEAD")
+            })
+        || path
+            .strip_prefix("/mx/v1/notifications/")
+            .is_some_and(|p| p.split('/').count() == 2 && p.ends_with("/read") && method == "POST")
         || path.strip_prefix("/mx/v1/admin/trash/").is_some_and(|p| {
             (!p.is_empty() && !p.contains('/') && matches!(method, "GET" | "HEAD"))
                 || (p.split('/').count() == 2 && p.ends_with("/restore") && method == "POST")
@@ -166,6 +319,9 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         })
         || path.strip_prefix("/mx/v1/admin/modules/").is_some_and(|p| {
             (!p.is_empty() && !p.contains('/') && method == "PUT")
+                || (p.split('/').count() == 2
+                    && p.ends_with("/storage-layout")
+                    && matches!(method, "GET" | "HEAD" | "PUT"))
                 || (p.split('/').count() == 3 && p.ends_with("/schema/order"))
                 || (p.split('/').count() == 2 && p.ends_with("/fields") && method == "POST")
         });

@@ -1,7 +1,6 @@
 //! Declarative, module-local form behavior. Ordinary record values and versions
 //! remain the only storage; rules never create editing sessions or run scripts.
-use super::schema::{FieldDefinition, load_module_fields_initialized_db};
-use rusqlite::Connection;
+use super::schema::FieldDefinition;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -489,37 +488,6 @@ pub fn validate_fields(fields: &[FieldDefinition]) -> Result<(), String> {
     }
     order(fields).map(|_| ())
 }
-pub fn validate_config(
-    c: &Connection,
-    module: &str,
-    key: &str,
-    label: &str,
-    kind: &str,
-    config: &Value,
-) -> rusqlite::Result<()> {
-    let mut fields = load_module_fields_initialized_db(c, module, false)?;
-    if let Some(f) = fields.iter_mut().find(|f| f.key == key) {
-        f.config = config.clone();
-    } else {
-        fields.push(FieldDefinition {
-            uid: String::new(),
-            key: key.into(),
-            label: label.into(),
-            field_type: kind.into(),
-            required: false,
-            unique_value: false,
-            searchable: false,
-            sortable: false,
-            table_visible: true,
-            table_priority: 50,
-            position: 0,
-            active: true,
-            config: config.clone(),
-        });
-    }
-    validate_fields(&fields)
-        .map_err(|s| rusqlite::Error::InvalidParameterName(format!("MX_CONFIG:{s}")))
-}
 pub fn dependencies(fields: &[FieldDefinition]) -> BTreeMap<String, BTreeSet<String>> {
     let mut deps = fields
         .iter()
@@ -820,68 +788,6 @@ pub fn effective_fields(
             f
         })
         .collect()
-}
-
-pub fn validate_attachment(
-    c: &Connection,
-    record: &str,
-    field_uid: &str,
-    base: Option<i64>,
-) -> rusqlite::Result<()> {
-    let module: String = c.query_row(
-        "SELECT module_uid FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",
-        [record],
-        |r| r.get(0),
-    )?;
-    let fields = load_module_fields_initialized_db(c, &module, false)?;
-    let f = fields
-        .iter()
-        .find(|f| f.uid == field_uid && f.field_type == "attachments")
-        .ok_or_else(|| {
-            rusqlite::Error::InvalidParameterName("Attachment field is unavailable.".into())
-        })?;
-    if !configured(&fields) {
-        return Ok(());
-    }
-    let values = super::records::load_record_values(c, &[record.to_owned()])?
-        .remove(record)
-        .unwrap_or_default();
-    if !state(f, &values).visible {
-        return Err(rusqlite::Error::InvalidParameterName(format!(
-            "{} is not applicable to this record's current selections.",
-            f.label
-        )));
-    }
-    if let Some(base) = base {
-        for key in ancestors(&fields, &f.key) {
-            if let Some(parent) = fields.iter().find(|f| f.key == key) {
-                if super::records::current_field_revision(c, record, &parent.uid)? > base {
-                    return Err(rusqlite::Error::InvalidParameterName(format!(
-                        "{} changed while this upload was pending. Reload before uploading {}.",
-                        parent.label, f.label
-                    )));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-pub fn validate_version(c: &Connection, module: &str, version: &str) -> rusqlite::Result<()> {
-    let fields = load_module_fields_initialized_db(c, module, false)?;
-    if !configured(&fields) {
-        return Ok(());
-    }
-    let values=c.prepare("SELECT COALESCE(f.module_key,f.field_key),f.field_type,v.value_text,v.value_integer,v.value_real,v.value_boolean FROM mx_record_version_values v JOIN mx_fields f ON f.uid=v.field_uid WHERE v.version_uid=?1 AND f.active=1")?.query_map([version],|r|{
-        let key:String=r.get(0)?;let kind:String=r.get(1)?;
-        let value=match kind.as_str(){"integer"|"auto_number"=>r.get::<_,Option<i64>>(3)?.map_or(Value::Null,|v|json!(v)),"decimal"|"formula"=>r.get::<_,Option<f64>>(4)?.map_or(Value::Null,|v|json!(v)),"boolean"=>r.get::<_,Option<i64>>(5)?.map_or(Value::Null,|v|json!(v!=0)),"relationship"=>r.get::<_,Option<String>>(2)?.map_or(Value::Null,|s|if s.starts_with('['){serde_json::from_str(&s).unwrap_or(Value::Null)}else{json!(s)}),_=>r.get::<_,Option<String>>(2)?.map_or(Value::Null,Value::String)};Ok((key,value))
-    })?.collect::<rusqlite::Result<BTreeMap<_,_>>>()?;
-    prepare(&fields, &values, &values, true).map_err(|s| {
-        rusqlite::Error::InvalidParameterName(format!(
-            "Version does not satisfy current form rules: {s}"
-        ))
-    })?;
-    Ok(())
 }
 
 #[cfg(test)]

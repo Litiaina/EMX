@@ -62,9 +62,12 @@ export const listTrash = () => apiJson<{ records: TrashRecord[] }>('/mx/v1/admin
 export const getTrashRecord = (uid: string) => apiJson<{ record: TrashRecordDetail }>(`/mx/v1/admin/trash/${encodeURIComponent(uid)}`);
 export const restoreTrashRecord = (uid: string) => apiJson<{ response: string; uid: string }>(`/mx/v1/admin/trash/${encodeURIComponent(uid)}/restore`, { method: 'POST' });
 
-export async function uploadAttachments(recordUid: string, fieldUid: string, files: File[], baseRevision: number, onProgress?: (loaded: number, total: number) => void) {
+export async function uploadAttachments(recordUid: string, fieldUid: string, files: File[], baseRevision: number, onProgress?: (loaded: number, total: number) => void, operation = operationUid()) {
   const body = new FormData();
   body.append('base_revision', String(baseRevision));
+  // Preserve the same immutable transfer identity when apiUpload refreshes
+  // authentication and replays this FormData. Callers can retain it explicitly.
+  body.append('operation_uid', operation);
   for (const file of files) body.append('files', file);
   return apiUpload<{ attachments: unknown[]; record_revision: number }>(`/mx/v1/records/${encodeURIComponent(recordUid)}/attachments/fields/${encodeURIComponent(fieldUid)}`, body, onProgress);
 }
@@ -204,8 +207,8 @@ export const leaveCall = (channelUid: string, sessionUid: string) =>
   apiJson<void>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/call?session_uid=${encodeURIComponent(sessionUid)}`, { method: 'DELETE', keepalive: true });
 export const sendCallSignal = (channelUid: string, recipient_uid: string, sender_session_uid: string, recipient_session_uid: string, kind: CallSignalKind, data: object) =>
   apiJson<void>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/call/signal`, { ...jsonRequest('POST', { recipient_uid, sender_session_uid, recipient_session_uid, kind, data }), timeoutMs: 8000 });
-export const uploadMessageFile = (messageUid: string, file: File, onProgress?: (loaded: number, total: number) => void) => {
-  const body = new FormData(); body.append('file', file);
+export const uploadMessageFile = (messageUid: string, file: File, onProgress?: (loaded: number, total: number) => void, operation = operationUid()) => {
+  const body = new FormData(); body.append('operation_uid', operation); body.append('file', file);
   return apiUpload<{ file: unknown }>(`/mx/v1/collaboration/messages/${encodeURIComponent(messageUid)}/files`, body, onProgress);
 };
 export async function previewMessageFile(fileUid: string) {

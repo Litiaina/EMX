@@ -4,23 +4,17 @@
 use axum::{
     Extension, Json,
     body::Body,
-    extract::{Request, multipart::Field, rejection::JsonRejection},
+    extract::{Request, multipart::Field},
     http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
-use super::{
-    deployment::{UploadSettings, read_config},
-    live::publish_live_event,
-};
-use crate::{
-    config::load_config::CONFIG, db::connector::with_sql_connection, middleware::auth::Claims,
-};
+use super::deployment::UploadSettings;
+use crate::config::load_config::CONFIG;
 
 const MIB: usize = 1024 * 1024;
 
@@ -78,79 +72,12 @@ pub(crate) fn effective(
     )
 }
 
-pub(crate) fn limits_db(connection: &Connection) -> rusqlite::Result<(usize, usize)> {
-    let (_, config, _) = read_config(connection)?;
-    Ok(effective(
-        &config.uploads,
-        CONFIG.n1.attachment_max_size_mb,
-        CONFIG.n1.collaboration_file_max_size_mb,
-    ))
-}
-
-fn snapshot(connection: &Connection) -> rusqlite::Result<Value> {
-    let (revision, config, _) = read_config(connection)?;
-    let (record, chat) = effective(
-        &config.uploads,
-        CONFIG.n1.attachment_max_size_mb,
-        CONFIG.n1.collaboration_file_max_size_mb,
-    );
-    Ok(json!({"revision":revision,"settings":config.uploads,
-        "defaults":{"record_max_size_mb":CONFIG.n1.attachment_max_size_mb,"collaboration_max_size_mb":CONFIG.n1.collaboration_file_max_size_mb},
-        "record_max_size_bytes":record,"collaboration_max_size_bytes":chat}))
-}
-
-pub async fn get_limits(_claims: Claims) -> Response {
-    match tokio::task::spawn_blocking(|| with_sql_connection(snapshot)).await {
-        Ok(Ok(value)) => ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response(),
-        _ => unavailable(),
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaveLimits {
     pub(crate) revision: i64,
     pub(crate) settings: UploadSettings,
-}
-
-pub async fn save_limits(
-    claims: Claims,
-    payload: Result<Json<SaveLimits>, JsonRejection>,
-) -> Response {
-    if !claims.can_manage_accounts() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({"response":"Only an administrator can change upload limits."})),
-        )
-            .into_response();
-    }
-    let request = match payload {
-        Ok(Json(request)) => request,
-        Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"response":"Enter positive whole MiB values, 0 for No file-size limit, or null for Server default, together with the loaded settings revision."}))).into_response(),
-    };
-    if let Err(message) = validate(&request.settings) {
-        return (StatusCode::BAD_REQUEST, Json(json!({"response":message}))).into_response();
-    }
-    let result = tokio::task::spawn_blocking(move || with_sql_connection(|connection| {
-        // Acquire the writer before reading; never upgrade a deferred read transaction.
-        let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
-        let (revision, mut config, _) = read_config(&transaction)?;
-        if revision != request.revision { return Ok(None); }
-        config.uploads = request.settings;
-        transaction.execute("UPDATE mx_deployment_config SET config_json=?1, revision=revision+1, updated_at=?2 WHERE id=1",
-            params![serde_json::to_string(&config).unwrap(), chrono::Utc::now().timestamp_millis()])?;
-        let value = snapshot(&transaction)?;
-        transaction.commit()?;
-        Ok(Some(value))
-    })).await;
-    match result {
-        Ok(Ok(Some(value))) => {
-            publish_live_event("deployment.updated",Some(&claims.uid),json!({"revision":value["revision"]}));
-            (StatusCode::OK,Json(value)).into_response()
-        }
-        Ok(Ok(None)) => (StatusCode::CONFLICT,Json(json!({"response":"Deployment settings changed in another session. Refresh the current limits, review your entries and save again. Nothing was overwritten."}))).into_response(),
-        _ => unavailable(),
-    }
 }
 
 fn unavailable() -> Response {

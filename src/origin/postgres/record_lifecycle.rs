@@ -124,7 +124,8 @@ async fn trash_item(tx: &mut Transaction<'_, Postgres>, r: PgRow, detail: bool) 
         &schema::fields(tx, &module, true).await?,
         &records::values(tx, &uid).await?,
     );
-    let mut value = json!({"uid":uid,"module_uid":module,"module_name":r.try_get::<String,_>("name")?,"singular_name":r.try_get::<String,_>("singular_name")?,"deleted_at":r.try_get::<i64,_>("deleted_at")?,"deleted_by_name":r.try_get::<String,_>("deleted_by_name")?,"attachment_count":0,"summary_fields":summaries});
+    let attachments = super::files::snapshot(tx, &uid).await?;
+    let mut value = json!({"uid":uid,"module_uid":module,"module_name":r.try_get::<String,_>("name")?,"singular_name":r.try_get::<String,_>("singular_name")?,"deleted_at":r.try_get::<i64,_>("deleted_at")?,"deleted_by_name":r.try_get::<String,_>("deleted_by_name")?,"attachment_count":attachments.len(),"summary_fields":summaries});
     if detail {
         value["version_count"] = json!(
             query("SELECT count(*) n FROM mx_workspace.record_versions WHERE record_uid=$1")
@@ -134,7 +135,7 @@ async fn trash_item(tx: &mut Transaction<'_, Postgres>, r: PgRow, detail: bool) 
                 .try_get::<i64, _>("n")?
         );
         value["fields"] = json!(entries);
-        value["attachments"] = json!([]);
+        value["attachments"] = json!(attachments);
     }
     Ok(value)
 }
@@ -230,13 +231,8 @@ impl Database {
         .ok_or(Error::NotFound)?
         .try_get::<Json<Value>, _>("snapshot")?
         .0;
-        if snapshot["attachments"]
-            .as_array()
-            .is_none_or(|a| !a.is_empty())
-        {
-            return Err(Error::Conflict(
-                "Restoring historical file references remains held until the native file consumers are integrated. Nothing was restored.",
-            ));
+        if snapshot["attachments"].as_array().is_none() {
+            return Err(Error::Identity);
         }
         let fields = schema::fields(&mut tx, module, true).await?;
         let active: Vec<_> = fields.iter().filter(|f| f.active).cloned().collect();
@@ -297,6 +293,13 @@ impl Database {
                 }
             }
         }
+        super::files::restore_version_files(
+            &mut tx,
+            uid,
+            version,
+            snapshot["attachments"].as_array().unwrap().len(),
+        )
+        .await?;
         records::version(&mut tx, uid, claims, "version_restored").await?;
         event(
             &mut tx,

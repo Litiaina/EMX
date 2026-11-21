@@ -6,7 +6,6 @@ pub enum SqliteError {
     SqliteDatabaseError,
     JoinError,
     NotFound,
-    InvalidFilter,
     Conflict,
 }
 
@@ -16,12 +15,4 @@ pub enum SqliteQueryError {
     Error(Value),
     BadRequest(String),
     InternalError,
-}
-
-#[derive(Debug)]
-pub enum AuthError {
-    Ok,
-    Unauthorized,
-    Error,
-    MissingTotp,
 }

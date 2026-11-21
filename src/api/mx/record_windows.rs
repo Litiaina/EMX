@@ -1,9 +1,17 @@
 //! Stateless, query-bound keyset windows. Cursors carry ordering values, not
 //! permissions: every request rebuilds its authorized module/filter predicates.
-use super::*;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use sha2::{Digest, Sha256};
 
+#[cfg(test)]
+use super::*;
+#[cfg(test)]
+use base64::Engine;
+#[cfg(test)]
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+#[cfg(test)]
+use sha2::Digest;
+#[cfg(test)]
+use sha2::Sha256;
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 pub struct WindowMetadata {
     pub cursors: Vec<String>,
@@ -12,6 +20,7 @@ pub struct WindowMetadata {
     pub metadata_included: bool,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize, Deserialize)]
 struct Cursor {
     scope: String,
@@ -19,10 +28,12 @@ struct Cursor {
     value: Value,
 }
 
+#[cfg(test)]
 fn invalid(message: &str) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(message.to_string())
 }
 
+#[cfg(test)]
 fn scope(module: &str, query: &DynamicListQuery, attachments: bool) -> String {
     let bytes = serde_json::to_vec(&json!([
         module,
@@ -43,6 +54,7 @@ fn scope(module: &str, query: &DynamicListQuery, attachments: bool) -> String {
         .collect()
 }
 
+#[cfg(test)]
 fn decode(raw: &str, scope: &str) -> Result<Cursor, rusqlite::Error> {
     if raw.len() > 32768 {
         return Err(invalid("Record cursor is too large. Refresh this view."));
@@ -66,6 +78,7 @@ fn decode(raw: &str, scope: &str) -> Result<Cursor, rusqlite::Error> {
     Ok(cursor)
 }
 
+#[cfg(test)]
 fn sql_value(value: &Value) -> SqlValue {
     match value {
         Value::String(value) => SqlValue::Text(value.clone()),
@@ -79,6 +92,7 @@ fn sql_value(value: &Value) -> SqlValue {
 
 // A NULL marker makes ordering explicit in both directions. A rowid tie-break
 // makes identical labels/numbers deterministic. No OFFSET is used.
+#[cfg(test)]
 fn boundary(expression: &str, asc: bool, before: bool) -> String {
     let cmp = if asc != before { ">" } else { "<" };
     let tie = if before { ">" } else { "<" };
@@ -89,6 +103,7 @@ fn boundary(expression: &str, asc: bool, before: bool) -> String {
     )
 }
 
+#[cfg(test)]
 pub(super) fn list(
     connection: &rusqlite::Connection,
     module: &str,
@@ -295,6 +310,7 @@ pub(super) fn list(
     })
 }
 
+#[cfg(test)]
 fn json_value(value: SqlValue) -> Value {
     match value {
         SqlValue::Integer(v) => json!(v),

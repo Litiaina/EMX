@@ -1,25 +1,22 @@
 use std::{
     collections::{HashMap, HashSet},
     env,
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
 use axum::{
-    Extension, Json,
+    Json,
     body::Body,
-    extract::{Multipart, Path, Query},
+    extract::{Path, Query},
     http::{
-        HeaderMap, HeaderValue, StatusCode,
-        header::{
-            ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
-            CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
-        },
+        HeaderValue, StatusCode,
+        header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE},
     },
     response::{IntoResponse, Response},
 };
 use reqwest::Client;
-use rusqlite::{OptionalExtension, params, params_from_iter, types::Value as SqlValue};
+use rusqlite::{params, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as JsonValue, json};
 use tokio::sync::{RwLock, Semaphore};
@@ -28,19 +25,13 @@ use uuid::Uuid;
 use crate::{
     api::{
         api_error::SqliteError,
-        lifecycle::{capture_record_lifecycle_event, ensure_record_lifecycle_schema},
-        live::publish_live_event,
-        modules::module_can_for_user,
         mx::{
-            attachment_fields::{ensure_attachment_fields_schema, load_attachment_field_db},
+            attachment_fields::ensure_attachment_fields_schema,
             model::{CreateEntryRequest, Entry, FileAttachment, UpdateEntryRequest},
-            records::ensure_record_collaboration_schema,
-            storage::{ResolvedRecordStorage, StorageResolutionError, resolve_record_storage},
         },
-        notifications::notify_module_readers,
     },
     config::load_config::CONFIG,
-    db::connector::{SqliteDatabaseError, with_sql_connection, with_sql_write},
+    db::connector::{SqliteDatabaseError, with_sql_connection},
     middleware::auth::Claims,
 };
 
@@ -66,23 +57,6 @@ static N1_CLIENT: OnceLock<Client> = OnceLock::new();
 static N1_UPLOAD_SLOTS: OnceLock<Semaphore> = OnceLock::new();
 static N1_TOKEN_CACHE: OnceLock<RwLock<Option<CachedN1Token>>> = OnceLock::new();
 
-const RECORD_MEDIA_TICKET_TTL: Duration = Duration::from_secs(5 * 60);
-
-#[derive(Debug, Clone)]
-struct RecordMediaTicket {
-    record_uid: String,
-    attachment_uid: String,
-    user_uid: String,
-    access_level: i64,
-    expires_at: Instant,
-}
-
-static RECORD_MEDIA_TICKETS: OnceLock<Mutex<HashMap<String, RecordMediaTicket>>> = OnceLock::new();
-
-fn record_media_tickets() -> &'static Mutex<HashMap<String, RecordMediaTicket>> {
-    RECORD_MEDIA_TICKETS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 #[derive(Debug)]
 pub enum MxOperationError {
     Sqlite(SqliteError),
@@ -91,12 +65,12 @@ pub enum MxOperationError {
         status: StatusCode,
         retry_after: Option<HeaderValue>,
     },
+    #[cfg(test)]
     N1Stream {
         status: StatusCode,
         retry_after: Option<HeaderValue>,
     },
     InvalidRequest(String),
-    Conflict(String),
 }
 
 impl From<SqliteError> for MxOperationError {
@@ -204,77 +178,6 @@ fn api_json(status: StatusCode, body: JsonValue) -> Response {
     (status, Json(body)).into_response()
 }
 
-async fn record_module_permission(
-    record_uid: String,
-    user_uid: String,
-    _access_level: i64,
-    capability: &'static str,
-) -> Option<String> {
-    tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_record_lifecycle_schema(connection)?;
-            let access_level = crate::api::mx::privacy::level(connection, &user_uid)?;
-            let module_uid = connection.query_row(
-                "SELECT module_uid FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",
-                params![record_uid],
-                |row| row.get::<_, String>(0),
-            )?;
-            if !crate::api::mx::privacy::record_allowed(
-                connection,
-                &record_uid,
-                &user_uid,
-                access_level,
-            )? {
-                return Ok(None);
-            }
-            if module_can_for_user(connection, &module_uid, &user_uid, access_level, capability)?
-                && module_can_for_user(
-                    connection,
-                    &module_uid,
-                    &user_uid,
-                    access_level,
-                    "attachments",
-                )?
-            {
-                Ok(Some(module_uid))
-            } else {
-                Ok(None)
-            }
-        })
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .flatten()
-}
-
-async fn attachment_privacy(
-    record_uid: String,
-    field_or_attachment: String,
-    is_field: bool,
-    actor: String,
-    _level: i64,
-) -> bool {
-    tokio::task::spawn_blocking(move||with_sql_connection(|c|{
-        let level=crate::api::mx::privacy::level(c,&actor)?;
-        let field=if is_field {field_or_attachment}else{c.query_row("SELECT COALESCE(attachment_field_uid,'') FROM mx_attachments WHERE uid=?1 AND entry_uid=?2",params![field_or_attachment,record_uid],|r|r.get::<_,String>(0))?};
-        crate::api::mx::privacy::field_record_allowed(c,&record_uid,&field,&actor,level)
-    })).await.ok().and_then(Result::ok).unwrap_or(false)
-}
-
-async fn attachment_field_belongs_to_module(field_uid: String, module_uid: String) -> bool {
-    tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_record_lifecycle_schema(connection)?;
-            connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM mx_fields WHERE uid=?1 AND module_uid=?2 AND active=1 AND field_type='attachments')",
-                params![field_uid,module_uid],
-                |row| row.get::<_, bool>(0),
-            )
-        })
-    }).await.ok().and_then(Result::ok).unwrap_or(false)
-}
-
 fn mx_access_denied() -> Response {
     api_json(
         StatusCode::FORBIDDEN,
@@ -286,17 +189,27 @@ fn mx_access_denied() -> Response {
 
 pub(crate) fn map_mx_error(error: MxOperationError) -> Response {
     match error {
-        MxOperationError::N1Write { status, retry_after } => {
+        MxOperationError::N1Write {
+            status,
+            retry_after,
+        } => {
             let message = if status == StatusCode::TOO_MANY_REQUESTS {
                 "Object storage is limiting requests. This upload is not confirmed; keep the file selected and retry shortly."
             } else {
                 "Object storage is busy or temporarily unavailable. This upload is not confirmed; keep the file selected and retry shortly."
             };
-            let mut response=api_json(status,json!({"response":message,"retryable":true}));
-            response.headers_mut().insert(CACHE_CONTROL,HeaderValue::from_static("no-store"));
-            if let Some(value)=retry_after {response.headers_mut().insert(axum::http::header::RETRY_AFTER,value);}
+            let mut response = api_json(status, json!({"response":message,"retryable":true}));
+            response
+                .headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            if let Some(value) = retry_after {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, value);
+            }
             response
         }
+        #[cfg(test)]
         MxOperationError::N1Stream {
             status,
             retry_after,
@@ -326,9 +239,6 @@ pub(crate) fn map_mx_error(error: MxOperationError) -> Response {
                     .insert(axum::http::header::RETRY_AFTER, value);
             }
             response
-        }
-        MxOperationError::Conflict(reason) => {
-            api_json(StatusCode::CONFLICT, json!({"response":reason}))
         }
         MxOperationError::Sqlite(SqliteError::Conflict) => api_json(
             StatusCode::CONFLICT,
@@ -460,7 +370,9 @@ fn n1_secret() -> Result<String, MxOperationError> {
         })
         .and_then(|value| {
             if value.is_empty() {
-                Err(MxOperationError::N1("N1_MX_ORIGIN_SECRET is empty.".to_string()))
+                Err(MxOperationError::N1(
+                    "N1_MX_ORIGIN_SECRET is empty.".to_string(),
+                ))
             } else {
                 Ok(value)
             }
@@ -486,11 +398,9 @@ fn n1_client() -> Result<&'static Client, MxOperationError> {
     // one-shot write whose outcome is uncertain.
     #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
     let builder = builder.tcp_user_timeout(None);
-    let client = builder
-        .build()
-        .map_err(|error| {
-            MxOperationError::N1(format!("failed to build N1 HTTP client: {error}"))
-        })?;
+    let client = builder.build().map_err(|error| {
+        MxOperationError::N1(format!("failed to build N1 HTTP client: {error}"))
+    })?;
 
     let _ = N1_CLIENT.set(client);
 
@@ -632,36 +542,16 @@ fn attachment_object_key(identity: &StorageIdentity, file_name: &str) -> String 
     )
 }
 
-fn configured_attachment_object_key(
-    storage: &ResolvedRecordStorage,
-    directory_path: &str,
-    file_name: &str,
-) -> String {
-    let file_name = sanitize_file_name(file_name);
-    let visible_name = match storage.file_prefix.as_deref() {
-        Some(prefix) if !prefix.trim().is_empty() => format!(
-            "{}__{}",
-            sanitize_namespace_component(prefix, "record"),
-            file_name
-        ),
-        _ => file_name,
-    };
-
-    format!("{}/{}", directory_path.trim_end_matches('/'), visible_name)
-}
-
-fn isolated_attachment_object_key(logical_key: &str, upload_uid: &str) -> String {
-    let (directory,name)=logical_key.rsplit_once('/').unwrap_or(("attachments",logical_key));
-    format!("{directory}/.mx-objects/{upload_uid}/{name}")
-}
-
 pub(crate) fn n1_storage(token: &str) -> Result<super::n1::N1Storage<'_>, MxOperationError> {
     Ok(super::n1::N1Storage::new(
         n1_client()?,
         &n1_base_url()?,
         token,
         CONFIG.n1.multipart_part_size_mb,
-    ).with_upload_slots(N1_UPLOAD_SLOTS.get_or_init(|| Semaphore::new(CONFIG.n1.max_concurrent_uploads))))
+    )
+    .with_upload_slots(
+        N1_UPLOAD_SLOTS.get_or_init(|| Semaphore::new(CONFIG.n1.max_concurrent_uploads)),
+    ))
 }
 
 pub(crate) async fn n1_upload(
@@ -700,14 +590,6 @@ pub(crate) async fn n1_download(
 ) -> Result<Vec<u8>, MxOperationError> {
     let token = n1_access_token().await?;
     n1_storage(&token)?.download(object_key, file_name).await
-}
-
-pub(crate) async fn n1_stream(
-    object_key: &str,
-    range: Option<&str>,
-) -> Result<reqwest::Response, MxOperationError> {
-    let token = n1_access_token().await?;
-    n1_storage(&token)?.stream(object_key, range).await
 }
 
 fn attachment_extension(file_name: &str) -> Option<String> {
@@ -1748,491 +1630,9 @@ async fn execute_get_stored_entry(entry_uid: String) -> Result<StoredEntry, Sqli
     }
 }
 
-async fn execute_attachment_name_exists(
-    entry_uid: String,
-    attachment_field_uid: String,
-    file_name: String,
-) -> Result<bool, SqliteError> {
-    let database_result =
-        tokio::task::spawn_blocking(move || -> Result<bool, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_mx_record_schema(connection)?;
-                ensure_attachment_fields_schema(connection)?;
-                let exists = connection
-                    .query_row(
-                        r#"
-                            SELECT 1
-                            FROM mx_attachments
-                            WHERE entry_uid = ?1
-                              AND attachment_field_uid = ?2
-                              AND file_name = ?3 COLLATE NOCASE
-                            LIMIT 1
-                            "#,
-                        params![entry_uid, attachment_field_uid, file_name,],
-                        |_row| Ok(true),
-                    )
-                    .optional()?
-                    .unwrap_or(false);
-
-                Ok(exists)
-            })
-        })
-        .await;
-
-    match database_result {
-        Ok(Ok(exists)) => Ok(exists),
-        Ok(Err(_)) => Err(SqliteError::SqliteDatabaseError),
-        Err(_) => Err(SqliteError::JoinError),
-    }
-}
-
-async fn execute_attachment_object_key_exists(object_key: String) -> Result<bool, SqliteError> {
-    let result = tokio::task::spawn_blocking(move || -> Result<bool, SqliteDatabaseError> {
-        with_sql_connection(|connection| {
-            ensure_mx_record_schema(connection)?;
-            ensure_attachment_fields_schema(connection)?;
-            Ok(connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM mx_attachments WHERE object_key=?1)",
-                params![object_key],
-                |row| row.get::<_, i64>(0),
-            )? != 0)
-        })
-    })
-    .await;
-
-    match result {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(_)) => Err(SqliteError::SqliteDatabaseError),
-        Err(_) => Err(SqliteError::JoinError),
-    }
-}
-
-async fn execute_insert_attachment(
-    entry_uid: String,
-    attachment: FileAttachment,
-    base_revision: i64,
-    actor_uid: String,
-) -> Result<i64, MxOperationError> {
-    let database_result =
-        tokio::task::spawn_blocking(move || -> Result<i64, SqliteDatabaseError> {
-            with_sql_write(|connection| {
-                ensure_mx_record_schema(connection)?;
-                ensure_attachment_fields_schema(connection)?;
-                ensure_record_collaboration_schema(connection)?;
-                let transaction = rusqlite::Transaction::new_unchecked(
-                    connection,
-                    rusqlite::TransactionBehavior::Immediate,
-                )?;
-                let level=crate::api::mx::privacy::level(&transaction,&actor_uid)?;
-                let module:String=transaction.query_row("SELECT module_uid FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",[&entry_uid],|r|r.get(0))?;
-                if level>2 || !module_can_for_user(&transaction,&module,&actor_uid,level,"update")? || !module_can_for_user(&transaction,&module,&actor_uid,level,"attachments")? {return Err(rusqlite::Error::InvalidParameterName("Attachment permissions changed during upload. No attachment was added.".into()));}
-                if !crate::api::mx::privacy::field_record_allowed(&transaction,&entry_uid,attachment.attachment_field_uid.as_deref().unwrap_or(""),&actor_uid,level)? {return Err(rusqlite::Error::InvalidParameterName("Attachment access changed during upload. No attachment was added.".into()));}
-                let current_revision: i64 = transaction.query_row(
-                    "SELECT revision FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",
-                    params![entry_uid],
-                    |row| row.get(0),
-                )?;
-                if base_revision < 1 || base_revision > current_revision {
-                    return Err(rusqlite::Error::InvalidParameterName("invalid attachment base revision".to_string()));
-                }
-                if let Some(field)=attachment.attachment_field_uid.as_deref(){super::form_rules::validate_attachment(&transaction,&entry_uid,field,Some(base_revision))?;}
-                let duplicate: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM mx_attachments WHERE entry_uid=?1 AND attachment_field_uid=?2 AND file_name=?3 COLLATE NOCASE)",params![entry_uid,attachment.attachment_field_uid,attachment.file_name],|r|r.get(0))?;
-                if duplicate {return Err(rusqlite::Error::InvalidParameterName("Another upload already added an attachment with this filename. The saved file was kept unchanged.".into()));}
-                let revision: i64 = transaction.query_row(
-                    "UPDATE mx_records SET revision=revision+1 WHERE uid=?1 AND deleted_at IS NULL RETURNING revision",
-                    params![entry_uid],
-                    |row| row.get(0),
-                )?;
-                transaction.execute(
-                    r#"
-                        INSERT INTO mx_attachments (
-                            uid,
-                            entry_uid,
-                            file_name,
-                            mime_type,
-                            size,
-                            object_key,
-                            version_id,
-                            attachment_field_uid,
-                            attachment_field_label,
-                            attachment_field_storage_name,
-                            created_at
-                        ) VALUES (
-                            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-                            CAST(STRFTIME('%s','now') AS INTEGER) * 1000
-                        )
-                        "#,
-                    params![
-                        attachment.uid,
-                        entry_uid,
-                        attachment.file_name,
-                        attachment.mime_type,
-                        attachment.size as i64,
-                        attachment.object_key,
-                        attachment.version_id,
-                        attachment.attachment_field_uid,
-                        attachment.attachment_field_label.unwrap_or_default(),
-                        attachment.attachment_field_storage_name.unwrap_or_default(),
-                    ],
-                )?;
-
-                transaction.commit()?;
-                Ok(revision)
-            })
-        })
-        .await;
-
-    match database_result {
-        Ok(Ok(revision)) => Ok(revision),
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::SqliteFailure(error, _))))
-            if error.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            Err(SqliteError::Conflict.into())
-        }
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            Err(MxOperationError::Conflict(format!(
-                "{message} Reload the record and retry the upload if the field still applies."
-            )))
-        }
-        Ok(Err(_)) => Err(SqliteError::SqliteDatabaseError.into()),
-        Err(_) => Err(SqliteError::JoinError.into()),
-    }
-}
-
-async fn execute_get_attachment(
-    entry_uid: String,
-    attachment_uid: String,
-) -> Result<FileAttachment, SqliteError> {
-    let database_result =
-        tokio::task::spawn_blocking(move || -> Result<FileAttachment, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_mx_record_schema(connection)?;
-                ensure_attachment_fields_schema(connection)?;
-                let attachment = connection.query_row(
-                    r#"
-                            SELECT
-                                uid,
-                                file_name,
-                                mime_type,
-                                size,
-                                object_key,
-                                version_id,
-                                attachment_field_uid,
-                                attachment_field_label,
-                                attachment_field_storage_name
-                            FROM mx_attachments
-                            WHERE uid = ?1
-                              AND entry_uid = ?2
-                            "#,
-                    params![attachment_uid, entry_uid,],
-                    |row| {
-                        let size: i64 = row.get(3)?;
-
-                        Ok(FileAttachment {
-                            uid: row.get(0)?,
-                            file_name: row.get(1)?,
-                            mime_type: row.get(2)?,
-                            size: size.max(0) as u64,
-                            object_key: row.get(4)?,
-                            version_id: row.get(5)?,
-                            attachment_field_uid: row.get(6)?,
-                            attachment_field_label: row.get(7)?,
-                            attachment_field_storage_name: row.get(8)?,
-                        })
-                    },
-                )?;
-
-                Ok(attachment)
-            })
-        })
-        .await;
-
-    match database_result {
-        Ok(Ok(attachment)) => Ok(attachment),
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => {
-            Err(SqliteError::NotFound)
-        }
-
-        Ok(Err(_)) => Err(SqliteError::SqliteDatabaseError),
-        Err(_) => Err(SqliteError::JoinError),
-    }
-}
-
-async fn execute_delete_attachment_metadata(
-    entry_uid: String,
-    attachment_uid: String,
-    base_revision: i64,
-    actor_uid: String,
-) -> Result<i64, SqliteError> {
-    let database_result =
-        tokio::task::spawn_blocking(move || -> Result<i64, SqliteDatabaseError> {
-            with_sql_write(|connection| {
-                ensure_mx_record_schema(connection)?;
-                ensure_record_collaboration_schema(connection)?;
-                let transaction = rusqlite::Transaction::new_unchecked(
-                    connection,
-                    rusqlite::TransactionBehavior::Immediate,
-                )?;
-                let level=crate::api::mx::privacy::level(&transaction,&actor_uid)?;
-                let field:String=transaction.query_row("SELECT COALESCE(attachment_field_uid,'') FROM mx_attachments WHERE uid=?1 AND entry_uid=?2",params![attachment_uid,entry_uid],|r|r.get(0))?;
-                let module:String=transaction.query_row("SELECT module_uid FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",[&entry_uid],|r|r.get(0))?;
-                if level>1 || !module_can_for_user(&transaction,&module,&actor_uid,level,"delete")? || !module_can_for_user(&transaction,&module,&actor_uid,level,"attachments")? {return Err(rusqlite::Error::InvalidParameterName("Attachment permissions changed. No attachment was removed.".into()));}
-                if !crate::api::mx::privacy::field_record_allowed(&transaction,&entry_uid,&field,&actor_uid,level)? {return Err(rusqlite::Error::InvalidParameterName("Attachment access changed. No attachment was removed.".into()));}
-                let current_revision: i64 = transaction.query_row(
-                    "SELECT revision FROM mx_records WHERE uid=?1 AND deleted_at IS NULL",
-                    params![entry_uid],
-                    |row| row.get(0),
-                )?;
-                if base_revision < 1 || base_revision > current_revision {
-                    return Err(rusqlite::Error::InvalidParameterName("invalid attachment base revision".to_string()));
-                }
-                let affected = transaction.execute(
-                    r#"
-                        DELETE FROM mx_attachments
-                        WHERE uid = ?1
-                          AND entry_uid = ?2
-                        "#,
-                    params![attachment_uid, entry_uid,],
-                )?;
-
-                if affected == 0 {
-                    return Err(rusqlite::Error::QueryReturnedNoRows);
-                }
-                let revision: i64 = transaction.query_row(
-                    "UPDATE mx_records SET revision=revision+1 WHERE uid=?1 AND deleted_at IS NULL RETURNING revision",
-                    params![entry_uid],
-                    |row| row.get(0),
-                )?;
-                transaction.commit()?;
-                Ok(revision)
-            })
-        })
-        .await;
-
-    match database_result {
-        Ok(Ok(revision)) => Ok(revision),
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => {
-            Err(SqliteError::NotFound)
-        }
-
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(_)))) => {
-            Err(SqliteError::Conflict)
-        }
-        Ok(Err(_)) => Err(SqliteError::SqliteDatabaseError),
-        Err(_) => Err(SqliteError::JoinError),
-    }
-}
-
 /* -------------------------------------------------------------------------- */
 /* Attachment operations                                                      */
 /* -------------------------------------------------------------------------- */
-
-pub async fn execute_upload_mx_attachment(
-    entry_uid: String,
-    attachment_field_uid: String,
-    file_name: String,
-    mime_type: String,
-    mut bytes: crate::api::upload_limits::UploadFile,
-    base_revision: i64,
-    actor_uid: String,
-    max_size: usize,
-) -> Result<(FileAttachment, i64), MxOperationError> {
-    if bytes.is_empty() {
-        return Err(MxOperationError::InvalidRequest(
-            "Attachment is empty.".to_string(),
-        ));
-    }
-
-    if max_size > 0 && bytes.len() > max_size {
-        return Err(MxOperationError::InvalidRequest(format!(
-            "Attachment exceeds the configured {} MiB MX limit.",
-            max_size / (1024 * 1024)
-        )));
-    }
-
-    // Filenames are unique inside one File Attachment field. Two different
-    // attachment fields may intentionally contain the same filename.
-    // This avoids silent N1 namespace collisions and remains backward compatible.
-    if execute_attachment_name_exists(
-        entry_uid.clone(),
-        attachment_field_uid.clone(),
-        file_name.clone(),
-    )
-    .await?
-    {
-        return Err(MxOperationError::InvalidRequest(format!(
-            "The record already has an attachment named '{file_name}'. Rename the new file or remove the old attachment first."
-        )));
-    }
-
-    let field_uid = attachment_field_uid.trim().to_string();
-    if field_uid.is_empty() {
-        return Err(MxOperationError::InvalidRequest(
-            "A File Attachment field is required for every upload.".to_string(),
-        ));
-    }
-
-    let field_uid_for_lookup = field_uid.clone();
-    let record_for_rules = entry_uid.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<_, SqliteDatabaseError> {
-        with_sql_connection(|connection| {
-            ensure_attachment_fields_schema(connection)?;
-            super::form_rules::validate_attachment(
-                connection,
-                &record_for_rules,
-                &field_uid_for_lookup,
-                Some(base_revision),
-            )?;
-            load_attachment_field_db(connection, &field_uid_for_lookup, true)
-        })
-    })
-    .await;
-
-    let field = match result {
-        Ok(Ok(Some(field))) => field,
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            return Err(MxOperationError::InvalidRequest(message));
-        }
-        Ok(Ok(None)) => {
-            return Err(MxOperationError::InvalidRequest(
-                "The selected File Attachment field does not exist or is archived.".to_string(),
-            ));
-        }
-        _ => {
-            return Err(MxOperationError::Sqlite(SqliteError::SqliteDatabaseError));
-        }
-    };
-
-    // Enforce single/multiple/max-files at the server, not only in the UI.
-    let field_uid_for_count = field.uid.clone();
-    let entry_for_count = entry_uid.clone();
-    let count_result = tokio::task::spawn_blocking(
-        move || -> Result<u64, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_attachment_fields_schema(connection)?;
-                let count: i64 = connection.query_row(
-                    "SELECT COUNT(*) FROM mx_attachments WHERE entry_uid=?1 AND attachment_field_uid=?2",
-                    params![entry_for_count, field_uid_for_count],
-                    |row| row.get(0),
-                )?;
-                Ok(count.max(0) as u64)
-            })
-        },
-    )
-    .await;
-    let current_count = match count_result {
-        Ok(Ok(value)) => value,
-        _ => {
-            return Err(MxOperationError::Sqlite(SqliteError::SqliteDatabaseError));
-        }
-    };
-
-    if !field.multiple && current_count >= 1 {
-        return Err(MxOperationError::InvalidRequest(format!(
-            "{} accepts only one file.",
-            field.label
-        )));
-    }
-    if let Some(max_files) = field.max_files
-        && current_count >= max_files
-    {
-        return Err(MxOperationError::InvalidRequest(format!(
-            "{} already contains the configured maximum of {} file(s).",
-            field.label, max_files
-        )));
-    }
-
-    let storage = match resolve_record_storage(entry_uid.clone()).await {
-        Ok(storage) => storage,
-        Err(StorageResolutionError::MissingFieldValue(label)) => {
-            return Err(MxOperationError::InvalidRequest(format!(
-                "N1 storage layout uses '{label}', but this record has no value for that field. Set the field before uploading attachments."
-            )));
-        }
-        Err(StorageResolutionError::NotFound) => {
-            return Err(MxOperationError::Sqlite(SqliteError::NotFound));
-        }
-        Err(StorageResolutionError::Database) => {
-            return Err(MxOperationError::Sqlite(SqliteError::SqliteDatabaseError));
-        }
-    };
-
-    // File Attachment fields become the final directory segment:
-    // records/<chosen field>/<optional chosen field>/<attachment field>/file.pdf
-    let directory_path = format!(
-        "{}/{}",
-        storage.directory_path.trim_end_matches('/'),
-        sanitize_namespace_component(&field.storage_name, "Attachments")
-    );
-
-    let upload_uid = Uuid::new_v4().to_string();
-    let logical_key = configured_attachment_object_key(&storage, &directory_path, &file_name);
-    // Each attempt owns its bytes. A loser may clean up ONLY its own object,
-    // never a shared filename that another concurrent request just committed.
-    // Existing stored keys are untouched; configured folders/prefixes remain.
-    let object_key = isolated_attachment_object_key(&logical_key, &upload_uid);
-    if execute_attachment_object_key_exists(object_key.clone()).await? {
-        return Err(MxOperationError::InvalidRequest(format!(
-            "N1 storage path collision for '{object_key}'. Add a unique filename prefix field, another folder field, or rename the file."
-        )));
-    }
-
-    let size = bytes.len() as u64;
-    let token = n1_access_token().await?;
-    n1_storage(&token)?
-        .upload_reader(&object_key, &mime_type, &mut bytes.file, size as usize)
-        .await?;
-
-    let attachment = FileAttachment {
-        uid: upload_uid,
-        file_name,
-        mime_type,
-        size,
-        object_key: object_key.clone(),
-        version_id: None,
-        attachment_field_uid: Some(field.uid.clone()),
-        attachment_field_label: Some(field.label.clone()),
-        attachment_field_storage_name: Some(field.storage_name.clone()),
-    };
-
-    let revision =
-        match execute_insert_attachment(entry_uid, attachment.clone(), base_revision, actor_uid)
-            .await
-        {
-            Ok(revision) => revision,
-            Err(error) => {
-                let _ = n1_soft_delete(&object_key).await;
-                return Err(error);
-            }
-        };
-
-    Ok((attachment, revision))
-}
-
-pub async fn execute_delete_mx_attachment(
-    entry_uid: String,
-    attachment_uid: String,
-    base_revision: i64,
-    actor_uid: String,
-) -> Result<i64, MxOperationError> {
-    let attachment = execute_get_attachment(entry_uid.clone(), attachment_uid.clone()).await?;
-
-    n1_soft_delete(&attachment.object_key).await?;
-
-    match execute_delete_attachment_metadata(entry_uid, attachment_uid, base_revision, actor_uid)
-        .await
-    {
-        Ok(revision) => Ok(revision),
-        Err(error) => {
-            let _ = n1_recover(&attachment.object_key).await;
-            Err(MxOperationError::Sqlite(error))
-        }
-    }
-}
 
 /* -------------------------------------------------------------------------- */
 /* Update entry + keep N1 console hierarchy synchronized                      */
@@ -2426,550 +1826,4 @@ pub async fn list_mx_records(claims: Claims, Query(query): Query<MxListQuery>) -
 
         Err(error) => map_mx_error(MxOperationError::Sqlite(error)),
     }
-}
-
-async fn upload_mx_attachments_inner(
-    entry_uid: String,
-    attachment_field_uid: String,
-    actor_uid: String,
-    module_uid: String,
-    limit: crate::api::upload_limits::UploadLimit,
-    mut multipart: Multipart,
-) -> Response {
-    let mut uploaded: Vec<FileAttachment> = Vec::new();
-    let mut record_revision = 1_i64;
-    let mut base_revision: Option<i64> = None;
-
-    loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(field)) => field,
-            Ok(None) => break,
-            Err(error) => {
-                return api_json(
-                    error.status(),
-                    json!({"response": format!("Invalid multipart upload: {error}")}),
-                );
-            }
-        };
-
-        if field.name() == Some("base_revision") {
-            let mut field = field;
-            let mut value = Vec::new();
-            while let Ok(Some(chunk)) = field.chunk().await {
-                if value.len() + chunk.len() > 32 {
-                    return api_json(
-                        StatusCode::BAD_REQUEST,
-                        json!({"response":"The record revision is invalid."}),
-                    );
-                }
-                value.extend_from_slice(&chunk);
-            }
-            base_revision = std::str::from_utf8(&value)
-                .ok()
-                .and_then(|value| value.parse::<i64>().ok());
-            continue;
-        }
-        if field.name() != Some("files") {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"Use base_revision followed by files in the attachment request."}),
-            );
-        }
-        let Some(upload_base_revision) = base_revision else {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"The loaded record revision is required before uploading attachments."}),
-            );
-        };
-
-        let file_name = field
-            .file_name()
-            .map(str::to_string)
-            .unwrap_or_else(|| "attachment.bin".to_string());
-        let mime_type = field
-            .content_type()
-            .map(str::to_string)
-            .unwrap_or_else(|| "application/octet-stream".to_string());
-        let bytes = match crate::api::upload_limits::read_file(field, Extension(limit)).await {
-            Ok(bytes) => bytes,
-            Err(response) => return response,
-        };
-
-        match execute_upload_mx_attachment(
-            entry_uid.clone(),
-            attachment_field_uid.clone(),
-            file_name,
-            mime_type,
-            bytes,
-            upload_base_revision,
-            actor_uid.clone(),
-            limit.bytes,
-        )
-        .await
-        {
-            Ok((attachment, revision)) => {
-                record_revision = revision;
-                uploaded.push(attachment);
-            }
-            Err(error) => return map_mx_error(error),
-        }
-    }
-
-    if uploaded.is_empty() {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"No files were provided. Multipart field name must be 'files'."}),
-        );
-    }
-
-    for attachment in &uploaded {
-        publish_live_event(
-            "attachment.created",
-            Some(&actor_uid),
-            json!({
-                "record_uid": entry_uid,
-                "attachment_field_uid": attachment.attachment_field_uid,
-                "attachment_uid": attachment.uid,
-                "file_name": attachment.file_name,
-                "size": attachment.size,
-            }),
-        );
-    }
-    capture_record_lifecycle_event(entry_uid.clone(), actor_uid.clone(), "attachments_added").await;
-    for attachment in &uploaded {
-        tokio::spawn(notify_module_readers(
-            module_uid.clone(),
-            actor_uid.clone(),
-            "attachment.received".to_string(),
-            "Attachment received".to_string(),
-            format!(
-                "{} was attached to a record you can access.",
-                attachment.file_name
-            ),
-            entry_uid.clone(),
-            json!({"record_uid":entry_uid,"module_uid":module_uid,"attachment_uid":attachment.uid,"attachment_field_uid":attachment.attachment_field_uid,"file_name":attachment.file_name}),
-        ));
-    }
-
-    api_json(
-        StatusCode::CREATED,
-        json!({"attachments":uploaded,"record_revision":record_revision}),
-    )
-}
-
-pub async fn upload_mx_attachment_field(
-    claims: Claims,
-    Path((entry_uid, attachment_field_uid)): Path<(String, String)>,
-    Extension(limit): Extension<crate::api::upload_limits::UploadLimit>,
-    multipart: Multipart,
-) -> Response {
-    if !claims.can_write_records() {
-        return mx_access_denied();
-    }
-    if !attachment_privacy(
-        entry_uid.clone(),
-        attachment_field_uid.clone(),
-        true,
-        claims.uid.clone(),
-        claims.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-    let Some(module_uid) = record_module_permission(
-        entry_uid.clone(),
-        claims.uid.clone(),
-        claims.access_level,
-        "update",
-    )
-    .await
-    else {
-        return mx_access_denied();
-    };
-    if !attachment_field_belongs_to_module(attachment_field_uid.clone(), module_uid.clone()).await {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"the attachment field does not belong to this record module"}),
-        );
-    }
-    upload_mx_attachments_inner(
-        entry_uid,
-        attachment_field_uid,
-        claims.uid,
-        module_uid,
-        limit,
-        multipart,
-    )
-    .await
-}
-
-pub async fn delete_mx_attachment(
-    claims: Claims,
-    Path((entry_uid, attachment_uid)): Path<(String, String)>,
-    Query(query): Query<AttachmentMutationQuery>,
-) -> Response {
-    if !attachment_privacy(
-        entry_uid.clone(),
-        attachment_uid.clone(),
-        false,
-        claims.uid.clone(),
-        claims.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-    if !claims.can_delete_records()
-        || record_module_permission(
-            entry_uid.clone(),
-            claims.uid.clone(),
-            claims.access_level,
-            "delete",
-        )
-        .await
-        .is_none()
-    {
-        return mx_access_denied();
-    }
-
-    let record_uid = entry_uid.clone();
-    let deleted_attachment_uid = attachment_uid.clone();
-
-    match execute_delete_mx_attachment(
-        entry_uid,
-        attachment_uid,
-        query.base_revision,
-        claims.uid.clone(),
-    )
-    .await
-    {
-        Ok(record_revision) => {
-            capture_record_lifecycle_event(
-                record_uid.clone(),
-                claims.uid.clone(),
-                "attachment_deleted",
-            )
-            .await;
-            publish_live_event(
-                "attachment.deleted",
-                Some(&claims.uid),
-                json!({
-                    "record_uid": record_uid,
-                    "attachment_uid": deleted_attachment_uid,
-                }),
-            );
-            api_json(
-                StatusCode::OK,
-                json!({"response":"attachment deleted","record_revision":record_revision}),
-            )
-        }
-
-        Err(MxOperationError::Sqlite(SqliteError::NotFound)) => api_json(
-            StatusCode::CONFLICT,
-            json!({"error":"attachment_conflict","response":"This attachment was already removed or changed by another user. Refresh the record and try again."}),
-        ),
-        Err(error) => map_mx_error(error),
-    }
-}
-
-pub async fn issue_mx_attachment_preview_ticket(
-    claims: Claims,
-    Path((record_uid, attachment_uid)): Path<(String, String)>,
-) -> Response {
-    if !attachment_privacy(
-        record_uid.clone(),
-        attachment_uid.clone(),
-        false,
-        claims.uid.clone(),
-        claims.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-    if !claims.can_read_records()
-        || record_module_permission(
-            record_uid.clone(),
-            claims.uid.clone(),
-            claims.access_level,
-            "read",
-        )
-        .await
-        .is_none()
-    {
-        return mx_access_denied();
-    }
-
-    let attachment = match execute_get_attachment(record_uid.clone(), attachment_uid.clone()).await
-    {
-        Ok(attachment) => attachment,
-        Err(error) => {
-            return map_mx_error(MxOperationError::Sqlite(error));
-        }
-    };
-
-    let ticket = Uuid::new_v4().to_string();
-    let expires_at = Instant::now() + RECORD_MEDIA_TICKET_TTL;
-    if let Ok(mut tickets) = record_media_tickets().lock() {
-        let now = Instant::now();
-        tickets.retain(|_, item| item.expires_at > now);
-        tickets.insert(
-            ticket.clone(),
-            RecordMediaTicket {
-                record_uid,
-                attachment_uid,
-                user_uid: claims.uid,
-                access_level: claims.access_level,
-                expires_at,
-            },
-        );
-    } else {
-        return api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"preview ticket service is unavailable"}),
-        );
-    }
-
-    api_json(
-        StatusCode::CREATED,
-        json!({
-            "url": format!("/mx/v1/records/media/{ticket}"),
-            "file_name": attachment.file_name,
-            "mime_type": attachment.mime_type,
-            "expires_in_seconds": RECORD_MEDIA_TICKET_TTL.as_secs(),
-        }),
-    )
-}
-
-async fn stream_record_attachment_bytes(
-    attachment: FileAttachment,
-    headers: &HeaderMap,
-) -> Response {
-    let requested_range = headers.get(RANGE).and_then(|value| value.to_str().ok());
-    let upstream = match n1_stream(&attachment.object_key, requested_range).await {
-        Ok(response) => response,
-        Err(error) => return map_mx_error(error),
-    };
-    let status = upstream.status();
-    let upstream_headers = upstream.headers().clone();
-    let mut response = Response::new(Body::from_stream(upstream.bytes_stream()));
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_str(&attachment.mime_type)
-            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
-    );
-    response.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=300"),
-    );
-    for header in [
-        ACCEPT_RANGES,
-        CONTENT_RANGE,
-        CONTENT_LENGTH,
-        ETAG,
-        LAST_MODIFIED,
-    ] {
-        if let Some(value) = upstream_headers.get(&header).cloned() {
-            response.headers_mut().insert(header, value);
-        }
-    }
-    let safe_name = attachment.file_name.replace('"', "_");
-    if let Ok(value) = HeaderValue::from_str(&format!("inline; filename=\"{safe_name}\"")) {
-        response.headers_mut().insert(CONTENT_DISPOSITION, value);
-    }
-    response
-}
-
-pub async fn stream_mx_attachment(Path(ticket): Path<String>, headers: HeaderMap) -> Response {
-    let ticket_data = if let Ok(mut tickets) = record_media_tickets().lock() {
-        let now = Instant::now();
-        tickets.retain(|_, item| item.expires_at > now);
-        tickets.get_mut(&ticket).map(|item| {
-            item.expires_at = now + RECORD_MEDIA_TICKET_TTL;
-            item.clone()
-        })
-    } else {
-        None
-    };
-    let Some(ticket_data) = ticket_data else {
-        return api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"preview link expired; reopen the file"}),
-        );
-    };
-    if !attachment_privacy(
-        ticket_data.record_uid.clone(),
-        ticket_data.attachment_uid.clone(),
-        false,
-        ticket_data.user_uid.clone(),
-        ticket_data.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-
-    if record_module_permission(
-        ticket_data.record_uid.clone(),
-        ticket_data.user_uid.clone(),
-        ticket_data.access_level,
-        "read",
-    )
-    .await
-    .is_none()
-    {
-        return mx_access_denied();
-    }
-    let attachment =
-        match execute_get_attachment(ticket_data.record_uid, ticket_data.attachment_uid).await {
-            Ok(attachment) => attachment,
-            Err(error) => return map_mx_error(MxOperationError::Sqlite(error)),
-        };
-    stream_record_attachment_bytes(attachment, &headers).await
-}
-
-pub async fn preview_mx_attachment(
-    claims: Claims,
-    Path((entry_uid, attachment_uid)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    if !attachment_privacy(
-        entry_uid.clone(),
-        attachment_uid.clone(),
-        false,
-        claims.uid.clone(),
-        claims.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-    if !claims.can_read_records()
-        || record_module_permission(
-            entry_uid.clone(),
-            claims.uid.clone(),
-            claims.access_level,
-            "read",
-        )
-        .await
-        .is_none()
-    {
-        return mx_access_denied();
-    }
-
-    let attachment = match execute_get_attachment(entry_uid, attachment_uid).await {
-        Ok(attachment) => attachment,
-
-        Err(error) => {
-            return map_mx_error(MxOperationError::Sqlite(error));
-        }
-    };
-
-    if office_preview_supported(&attachment.file_name) {
-        if let Err(error) = check_office_preview_size(attachment.size) {
-            return api_json(StatusCode::UNPROCESSABLE_ENTITY, json!({"response":error}));
-        }
-        let original_bytes = match n1_download(&attachment.object_key, &attachment.file_name).await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                return map_mx_error(error);
-            }
-        };
-        let attachment_for_preview = attachment.clone();
-
-        let preview_result =
-            generate_office_pdf_preview(attachment_for_preview, original_bytes).await;
-
-        let pdf_bytes = match preview_result {
-            Ok(bytes) => bytes,
-
-            Err(error) => {
-                crate::report_error!(&error, "preview", "preview_mx_attachment()");
-
-                return api_json(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    json!({
-                        "response": error
-                    }),
-                );
-            }
-        };
-
-        let preview_name = attachment
-            .file_name
-            .rsplit_once('.')
-            .map(|(stem, _)| format!("{stem}.pdf"))
-            .unwrap_or_else(|| format!("{}.pdf", attachment.file_name));
-
-        return inline_attachment_response(pdf_bytes, "application/pdf", &preview_name);
-    }
-
-    stream_record_attachment_bytes(attachment, &headers).await
-}
-
-pub async fn download_mx_attachment(
-    claims: Claims,
-    Path((entry_uid, attachment_uid)): Path<(String, String)>,
-) -> Response {
-    if !attachment_privacy(
-        entry_uid.clone(),
-        attachment_uid.clone(),
-        false,
-        claims.uid.clone(),
-        claims.access_level,
-    )
-    .await
-    {
-        return mx_access_denied();
-    }
-    if !claims.can_read_records()
-        || record_module_permission(
-            entry_uid.clone(),
-            claims.uid.clone(),
-            claims.access_level,
-            "read",
-        )
-        .await
-        .is_none()
-    {
-        return mx_access_denied();
-    }
-
-    let attachment = match execute_get_attachment(entry_uid, attachment_uid).await {
-        Ok(attachment) => attachment,
-
-        Err(error) => {
-            return map_mx_error(MxOperationError::Sqlite(error));
-        }
-    };
-
-    let bytes = match n1_download(&attachment.object_key, &attachment.file_name).await {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            return map_mx_error(error);
-        }
-    };
-
-    let safe_download_name = attachment.file_name.replace('"', "_");
-
-    let mut response = Response::new(Body::from(bytes));
-
-    *response.status_mut() = StatusCode::OK;
-
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_str(&attachment.mime_type)
-            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
-    );
-
-    if let Ok(value) =
-        HeaderValue::from_str(&format!("attachment; filename=\"{safe_download_name}\""))
-    {
-        response.headers_mut().insert(CONTENT_DISPOSITION, value);
-    }
-
-    response
 }

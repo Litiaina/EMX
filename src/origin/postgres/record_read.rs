@@ -2,7 +2,7 @@
 //! cursor or saved relationship: each read uses current PostgreSQL authority.
 use super::{
     Database, Error, Result,
-    accounts::actor,
+    accounts::read_actor,
     modules::can,
     query,
     records::{values, visible},
@@ -364,7 +364,8 @@ pub(super) async fn present(
     if let Some(labels) = labels.as_object_mut() {
         labels.retain(|k, _| !hidden.contains(k));
     }
-    let mut result = json!({"uid":uid,"revision":revision,"values":entries,"attached_files":[],"restricted_fields":hidden,"creator_uid":creator});
+    let attachments = super::files::visible_files(tx, claims, module, uid, &creator).await?;
+    let mut result = json!({"uid":uid,"revision":revision,"values":entries,"attached_files":attachments,"restricted_fields":hidden,"creator_uid":creator});
     if !labels.as_object().is_none_or(|m| m.is_empty()) {
         result["relationships"] = labels;
     }
@@ -379,10 +380,10 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         if !can(&mut tx, claims, module, "read").await? {
             return Err(Error::Forbidden);
         }

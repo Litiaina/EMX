@@ -242,15 +242,6 @@ where
     with_write_admission(operation, false)
 }
 
-/// Only for the outbox's bounded, atomic notification delivery slice. Shares
-/// the same connection and durable transactions; neither lane may monopolize it.
-pub(crate) fn with_sql_delivery<T, F>(operation: F) -> Result<T, SqliteDatabaseError>
-where
-    F: FnOnce(&Connection) -> rusqlite::Result<T>,
-{
-    with_write_admission(operation, true)
-}
-
 fn with_write_admission<T, F>(operation: F, delivery: bool) -> Result<T, SqliteDatabaseError>
 where
     F: FnOnce(&Connection) -> rusqlite::Result<T>,

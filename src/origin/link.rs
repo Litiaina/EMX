@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     path::Path,
-    sync::Arc,
+    sync::{Arc, Mutex as StdMutex},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -60,10 +60,35 @@ pub(crate) struct Client {
     tls: Option<Arc<rustls::ClientConfig>>,
     slots: Arc<Semaphore>,
     token: Mutex<Option<(String, Instant)>>,
+    idle: Arc<StdMutex<Vec<Idle>>>,
+}
+struct Idle {
+    client: N1NativeClient,
+    expires: Instant,
 }
 pub(crate) struct Connection {
-    client: N1NativeClient,
+    client: Option<N1NativeClient>,
+    idle: Arc<StdMutex<Vec<Idle>>>,
+    expires: Instant,
+    reusable: bool,
     _permit: OwnedSemaphorePermit,
+}
+impl Drop for Connection {
+    fn drop(&mut self) {
+        // A method poisons its lease BEFORE network I/O. Interrupted/cancelled
+        // frames and partial streams can never return to another request.
+        if self.reusable && self.expires > Instant::now() + Duration::from_secs(15) {
+            if let Some(client) = self.client.take() {
+                self.idle
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(Idle {
+                        client,
+                        expires: self.expires,
+                    });
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -174,6 +199,7 @@ impl Client {
             tls,
             slots: Arc::new(Semaphore::new(connections)),
             token: Mutex::new(None),
+            idle: Arc::new(StdMutex::new(Vec::new())),
         })
     }
     pub(crate) async fn connect(&self) -> Result<Connection, Error> {
@@ -182,19 +208,68 @@ impl Client {
                 .await
                 .map_err(|_| Error::Busy)?
                 .map_err(|_| Error::Busy)?;
+        loop {
+            let cached = { self.idle.lock().unwrap_or_else(|e| e.into_inner()).pop() };
+            let Some(mut cached) = cached else { break };
+            if cached.expires <= Instant::now() + Duration::from_secs(15) {
+                continue;
+            }
+            // Validate an idle socket with a read-only frame. A stale socket
+            // can be replaced here; no application mutation has been sent and
+            // no failed write is automatically replayed.
+            match tokio::time::timeout(Duration::from_secs(1), cached.client.control(Command::Ping))
+                .await
+            {
+                Ok(Ok(reply)) => {
+                    let ping = value(reply)?;
+                    if ping["noa"] != 2
+                        || ping["native_protocol"] != "n1/1"
+                        || ping["placement"] != "LINK-v1"
+                    {
+                        return Err(Error::Contract("idle peer is not N1 LINK native NOA v2"));
+                    }
+                    return Ok(self.lease(cached.client, permit, cached.expires));
+                }
+                Ok(Err(e @ NativeClientError::Native { .. })) => return Err(e.into()),
+                Ok(Err(_)) | Err(_) => break,
+            }
+        }
         let mut client = N1NativeClient::connect_with_tls(&self.url, self.tls.clone()).await?;
+        // The common cached-bearer path must not serialize every connection's
+        // network round trip behind the token-cache mutex. Only initial login
+        // or refresh needs that single-flight ownership.
+        let existing = {
+            let cache = self.token.lock().await;
+            cache
+                .as_ref()
+                .filter(|(_, expiry)| *expiry > Instant::now() + Duration::from_secs(15))
+                .map(|(token, expiry)| (token.clone(), *expiry))
+        };
+        if let Some((token, expiry)) = existing {
+            match client.auth_bearer(token.clone()).await {
+                Ok(_) => {
+                    return Ok(self.lease(client, permit, expiry));
+                }
+                Err(NativeClientError::Native { code, .. }) if code == "401" => {
+                    let mut cache = self.token.lock().await;
+                    // Another connection may already have refreshed it. An
+                    // old 401 must not invalidate that newer credential.
+                    if cache.as_ref().is_some_and(|(current, _)| *current == token) {
+                        *cache = None;
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         let mut cached = self.token.lock().await;
         if let Some((token, expiry)) = cached
             .as_ref()
             .filter(|(_, expiry)| *expiry > Instant::now() + Duration::from_secs(15))
         {
-            let _ = expiry;
+            let expiry = *expiry;
             match client.auth_bearer(token.clone()).await {
                 Ok(_) => {
-                    return Ok(Connection {
-                        client,
-                        _permit: permit,
-                    });
+                    return Ok(self.lease(client, permit, expiry));
                 }
                 Err(NativeClientError::Native { code, .. }) if code == "401" => {
                     *cached = None;
@@ -233,11 +308,23 @@ impl Client {
         if seconds <= 15 {
             return Err(Error::Contract("token expires too soon"));
         }
-        *cached = Some((token, Instant::now() + Duration::from_secs(seconds)));
-        Ok(Connection {
-            client,
+        let expiry = Instant::now() + Duration::from_secs(seconds);
+        *cached = Some((token, expiry));
+        Ok(self.lease(client, permit, expiry))
+    }
+    fn lease(
+        &self,
+        client: N1NativeClient,
+        permit: OwnedSemaphorePermit,
+        expires: Instant,
+    ) -> Connection {
+        Connection {
+            client: Some(client),
+            idle: self.idle.clone(),
+            expires,
+            reusable: true,
             _permit: permit,
-        })
+        }
     }
     pub(crate) async fn inspect(&self) -> Result<Value, Error> {
         let mut connection = self.connect().await?;
@@ -261,7 +348,29 @@ fn value(response: Response) -> Result<Value, Error> {
 }
 impl Connection {
     pub(crate) async fn control(&mut self, command: Command) -> Result<Value, Error> {
-        value(self.client.control(command).await?)
+        self.reusable = false;
+        let response = self
+            .client
+            .as_mut()
+            .expect("native connection owns its client")
+            .control(command)
+            .await;
+        match response {
+            Ok(response) => {
+                let result = value(response);
+                self.reusable = result.is_ok();
+                result
+            }
+            Err(e @ NativeClientError::Native { .. }) => {
+                // The pinned SDK verifies ID, zero body length and complete
+                // error framing before returning Native. Auth failures discard
+                // this session; other complete control refusals retain framing.
+                self.reusable =
+                    matches!(&e,NativeClientError::Native{code,..} if code!="401"&&code!="403");
+                Err(e.into())
+            }
+            Err(e) => Err(e.into()),
+        }
     }
     pub(crate) async fn begin(
         &mut self,
@@ -279,6 +388,7 @@ impl Connection {
                 ttl_seconds: 7 * 86400,
             })
             .await?;
+        self.reusable = false;
         let upload: Upload =
             serde_json::from_value(result).map_err(|_| Error::Contract("invalid allocation"))?;
         let identity = n1_link::ObjectKey::inspect(&upload.object_key)
@@ -294,6 +404,7 @@ impl Connection {
                 "allocation differs from requested durable geometry",
             ));
         }
+        self.reusable = true;
         Ok(upload)
     }
     pub(crate) async fn write<R: AsyncRead + Unpin>(
@@ -312,8 +423,11 @@ impl Connection {
             .total_bytes
             .saturating_sub(offset)
             .min(upload.part_bytes);
+        self.reusable = false;
         let result = value(
             self.client
+                .as_mut()
+                .expect("native connection owns its client")
                 .write_at(upload.object_key.clone(), offset, length, source)
                 .await?,
         )?;
@@ -322,6 +436,7 @@ impl Connection {
                 "part acknowledgement differs from submitted offset",
             ));
         }
+        self.reusable = true;
         Ok(())
     }
     pub(crate) async fn finalize(&mut self, upload: &Upload) -> Result<(), Error> {
@@ -330,11 +445,13 @@ impl Connection {
                 object_key: upload.object_key.clone(),
             })
             .await?;
+        self.reusable = false;
         if result["object_key"].as_str() != Some(upload.object_key.as_str())
             || result["total_bytes"].as_u64() != Some(upload.total_bytes)
         {
             return Err(Error::Contract("finalization identity or length mismatch"));
         }
+        self.reusable = true;
         Ok(())
     }
     pub(crate) async fn download<W: AsyncWrite + Unpin>(
@@ -344,10 +461,14 @@ impl Connection {
         length: Option<u64>,
         destination: &mut W,
     ) -> Result<u64, Error> {
+        self.reusable = false;
         let (_, bytes) = self
             .client
+            .as_mut()
+            .expect("native connection owns its client")
             .download(key, offset, length, destination)
             .await?;
+        self.reusable = true;
         Ok(bytes)
     }
     pub(crate) async fn purge(&mut self, key: String) -> Result<(), Error> {

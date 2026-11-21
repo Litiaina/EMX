@@ -1,4 +1,4 @@
-use super::{Database, Error, Result, accounts::actor, modules::can, query, schema};
+use super::{Database, Error, Result, accounts::read_actor, modules::can, query, schema};
 use crate::{api::mx::privacy, middleware::auth::Claims};
 use serde_json::{Value, json};
 use sqlx_core::{row::Row, transaction::Transaction, types::Json};
@@ -9,7 +9,7 @@ async fn admission(
     module: &str,
     uid: &str,
 ) -> Result<String> {
-    actor(tx, claims, false).await?;
+    read_actor(tx, claims).await?;
     if !can(tx, claims, module, "read").await? {
         return Err(Error::Forbidden);
     }
@@ -33,7 +33,7 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
         admission(&mut tx, claims, module, uid).await?;
@@ -52,7 +52,7 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
         let creator = admission(&mut tx, claims, module, uid).await?;
@@ -66,6 +66,17 @@ impl Database {
         );
         if let Some(v) = snapshot["values"].as_object_mut() {
             v.retain(|key, _| !hidden.contains(key));
+        }
+        let fields = schema::fields(&mut tx, module, true).await?;
+        let attachments_allowed = can(&mut tx, claims, module, "attachments").await?;
+        if let Some(files) = snapshot["attachments"].as_array_mut() {
+            files.retain(|v| {
+                attachments_allowed
+                    && fields.iter().any(|f| {
+                        v["attachment_field_uid"] == f.uid
+                            && privacy::field_allowed(f, creator == claims.uid, claims.access_level)
+                    })
+            });
         }
         let value = json!({"uid":version,"record_uid":uid,"module_uid":module,"version":r.try_get::<i64,_>("version_no")?,"event":r.try_get::<String,_>("event")?,"actor_uid":r.try_get::<String,_>("actor_uid")?,"actor_name":r.try_get::<String,_>("actor_name")?,"created_at":r.try_get::<i64,_>("created_at")?,"values":snapshot["values"],"attachments":snapshot["attachments"],"restricted_fields":hidden,"creator_uid":creator});
         tx.commit().await?;

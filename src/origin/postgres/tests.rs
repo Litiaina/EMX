@@ -157,6 +157,26 @@ async fn real_postgres_federation_concurrency_and_failure_boundaries() {
     );
     let node_a = node(&db, 1, 100_000_000).await;
     let node_b = node(&db, 2, 100_000_000).await;
+    let first = node_a.min(node_b);
+    let mut busy = db.pool.begin().await.unwrap();
+    query("SELECT node_uid FROM mx_origin.storage_pools WHERE node_uid=$1 FOR UPDATE")
+        .bind(first)
+        .fetch_one(&mut *busy)
+        .await
+        .unwrap();
+    let independent = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        other.reserve(Uuid::new_v4(), "unlocked-owner-probe", 1, "text/plain"),
+    )
+    .await
+    .expect("an independent eligible pool must not queue behind a locked owner")
+    .unwrap();
+    assert_ne!(independent.node_uid, first);
+    busy.rollback().await.unwrap();
+    other
+        .abandon_unallocated(independent.uid, independent.revision)
+        .await
+        .unwrap();
     let cloned = Uuid::new_v4();
     db.register_node(&NodeSpec {
         uid: cloned,

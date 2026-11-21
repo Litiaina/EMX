@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+origin_repo=$(git rev-parse --show-toplevel)
+cd "$origin_repo"
+if ! git diff --quiet || ! git diff --cached --quiet ||
+    [ -n "$(git ls-files --others --exclude-standard)" ]; then
+    echo "Origin push refused: verify a committed, clean source tree, not different local source." >&2
+    exit 1
+fi
+origin_artifacts=${MX_ORIGIN_QUALITY_ARTIFACTS:-$(git config --get mxorigin.qualityArtifacts || true)}
+if [ -z "$origin_artifacts" ]; then
+    echo "Origin push refused: configure MX_ORIGIN_QUALITY_ARTIFACTS on the build/test disk." >&2
+    exit 1
+fi
+origin_cargo=${MX_ORIGIN_QUALITY_CARGO:-$(git config --get mxorigin.qualityCargo || true)}
+if [ -z "$origin_cargo" ]; then origin_cargo=cargo; fi
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 deploy/check_origin_quality.py --artifacts "$origin_artifacts" --cargo "$origin_cargo"

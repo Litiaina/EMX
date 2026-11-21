@@ -54,13 +54,23 @@ configuration also use PostgreSQL with revision checks and transactional history
 Relationship pickers, previews and reverse links use the same native authority.
 The earlier SQLite catalogue remains a prototype, and unported business code
 still compiles with SQLite dependencies. It is not a runtime fallback.
-Recoverable record Trash and value-version restoration also use native PostgreSQL;
-historical file-reference handling remains explicitly held.
+Recoverable record Trash and version restoration also use native PostgreSQL.
+The [record-file port](docs/origin-files-verification.md) adds native attachment
+transfer, range/ticket access, retained historical references/restoration and
+configured folder/filename layouts, verified with 100 distinct file users.
 Workflow decisions, history and bounded queues also have native transactions,
 with exact snapshot/revision checks, retry receipts and pending notification intents.
 Operational books now have native exact-integer accounting/inventory transactions,
 immutable posting evidence, source snapshots, reversals and reservation handling.
-**File/storage-layout archive checks, file-bearing lifecycle, imports, notification delivery,
+The notification inbox, read receipts and bounded durable delivery jobs also use
+PostgreSQL. [Shared live delivery](docs/origin-live-verification.md) also has native
+ticket/replay/presence component tests with 100 real sockets in one process;
+separate-process and browser/desktop alert qualification remain required.
+Branding, profile photos and personalized sounds use native objects and
+[revision-bound asset metadata](docs/origin-assets-verification.md).
+The [compiler/push quality gate](docs/origin-compiler-quality.md) rejects warnings;
+it remains closed on the still-unconnected runtime components.
+**Imports, shared live multi-process/browser qualification,
 Collaboration, Drive, Office and other business/file workflows are not yet ported
 end-to-end. Multi-instance operation is not qualified.**
 Normal server startup and update execution are therefore held **before**

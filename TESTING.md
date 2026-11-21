@@ -6,6 +6,17 @@ and [current implementation status](docs/origin-status.md). All new build output
 fixtures, databases, browser profiles and reports belong on a verified mounted HDD,
 never in the source checkout or an unmounted mountpoint.
 
+The [compiler/push quality gate](docs/origin-compiler-quality.md) separately
+rejects warnings from executable **and** test targets. Passing tests alone is
+not permission to push warning-heavy source; the gate remains closed while
+unconnected runtime code emits diagnostics.
+
+The [22 November native workspace checkpoint](docs/origin-native-workspace-verification.md)
+records the current warning-free compiler result, latest-engine native suite and
+corrected fault rerun, scoped 100-user phases, frontend/browser checks and remaining
+migration gates. It supersedes earlier component build status without erasing
+failed runs or inherited evidence.
+
 The newer PostgreSQL/federation and automated first-deployment preparation work
 has separate [verification evidence](docs/origin-postgres-verification.md),
 [scope and qualification gates](docs/origin-federation.md) and
@@ -31,6 +42,34 @@ Pending notification intents are not proof of notification delivery or stateless
 The [operational books port](docs/origin-books-verification.md) additionally tests
 exact balances, simultaneous postings/reservations, compensations, immutable
 evidence, source approval/privacy, transactional retry and publication ordering.
+The [native inbox port](docs/origin-notifications-verification.md) adds bounded
+cross-pool delivery/restart, failure isolation, privacy, preferences and read
+receipts; it is not shared WebSocket/OS alert qualification.
+The [record-file port](docs/origin-files-verification.md) additionally verifies
+native attachments with 100 distinct accounts, two DML pools and two real native
+owners, current privacy, immutable history/restore, configured paths and actual
+lost-finalize replies. This remains component evidence, not whole-workspace proof.
+The [Drive verification](docs/origin-drive-verification.md) records real native
+resume, Office version saves, acknowledged cancellation/expiry, batch/copy/move,
+scoped sharing and historical reads against the newly rebuilt N1 engine. Its
+correctness checks are distinct from collaboration's retained 100-client failures
+and subsequent optimization runs; do not infer whole-workspace capacity from them.
+The [shared live port](docs/origin-live-verification.md) records 100 real sockets
+through two HTTP routers/independent PostgreSQL pools in one Rust process,
+including private delivery, replay and revocation. It is not separate-process,
+browser/OS or full-workspace qualification; failed attempts are retained.
+
+The [Origin Files workspace](docs/origin-files-workspace.md) has separate
+[feature evidence](docs/origin-files-workspace-verification.md): source-filtered
+folder/search pages, account overrides, native downloads and all-or-nothing ZIP
+exports. Run the opt-in PostgreSQL scenario
+`real_postgres_file_browser_isolation_export_tickets_and_source_revocation`
+only with the isolated fixture/credentials described in the report. The browser
+component test is `frontend/tests/origin-files.browser.mjs` (also
+`npm run test:origin:files`), requiring `TMPDIR`, `MX_TEST_CACHE_DIR` and
+`MX_ORIGIN_BROWSER_ARTIFACTS` on the designated HDD. It uses controlled API
+responses; it is not an end-to-end or load-test substitute. SFTP and WebDAV are
+not implemented, and ordinary Origin startup remains held.
 
 Origin's baseline is original MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 The results below are **inherited MX evidence**, not tests of Origin's direct N1

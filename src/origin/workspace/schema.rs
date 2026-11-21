@@ -23,6 +23,14 @@ pub(super) fn reply(status: StatusCode, value: Value) -> Response {
 }
 pub(super) fn failure(error: Error) -> Response {
     match error {
+        Error::Quota => reply(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({"response":"The owner's Drive quota would be exceeded. Empty Trash or contact your administrator."}),
+        ),
+        Error::Gone => reply(
+            StatusCode::GONE,
+            json!({"response":"This upload was cancelled or its destination permanently removed. It cannot be replayed as a new file."}),
+        ),
         Error::Duplicate(message) | Error::ConflictDetail(message) => {
             reply(StatusCode::CONFLICT, json!({"response":message}))
         }

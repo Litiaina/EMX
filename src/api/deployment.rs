@@ -1,30 +1,16 @@
-use axum::{
-    Json,
-    body::Body,
-    extract::Multipart,
-    http::StatusCode,
-    http::header::{CACHE_CONTROL, CONTENT_TYPE},
-    response::{IntoResponse, Response},
-};
+#[cfg(test)]
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-
-use crate::{
-    api::{
-        live::publish_live_event,
-        mx::handler::{n1_access_token, n1_download, n1_upload},
-    },
-    db::connector::{SqliteDatabaseError, with_sql_connection},
-    middleware::auth::Claims,
-};
+use serde_json::Value;
 
 const DEFAULT_PRIMARY: &str = "#c94128";
 const DEFAULT_SIDEBAR: &str = "#253429";
 const DEFAULT_DISPLAY_NAME: &str = "MX Origin";
 const DEFAULT_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
 const DEFAULT_LOGO_URL: &str = "images/system-icon.png";
+#[cfg(test)]
 const LEGACY_DGS_SUBTITLE: &str = "DGS Information System";
+#[cfg(test)]
 const IDENTITY_DEFAULTS_VERSION: i64 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,10 +136,7 @@ pub struct SaveDeploymentConfigRequest {
     pub config: Value,
 }
 
-fn api_json(status: StatusCode, body: Value) -> Response {
-    (status, Json(body)).into_response()
-}
-
+#[cfg(test)]
 fn deployment_table_has_column(
     connection: &Connection,
     column_name: &str,
@@ -166,6 +149,7 @@ fn deployment_table_has_column(
         .any(|name| name == column_name))
 }
 
+#[cfg(test)]
 pub(crate) fn ensure_deployment_schema(connection: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(connection) {
         return Ok(());
@@ -220,140 +204,7 @@ pub(crate) fn ensure_deployment_schema(connection: &Connection) -> rusqlite::Res
     Ok(())
 }
 
-fn logo_type(mime_type: &str, file_name: &str) -> Option<(&'static str, &'static str)> {
-    match (
-        mime_type.trim().to_ascii_lowercase().as_str(),
-        file_name.to_ascii_lowercase(),
-    ) {
-        ("image/png", _) => Some(("png", "image/png")),
-        ("image/jpeg", _) => Some(("jpg", "image/jpeg")),
-        ("image/webp", _) => Some(("webp", "image/webp")),
-        ("image/gif", _) => Some(("gif", "image/gif")),
-        (_, name) if name.ends_with(".png") => Some(("png", "image/png")),
-        (_, name) if name.ends_with(".jpg") || name.ends_with(".jpeg") => {
-            Some(("jpg", "image/jpeg"))
-        }
-        (_, name) if name.ends_with(".webp") => Some(("webp", "image/webp")),
-        (_, name) if name.ends_with(".gif") => Some(("gif", "image/gif")),
-        _ => None,
-    }
-}
-
-pub async fn upload_deployment_logo(claims: Claims, mut multipart: Multipart) -> Response {
-    if !claims.can_manage_accounts() {
-        return api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"administrator access is required"}),
-        );
-    }
-    let field = match multipart.next_field().await {
-        Ok(Some(field)) => field,
-        _ => {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"select a logo image to upload"}),
-            );
-        }
-    };
-    let file_name = field.file_name().unwrap_or("logo").to_string();
-    let supplied_type = field.content_type().unwrap_or("").to_string();
-    let Some((extension, mime_type)) = logo_type(&supplied_type, &file_name) else {
-        return api_json(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            json!({"response":"logo must be PNG, JPEG, WebP, or GIF"}),
-        );
-    };
-    let bytes = match field.bytes().await {
-        Ok(bytes) if !bytes.is_empty() && bytes.len() <= 5 * 1024 * 1024 => bytes.to_vec(),
-        Ok(_) => {
-            return api_json(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                json!({"response":"logo must be between 1 byte and 5 MiB"}),
-            );
-        }
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"logo upload could not be read"}),
-            );
-        }
-    };
-    let object_key = format!("__mx/branding/logo.{extension}");
-    let token = match n1_access_token().await {
-        Ok(token) => token,
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_GATEWAY,
-                json!({"response":"N1 is unavailable; the logo was not changed"}),
-            );
-        }
-    };
-    if n1_upload(&object_key, mime_type, bytes.clone(), &token)
-        .await
-        .is_err()
-    {
-        return api_json(
-            StatusCode::BAD_GATEWAY,
-            json!({"response":"N1 could not store the logo"}),
-        );
-    }
-    let actor_uid = claims.uid.clone();
-    let stored_key = object_key.clone();
-    let stored_name = file_name.clone();
-    let stored_type = mime_type.to_string();
-    let size = bytes.len() as i64;
-    let now = chrono::Utc::now().timestamp_millis();
-    let result = tokio::task::spawn_blocking(move || with_sql_connection(|connection| {
-        ensure_deployment_schema(connection)?;
-        let transaction = connection.unchecked_transaction()?;
-        transaction.execute(
-            "INSERT INTO mx_branding_assets(asset_key,object_key,file_name,mime_type,size,updated_at,updated_by) VALUES ('logo',?1,?2,?3,?4,?5,?6) ON CONFLICT(asset_key) DO UPDATE SET object_key=excluded.object_key,file_name=excluded.file_name,mime_type=excluded.mime_type,size=excluded.size,updated_at=excluded.updated_at,updated_by=excluded.updated_by",
-            params![stored_key,stored_name,stored_type,size,now,actor_uid],
-        )?;
-        let (revision, mut config, _) = read_config(&transaction)?;
-        config.branding.logo_url = format!("/mx/v1/deployment/logo?v={}", revision + 1);
-        transaction.execute("UPDATE mx_deployment_config SET revision=revision+1,config_json=?1,updated_at=?2 WHERE id=1",params![serde_json::to_string(&config).unwrap_or_default(),now])?;
-        transaction.commit()?;
-        Ok(config)
-    })).await;
-    match result {
-        Ok(Ok(config)) => {
-            publish_live_event(
-                "deployment.updated",
-                Some(&claims.uid),
-                json!({"branding":"logo"}),
-            );
-            api_json(
-                StatusCode::OK,
-                json!({"response":"logo uploaded to N1","logo_url":config.branding.logo_url,"config":config}),
-            )
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"logo was stored but its deployment metadata could not be saved"}),
-        ),
-    }
-}
-
-pub async fn get_deployment_logo() -> Response {
-    let result = tokio::task::spawn_blocking(move || with_sql_connection(|connection| {
-        ensure_deployment_schema(connection)?;
-        connection.query_row("SELECT object_key,file_name,mime_type FROM mx_branding_assets WHERE asset_key='logo'",[],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?)))
-    })).await;
-    let Ok(Ok((object_key, file_name, mime_type))) = result else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    match n1_download(&object_key, &file_name).await {
-        Ok(bytes) => Response::builder()
-            .status(StatusCode::OK)
-            .header(CONTENT_TYPE, mime_type)
-            .header(CACHE_CONTROL, "public, max-age=86400")
-            .body(Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        Err(_) => StatusCode::BAD_GATEWAY.into_response(),
-    }
-}
-
+#[cfg(test)]
 /// Remove the government-specific identity that shipped in pre-1.0 development
 /// builds. The version marker makes this a one-time data migration: once an
 /// installation has been checked, administrators remain free to configure any
@@ -538,6 +389,7 @@ pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig
     config
 }
 
+#[cfg(test)]
 pub(crate) fn read_config(
     connection: &Connection,
 ) -> rusqlite::Result<(i64, DeploymentConfig, i64)> {
@@ -554,118 +406,6 @@ pub(crate) fn read_config(
         .unwrap_or_default();
 
     Ok((revision, config, updated_at))
-}
-
-pub(crate) fn collaboration_message_page_size(connection: &Connection) -> rusqlite::Result<usize> {
-    let (_, config, _) = read_config(connection)?;
-    Ok(config.collaboration.message_page_size)
-}
-
-/// Public, non-secret deployment presentation configuration.
-///
-/// This endpoint is intentionally available before authentication so the
-/// login/bootstrap screen can use deployment branding and appearance.
-pub async fn get_deployment_config() -> Response {
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<(i64, DeploymentConfig, i64), SqliteDatabaseError> {
-            with_sql_connection(read_config)
-        },
-    )
-    .await;
-
-    match result {
-        Ok(Ok((revision, config, updated_at))) => api_json(
-            StatusCode::OK,
-            json!({
-                "revision": revision,
-                "config": config,
-                "updated_at": updated_at
-            }),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load deployment configuration"}),
-        ),
-    }
-}
-
-pub async fn save_deployment_config(
-    claims: Claims,
-    Json(request): Json<SaveDeploymentConfigRequest>,
-) -> Response {
-    if !claims.can_manage_accounts() {
-        return api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"administrator access is required"}),
-        );
-    }
-
-    let mut parsed = match serde_json::from_value::<DeploymentConfig>(request.config) {
-        Ok(config) => normalize_config(config),
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"invalid deployment configuration"}),
-            );
-        }
-    };
-
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<(i64, DeploymentConfig), SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_deployment_schema(connection)?;
-                let transaction = rusqlite::Transaction::new_unchecked(
-                    connection,
-                    rusqlite::TransactionBehavior::Immediate,
-                )?;
-                // Upload policy has its own revision-checked editor. A stale branding
-                // form (including older clients) must not erase the current limits.
-                parsed.uploads = read_config(&transaction)?.1.uploads;
-                let config_text = serde_json::to_string(&parsed).unwrap();
-                transaction.execute(
-                    r#"
-                    UPDATE mx_deployment_config
-                    SET revision = revision + 1,
-                        config_json = ?1,
-                        updated_at = CAST(STRFTIME('%s','now') AS INTEGER) * 1000
-                    WHERE id = 1
-                    "#,
-                    params![config_text],
-                )?;
-
-                let revision = transaction.query_row(
-                    "SELECT revision FROM mx_deployment_config WHERE id = 1",
-                    [],
-                    |row| row.get(0),
-                )?;
-                transaction.commit()?;
-                Ok((revision, parsed))
-            })
-        },
-    )
-    .await;
-
-    match result {
-        Ok(Ok((revision, parsed))) => {
-            publish_live_event(
-                "deployment.updated",
-                Some(&claims.uid),
-                json!({"revision": revision}),
-            );
-            api_json(
-                StatusCode::OK,
-                json!({
-                    "response":"deployment configuration saved",
-                    "revision":revision,
-                    "config":parsed
-                }),
-            )
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to save deployment configuration"}),
-        ),
-    }
 }
 
 #[cfg(test)]
@@ -690,10 +430,12 @@ mod tests {
             saved.appearance.primary_color = primary.into();
             saved.appearance.sidebar_color = sidebar.into();
             saved.appearance.radius = "rounded".into();
-            connection.execute(
-                "UPDATE mx_deployment_config SET revision=7,config_json=?1 WHERE id=1",
-                [serde_json::to_string(&saved).unwrap()],
-            ).unwrap();
+            connection
+                .execute(
+                    "UPDATE mx_deployment_config SET revision=7,config_json=?1 WHERE id=1",
+                    [serde_json::to_string(&saved).unwrap()],
+                )
+                .unwrap();
             ensure_deployment_schema(&connection).unwrap();
             let (revision, actual, _) = read_config(&connection).unwrap();
             assert_eq!(revision, 7);

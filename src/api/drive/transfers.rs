@@ -1,7 +1,5 @@
 //! Atomic, payload-bound file-manager transfers; never download bytes to copy.
-use super::{Error, store, write_database};
-use crate::middleware::auth::Claims;
-use axum::{Json, extract::Path};
+use super::store;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,31 +17,12 @@ pub(super) struct Transfer {
     parent_uid: Option<String>,
     items: Vec<Source>,
 }
-pub(super) async fn transfer(
-    claims: Claims,
-    Json(input): Json<Transfer>,
-) -> Result<Json<Value>, Error> {
-    let default_quota = crate::config::load_config::CONFIG.drive.quota_mb as i64 * 1024 * 1024;
-    Ok(Json(
-        write_database(move |c| apply(c, &claims.uid, input, default_quota)).await?,
-    ))
-}
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Restore {
     operation_uid: String,
     base_revision: i64,
     version_uid: String,
-}
-pub(super) async fn restore(
-    claims: Claims,
-    Path(uid): Path<String>,
-    Json(input): Json<Restore>,
-) -> Result<Json<Value>, Error> {
-    let default = crate::config::load_config::CONFIG.drive.quota_mb as i64 * 1024 * 1024;
-    Ok(Json(
-        write_database(move |c| restore_version(c, &claims.uid, &uid, input, default)).await?,
-    ))
 }
 fn restore_version(
     c: &Connection,

@@ -2,7 +2,7 @@
 //! with record mutations, never a global queue for normal record writes.
 use super::{
     Database, Error, Result,
-    accounts::actor,
+    accounts::{actor, read_actor},
     modules::{can, event},
     query,
 };
@@ -241,10 +241,10 @@ impl Database {
     ) -> Result<SchemaResponse> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         let exists: bool =
             query("SELECT EXISTS(SELECT 1 FROM mx_workspace.modules WHERE uid=$1) AS present")
                 .bind(module)

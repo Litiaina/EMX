@@ -2,7 +2,7 @@
 //! applies current PostgreSQL grants and record/field visibility before paging.
 use super::{
     Database, Error, Result,
-    accounts::actor,
+    accounts::read_actor,
     modules::can,
     query,
     records::{values, visible},
@@ -55,10 +55,10 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         let (_, f) = field(&mut tx, claims, uid).await?;
         let target = f.config["target_module_uid"].as_str().unwrap_or("");
         if !can(&mut tx, claims, target, "read").await? {
@@ -90,16 +90,16 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         let (module, f) = field(&mut tx, claims, uid).await?;
         let fields = schema::fields(&mut tx, &module, false).await?;
         let mut changes = BTreeMap::from([(f.key.clone(), value.clone())]);
         // Reuse the native selection/auto-fill transaction rules without writing
         // a synthetic record or using a scratch compatibility database.
-        super::records::linked_changes(&mut tx, claims, &fields, &mut changes)
+        super::records::preview_linked_changes(&mut tx, claims, &fields, &mut changes)
             .await
             .map_err(|e| match e {
                 Error::Validation(s)
@@ -163,10 +163,10 @@ impl Database {
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        actor(&mut tx, claims, false).await?;
+        read_actor(&mut tx, claims).await?;
         if !can(&mut tx, claims, module, "read").await? {
             return Err(Error::Forbidden);
         }

@@ -5,7 +5,7 @@ use axum::response::{Html, IntoResponse};
 use axum::routing::{any, delete, get, patch, post, put};
 use tower_http::cors::{Any, CorsLayer};
 
-use crate::api::account::handler::{delete_profile_photo, get_profile_photo, upload_profile_photo};
+use crate::origin::workspace::assets::{delete_profile_photo, get_profile_photo, upload_profile_photo};
 use crate::api::admin::handler::execute_query;
 use crate::origin::workspace::accounts::{
     admin_reset_user_password, admin_reset_user_security, begin_totp_enrollment,
@@ -14,7 +14,7 @@ use crate::origin::workspace::accounts::{
     modify_user, regenerate_recovery_codes, update_profile,
 };
 
-use crate::api::mx::handler::{
+use crate::origin::workspace::files::{
     delete_mx_attachment, download_mx_attachment, issue_mx_attachment_preview_ticket,
     preview_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
 };
@@ -38,7 +38,7 @@ use crate::origin::workspace::schema::{
     update_schema_order, update_system_schema_field,
 };
 
-use crate::api::mx::storage::{
+use crate::origin::workspace::storage_layout::{
     get_module_storage_layout, get_storage_layout, update_module_storage_layout,
     update_storage_layout,
 };
@@ -48,22 +48,19 @@ use crate::api::calls::{
     get_call_state, join_call, leave_call, list_active_calls, relay_call_signal,
     update_call_participant,
 };
-use crate::api::collaboration::{
+use crate::origin::workspace::conversations::{
     add_channel_member, create_channel, create_direct_channel, delete_message,
-    download_message_file, edit_message, issue_message_file_preview_ticket, list_channel_files,
+    edit_message, list_channel_files,
     list_channel_members, list_channels, list_collaboration_people, list_messages,
-    mark_channel_read, pin_message, preview_message_file, remove_channel_member, search_channel,
-    send_message, stream_message_file, toggle_message_reaction, unpin_message, update_channel,
-    upload_message_file,
+    mark_channel_read, pin_message, remove_channel_member, search_channel,
+    send_message, toggle_message_reaction, unpin_message, update_channel,
 };
+use crate::origin::workspace::conversation_files::{download_message_file,issue_message_file_preview_ticket,preview_message_file,stream_message_file,upload_message_file};
 use crate::api::dashboard::get_records_revision;
-use crate::api::deployment::{get_deployment_logo, upload_deployment_logo};
-use crate::api::live::{get_presence, issue_live_ticket, live_socket};
+use crate::origin::workspace::assets::{get_deployment_logo, upload_deployment_logo};
+use crate::origin::workspace::live::{get_presence, issue_live_ticket, live_socket};
 use crate::api::modules::delete_module;
-use crate::api::notifications::{
-    list_notifications, mark_all_notifications_read, mark_notification_read,
-};
-use crate::api::preferences::{
+use crate::origin::workspace::assets::{
     delete_notification_sound, get_notification_sound, get_notification_sound_info,
     upload_notification_sound,
 };
@@ -76,6 +73,9 @@ use crate::origin::workspace::audit::{audit_request, get_audit_log};
 use crate::origin::workspace::modules::{
     create_module, get_account_module_grants, list_modules, save_account_module_grants,
     update_module,
+};
+use crate::origin::workspace::notifications::{
+    list_notifications, mark_all_notifications_read, mark_notification_read,
 };
 use crate::origin::workspace::settings::{
     get_deployment_config, get_preferences, save_deployment_config, save_preferences,
@@ -96,6 +96,8 @@ pub fn api_route() -> Router {
         .merge(crate::api::mx::imports::routes())
         .merge(crate::origin::workspace::workflows::routes())
         .merge(crate::origin::workspace::books::routes())
+        .merge(crate::origin::workspace::file_browser::routes())
+        .merge(crate::origin::workspace::file_browser::public_routes())
         .merge(crate::api::workspace_views::routes())
         .merge(crate::origin::workspace::configuration::routes())
         .merge(crate::api::drive::routes())

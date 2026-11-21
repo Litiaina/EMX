@@ -1,32 +1,29 @@
-use axum::{
-    Json,
-    extract::{Path, Query},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use rusqlite::{OptionalExtension, params};
+#[cfg(test)]
+use rusqlite::OptionalExtension;
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(test)]
 use uuid::Uuid;
 
 mod outbox;
-pub(crate) use outbox::{queue_notifications, queue_record_activity, start_delivery_worker};
+#[cfg(test)]
+pub(crate) use outbox::queue_notifications;
+pub(crate) use outbox::queue_record_activity;
 
 #[cfg(test)]
 pub(crate) fn drain_notifications_for_test(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
     outbox::drain(c).map(|notifications| notifications.len())
 }
 
-use crate::{
-    api::{
-        live::publish_user_event,
-        modules::ensure_module_schema,
-        preferences::{UserPreferences, ensure_preferences_schema},
-    },
-    db::connector::{with_sql_connection, with_sql_write},
-    middleware::auth::Claims,
-};
+use crate::api::preferences::UserPreferences;
+#[cfg(test)]
+use crate::api::preferences::ensure_preferences_schema;
 
+#[cfg(test)]
+use crate::api::modules::ensure_module_schema;
+
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 pub struct Notification {
     pub uid: String,
@@ -111,11 +108,10 @@ pub(crate) fn ensure_notification_schema(
     outbox::ensure(connection)
 }
 
-fn api_json(status: StatusCode, body: Value) -> Response {
-    (status, Json(body)).into_response()
-}
-
-fn optional_notification_preference(preferences: &UserPreferences, kind: &str) -> Option<bool> {
+pub(crate) fn optional_notification_preference(
+    preferences: &UserPreferences,
+    kind: &str,
+) -> Option<bool> {
     let notification = &preferences.notifications;
     if kind.starts_with("message.") {
         notification.messages
@@ -140,6 +136,7 @@ fn optional_notification_preference(preferences: &UserPreferences, kind: &str) -
     }
 }
 
+#[cfg(test)]
 fn notifications_enabled(
     connection: &rusqlite::Connection,
     user_uid: &str,
@@ -157,6 +154,7 @@ fn notifications_enabled(
     Ok(optional_notification_preference(&preferences, kind).unwrap_or(true))
 }
 
+#[cfg(test)]
 fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notification> {
     let data_text = row.get::<_, String>(9)?;
     Ok(Notification {
@@ -175,6 +173,7 @@ fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notificati
     })
 }
 
+#[cfg(test)]
 fn select_columns() -> &'static str {
     r#"
         n.uid, n.kind, n.title, n.body, n.actor_uid, u.name,
@@ -184,6 +183,7 @@ fn select_columns() -> &'static str {
     "#
 }
 
+#[cfg(test)]
 pub(crate) fn insert_notification(
     connection: &rusqlite::Connection,
     request: &NewNotification,
@@ -191,6 +191,7 @@ pub(crate) fn insert_notification(
     NotificationBatch::default().insert(connection, request)
 }
 
+#[cfg(test)]
 /// Caches are confined to ONE transaction/snapshot. Never retain a batch across
 /// commits: changed user preferences and names must take effect on the next job.
 #[derive(Default)]
@@ -199,6 +200,7 @@ struct NotificationBatch {
     actors: std::collections::HashMap<String, Option<String>>,
 }
 
+#[cfg(test)]
 impl NotificationBatch {
     fn insert(
         &mut self,
@@ -288,6 +290,7 @@ impl NotificationBatch {
 // of rewrites of notification payload/index pages. New deliveries must be
 // newer than that watermark, including within the same millisecond and after
 // a wall-clock correction. This is per-recipient, not a global clock/cache.
+#[cfg(test)]
 fn notification_created_at(
     c: &rusqlite::Connection,
     recipient: &str,
@@ -302,6 +305,7 @@ fn notification_created_at(
     Ok(through.map_or(now, |through| now.max(through.saturating_add(1))))
 }
 
+#[cfg(test)]
 fn mark_all_read(c: &rusqlite::Connection, recipient: &str, now: i64) -> rusqlite::Result<i64> {
     let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
     let updated: i64 = tx.query_row(
@@ -325,81 +329,6 @@ fn mark_all_read(c: &rusqlite::Connection, recipient: &str, now: i64) -> rusqlit
     }
     tx.commit()?;
     Ok(updated)
-}
-
-/// Persist a notification before attempting real-time delivery. Callers do not
-/// depend on an active WebSocket: the notification center remains authoritative
-/// and reconnecting clients fetch anything they missed.
-pub async fn notify_user(request: NewNotification) -> Result<Option<Notification>, String> {
-    let request_for_db = request.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_write(|connection| insert_notification(connection, &request_for_db))
-    })
-    .await
-    .map_err(|error| format!("notification task failed: {error}"))?
-    .map_err(|error| format!("notification database operation failed: {error}"))?;
-
-    if let Some(notification) = result.as_ref() {
-        deliver_notification(&request.recipient_uid, notification);
-    }
-    Ok(result)
-}
-
-/// Call only after the transaction containing this notification has committed.
-pub(crate) fn deliver_notification(recipient: &str, notification: &Notification) {
-    publish_user_event(
-        recipient,
-        "notification.created",
-        notification.actor_uid.as_deref(),
-        serde_json::to_value(notification).unwrap_or_else(|_| json!({"uid":notification.uid})),
-    );
-}
-
-/// Notify every account that can read a module, excluding the actor. Each
-/// recipient is filtered through their own notification preferences before a
-/// durable notification is written and privately delivered over WebSocket.
-pub async fn notify_module_readers(
-    module_uid: String,
-    actor_uid: String,
-    kind: String,
-    title: String,
-    body: String,
-    target_uid: String,
-    data: Value,
-) {
-    let dedup_key = if kind == "record.updated" || kind.starts_with("attachment.") {
-        Some(format!(
-            "record-activity:{kind}:{module_uid}:{target_uid}:{}:{actor_uid}:{}",
-            data.get("attachment_field_uid")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-            chrono::Utc::now().timestamp() / 300
-        ))
-    } else {
-        None
-    };
-    let request = NewNotification {
-        recipient_uid: String::new(),
-        kind,
-        title,
-        body,
-        actor_uid: Some(actor_uid),
-        target_type: Some("record".to_owned()),
-        target_uid: Some(target_uid),
-        module_uid: Some(module_uid),
-        data,
-        dedup_key,
-        mandatory: false,
-    };
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_write(|connection| outbox::enqueue_module(connection, request))
-    })
-    .await;
-    match result {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::error!(%error, "Module notification fan-out failed"),
-        Err(error) => tracing::error!(%error, "Module notification task failed"),
-    }
 }
 
 // One activity is one atomic batch, not one pool checkout + autocommit per
@@ -426,6 +355,7 @@ fn insert_module_notifications(
     Ok(notifications)
 }
 
+#[cfg(test)]
 fn insert_module_notifications_in_transaction(
     transaction: &rusqlite::Connection,
     request: &NewNotification,
@@ -502,6 +432,7 @@ fn insert_module_notifications_in_transaction(
 // SQLite to visit, authorize and sort an entire account's inbox before LIMIT.
 // With 100 reconnecting accounts that can occupy every read connection and
 // even prevent authentication from checking its tiny auth-version row.
+#[cfg(test)]
 fn notification_page_sql(privacy_scope: &str, catch_up: bool, unread_only: bool) -> String {
     let order = if catch_up {
         "n.created_at ASC,n.uid ASC"
@@ -537,6 +468,7 @@ fn notification_page_sql(privacy_scope: &str, catch_up: bool, unread_only: bool)
     )
 }
 
+#[cfg(test)]
 fn notification_unread_sql(privacy_scope: &str) -> String {
     // An account-constant scalar boundary lets the existing unread index seek
     // past acknowledged history, rather than looking up a joined watermark
@@ -555,137 +487,13 @@ fn notification_unread_sql(privacy_scope: &str) -> String {
     )
 }
 
+#[cfg(test)]
 fn notification_privacy_sql(uid: &str, access_level: i64) -> String {
     let record_scope = crate::api::mx::privacy::record_sql("nr", uid, access_level);
     let attachment_scope = crate::api::mx::privacy::field_sql("nf", "nr", uid, access_level);
-    format!("(n.target_type IS NOT 'record' OR EXISTS(SELECT 1 FROM mx_records nr WHERE nr.uid=n.target_uid AND {record_scope} AND (json_extract(n.data_json,'$.attachment_field_uid') IS NULL OR EXISTS(SELECT 1 FROM mx_fields nf WHERE nf.uid=json_extract(n.data_json,'$.attachment_field_uid') AND {attachment_scope}))))")
-}
-
-pub async fn list_notifications(
-    claims: Claims,
-    Query(query): Query<NotificationQuery>,
-) -> Response {
-    let uid = claims.uid;
-    let access_level = claims.access_level;
-    let limit = query.limit.unwrap_or(50).clamp(1, 100);
-    let unread_only = query.unread_only.unwrap_or(false);
-    let before = query.before.unwrap_or(i64::MAX);
-    let after = query.after;
-    let after_uid = query.after_uid.unwrap_or_default();
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_notification_schema(connection)?;
-            ensure_module_schema(connection)?;
-            crate::api::mx::privacy::ensure(connection)?;
-            let privacy_scope=notification_privacy_sql(&uid,access_level);
-            let sql = notification_page_sql(&privacy_scope,after.is_some(),unread_only);
-            let mut statement = connection.prepare_cached(&sql)?;
-            let rows = statement.query_map(
-                params![
-                    uid,
-                    before,
-                    if unread_only { 1 } else { 0 },
-                    limit as i64,
-                    access_level,after,after_uid
-                ],
-                notification_from_row,
-            )?;
-            let notifications = rows.collect::<Result<Vec<_>, _>>()?;
-            let unread: i64 = connection.query_row(
-                &notification_unread_sql(&privacy_scope),
-                params![uid, access_level],
-                |row| row.get(0),
-            )?;
-            Ok((notifications, unread.max(0)))
-        })
-    })
-    .await;
-
-    match result {
-        Ok(Ok((notifications, unread))) => api_json(
-            StatusCode::OK,
-            json!({"notifications":notifications,"unread":unread,"server_time":chrono::Utc::now().timestamp_millis()}),
-        ),
-        Ok(Err(error)) => {
-            crate::report_error!(format!("{error}"), "notifications", "list_notifications()");
-            api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"failed to load notifications"}),
-            )
-        }
-        Err(error) => {
-            crate::report_error!(format!("{error}"), "notifications", "list_notifications()");
-            api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"notification task failed"}),
-            )
-        }
-    }
-}
-
-pub async fn mark_notification_read(claims: Claims, Path(uid): Path<String>) -> Response {
-    let user_uid = claims.uid.clone();
-    let event_user_uid = claims.uid;
-    let notification_uid = uid.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_write(|connection| {
-            ensure_notification_schema(connection)?;
-            connection.execute(
-                "UPDATE mx_notifications SET read_at = COALESCE(read_at, ?1) WHERE uid = ?2 AND recipient_uid = ?3",
-                params![chrono::Utc::now().timestamp_millis(), notification_uid, user_uid],
-            )
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok(1)) => {
-            publish_user_event(
-                &event_user_uid,
-                "notification.read",
-                Some(&event_user_uid),
-                json!({"uid":uid}),
-            );
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(Ok(_)) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"notification was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to update notification"}),
-        ),
-    }
-}
-
-pub async fn mark_all_notifications_read(claims: Claims) -> Response {
-    let uid = claims.uid.clone();
-    let event_uid = claims.uid;
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_write(|connection| {
-            ensure_notification_schema(connection)?;
-            mark_all_read(connection, &uid, chrono::Utc::now().timestamp_millis())
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok(updated)) => {
-            publish_user_event(
-                &event_uid,
-                "notification.read_all",
-                Some(&event_uid),
-                json!({"updated":updated}),
-            );
-            api_json(
-                StatusCode::OK,
-                json!({"response":"notifications marked as read","updated":updated}),
-            )
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to update notifications"}),
-        ),
-    }
+    format!(
+        "(n.target_type IS NOT 'record' OR EXISTS(SELECT 1 FROM mx_records nr WHERE nr.uid=n.target_uid AND {record_scope} AND (json_extract(n.data_json,'$.attachment_field_uid') IS NULL OR EXISTS(SELECT 1 FROM mx_fields nf WHERE nf.uid=json_extract(n.data_json,'$.attachment_field_uid') AND {attachment_scope}))))"
+    )
 }
 
 #[cfg(test)]
@@ -729,7 +537,11 @@ mod tests {
         after_uid: &str,
         unread: bool,
     ) -> (Vec<Notification>, i32) {
-        let sql = notification_page_sql(&notification_privacy_sql("reader", 2), after.is_some(), unread);
+        let sql = notification_page_sql(
+            &notification_privacy_sql("reader", 2),
+            after.is_some(),
+            unread,
+        );
         let mut statement = c.prepare(&sql).unwrap();
         let rows = statement
             .query_map(
@@ -739,7 +551,10 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
-        (rows, statement.get_status(rusqlite::StatementStatus::VmStep))
+        (
+            rows,
+            statement.get_status(rusqlite::StatementStatus::VmStep),
+        )
     }
 
     #[test]
@@ -752,23 +567,44 @@ mod tests {
         assert_eq!(latest.len(), 100);
         assert_eq!(latest[0].created_at, 20000);
         assert_eq!(latest[99].created_at, 19901);
-        assert!(steps < 30000, "A page must not authorize and sort all 20,000 rows: {steps} VM steps");
+        assert!(
+            steps < 30000,
+            "A page must not authorize and sort all 20,000 rows: {steps} VM steps"
+        );
         let (next, _) = inbox_page(&c, 19901, None, "", false);
         assert_eq!(next[0].created_at, 19900);
         let (catch_up, steps) = inbox_page(&c, i64::MAX, Some(19990), "notice-19990", false);
         assert_eq!(catch_up.len(), 10);
         assert_eq!(catch_up[0].created_at, 19991);
         assert_eq!(catch_up[9].created_at, 20000);
-        assert!(steps < 30000, "Catch-up must seek, not rescan acknowledged history: {steps}");
+        assert!(
+            steps < 30000,
+            "Catch-up must seek, not rescan acknowledged history: {steps}"
+        );
         assert_eq!(mark_all_read(&c, "reader", 30000).unwrap(), 20000);
-        let mut count = c.prepare(&notification_unread_sql(&notification_privacy_sql("reader", 2))).unwrap();
-        assert_eq!(count.query_row(params!["reader", 2], |r| r.get::<_, i64>(0)).unwrap(), 0);
-        assert!(count.get_status(rusqlite::StatementStatus::VmStep) < 1000, "An empty unread range must not scan 20,000 acknowledged rows");
+        let mut count = c
+            .prepare(&notification_unread_sql(&notification_privacy_sql(
+                "reader", 2,
+            )))
+            .unwrap();
+        assert_eq!(
+            count
+                .query_row(params!["reader", 2], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(
+            count.get_status(rusqlite::StatementStatus::VmStep) < 1000,
+            "An empty unread range must not scan 20,000 acknowledged rows"
+        );
         let (read, _) = inbox_page(&c, i64::MAX, None, "", false);
         assert!(read.iter().all(|n| n.read_at == Some(30000)));
         let (unread, steps) = inbox_page(&c, i64::MAX, None, "", true);
         assert!(unread.is_empty());
-        assert!(steps < 1000, "An unread page must seek past acknowledged history too: {steps}");
+        assert!(
+            steps < 1000,
+            "An unread page must seek past acknowledged history too: {steps}"
+        );
     }
 
     #[test]
@@ -779,10 +615,23 @@ mod tests {
                   ('b','reader','record.created','Saved','record','record','capacity',100),
                   ('c','reader','record.created','Saved','record','record','capacity',101);").unwrap();
         let ids = |rows: Vec<Notification>| rows.into_iter().map(|n| n.uid).collect::<Vec<_>>();
-        assert_eq!(ids(inbox_page(&c, i64::MAX, None, "", false).0), ["c", "b", "a"]);
-        assert_eq!(ids(inbox_page(&c, i64::MAX, Some(100), "a", false).0), ["b", "c"]);
+        assert_eq!(
+            ids(inbox_page(&c, i64::MAX, None, "", false).0),
+            ["c", "b", "a"]
+        );
+        assert_eq!(
+            ids(inbox_page(&c, i64::MAX, Some(100), "a", false).0),
+            ["b", "c"]
+        );
         assert_eq!(ids(inbox_page(&c, 101, Some(100), "a", false).0), ["b"]);
-        let unread = || c.query_row(&notification_unread_sql(&notification_privacy_sql("reader", 2)), params!["reader", 2], |r| r.get::<_, i64>(0)).unwrap();
+        let unread = || {
+            c.query_row(
+                &notification_unread_sql(&notification_privacy_sql("reader", 2)),
+                params!["reader", 2],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
         assert_eq!(unread(), 3);
         for mutation in [
             "UPDATE mx_module_account_permissions SET can_read=0 WHERE user_uid='reader'",
@@ -791,21 +640,38 @@ mod tests {
             "UPDATE mx_modules SET active=1,config_json='{\"record_visibility\":\"creator\"}'; UPDATE mx_record_owners SET creator_uid='actor'",
         ] {
             c.execute_batch(mutation).unwrap();
-            assert!(inbox_page(&c, i64::MAX, None, "", false).0.is_empty(), "Revocation must apply immediately: {mutation}");
+            assert!(
+                inbox_page(&c, i64::MAX, None, "", false).0.is_empty(),
+                "Revocation must apply immediately: {mutation}"
+            );
             assert_eq!(unread(), 0);
         }
-        c.execute_batch("UPDATE mx_record_owners SET creator_uid='reader'").unwrap();
+        c.execute_batch("UPDATE mx_record_owners SET creator_uid='reader'")
+            .unwrap();
         assert_eq!(unread(), 3);
         assert_eq!(inbox_page(&c, i64::MAX, None, "", false).0.len(), 3);
         c.execute_batch("INSERT INTO mx_fields(uid,field_key,label,field_type,module_uid,config_json)
             VALUES('restricted-file','restricted_file','Restricted file','attachments','capacity','{\"access_scope\":\"administrators\"}');
             UPDATE mx_notifications SET data_json='{\"attachment_field_uid\":\"restricted-file\"}' WHERE uid='c';").unwrap();
-        assert_eq!(unread(), 2, "Restricted attachment notifications must not leak through counts");
+        assert_eq!(
+            unread(),
+            2,
+            "Restricted attachment notifications must not leak through counts"
+        );
         assert_eq!(ids(inbox_page(&c, i64::MAX, None, "", false).0), ["b", "a"]);
         c.execute_batch("UPDATE mx_fields SET config_json='{\"access_scope\":\"creator\"}' WHERE uid='restricted-file'").unwrap();
-        assert_eq!(unread(), 3, "Creator attachment access is evaluated on every read");
-        c.execute_batch("DELETE FROM mx_fields WHERE uid='restricted-file'").unwrap();
-        assert_eq!(unread(), 2, "A missing attachment definition never grants visibility");
+        assert_eq!(
+            unread(),
+            3,
+            "Creator attachment access is evaluated on every read"
+        );
+        c.execute_batch("DELETE FROM mx_fields WHERE uid='restricted-file'")
+            .unwrap();
+        assert_eq!(
+            unread(),
+            2,
+            "A missing attachment definition never grants visibility"
+        );
     }
 
     #[test]

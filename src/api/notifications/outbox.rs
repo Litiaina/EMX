@@ -35,6 +35,7 @@ pub(super) fn enqueue_module(
     enqueue(c, &actor, &Job::Module(request))
 }
 
+#[cfg(test)]
 pub(crate) fn queue_notifications(
     c: &rusqlite::Connection,
     requests: Vec<NewNotification>,
@@ -91,10 +92,12 @@ pub(crate) fn queue_record_activity(
 
 // The notification rows and removal of their jobs commit together. A crash at
 // ANY earlier point leaves the entire batch pending for startup recovery.
+#[cfg(test)]
 pub(super) fn drain(c: &rusqlite::Connection) -> rusqlite::Result<Vec<(String, Notification)>> {
     drain_slice(c, 100, std::time::Duration::from_millis(25))
 }
 
+#[cfg(test)]
 fn drain_slice(
     c: &rusqlite::Connection,
     recipient_budget: usize,
@@ -178,48 +181,6 @@ fn drain_slice(
     }
     tx.commit()?;
     Ok(deliveries)
-}
-
-pub(crate) fn start_delivery_worker() {
-    tokio::spawn(async {
-        loop {
-            let work = tokio::task::spawn_blocking(|| {
-                with_sql_connection(|c| {
-                    c.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM mx_notification_outbox)",
-                        [],
-                        |r| r.get::<_, bool>(0),
-                    )
-                })
-            })
-            .await;
-            match work {
-                Ok(Ok(true)) => match tokio::task::spawn_blocking(|| {
-                    crate::db::connector::with_sql_delivery(drain)
-                })
-                .await
-                {
-                    Ok(Ok(deliveries)) => {
-                        for (uid, notification) in deliveries {
-                            deliver_notification(&uid, &notification);
-                        }
-                    }
-                    other => {
-                        tracing::error!(
-                            ?other,
-                            "Notification outbox delivery failed; jobs retained for retry"
-                        );
-                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    }
-                },
-                Ok(Ok(false)) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
-                other => {
-                    tracing::error!(?other, "Notification outbox lookup failed");
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                }
-            }
-        }
-    });
 }
 
 #[cfg(test)]

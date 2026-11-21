@@ -1,24 +1,27 @@
 //! Opt-in operational books. Amounts are scaled integers, never floating point.
 //! Every command, its immutable evidence and its retry receipt share one transaction.
-use crate::{
-    api::{
-        modules::module_can_for_user_initialized as can,
-        mx::privacy,
-        operations::{self, ClientOperation},
-    },
-    db::connector::{SqliteDatabaseError, with_sql_connection, with_sql_write},
-    middleware::auth::{Claims, auth},
-};
-use axum::{
-    Json, Router,
-    extract::{Path, Query},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::{get, post},
-};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+#[cfg(test)]
+use crate::api::modules::module_can_for_user_initialized as can;
+#[cfg(test)]
+use crate::api::mx::privacy;
+#[cfg(test)]
+use crate::api::operations;
+#[cfg(test)]
+use crate::api::operations::ClientOperation;
+#[cfg(test)]
+use crate::middleware::auth::Claims;
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::OptionalExtension;
+#[cfg(test)]
+use rusqlite::TransactionBehavior;
+#[cfg(test)]
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+#[cfg(test)]
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 mod journal;
 mod stock;
 pub(crate) use journal::Line;
@@ -109,9 +112,11 @@ pub(crate) struct Source {
 pub(crate) struct Page {
     pub after: Option<i64>,
 }
+#[cfg(test)]
 pub(super) fn fail(code: &str, message: impl AsRef<str>) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(format!("MX_BOOK_{code}:{}", message.as_ref()))
 }
+#[cfg(test)]
 pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(c) {
         return Ok(());
@@ -143,6 +148,7 @@ pub(crate) fn ensure_schema(c: &Connection) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 fn load(c: &Connection, m: &str) -> rusqlite::Result<Configuration> {
     c.query_row(
         "SELECT revision,settings_json FROM mx_books WHERE module_uid=?1",
@@ -168,6 +174,7 @@ fn load(c: &Connection, m: &str) -> rusqlite::Result<Configuration> {
         })
     })
 }
+#[cfg(test)]
 fn authorize(c: &Connection, m: &str, a: &Claims, configure: bool) -> rusqlite::Result<()> {
     if !can(
         c,
@@ -183,6 +190,7 @@ fn authorize(c: &Connection, m: &str, a: &Claims, configure: bool) -> rusqlite::
     }
     Ok(())
 }
+#[cfg(test)]
 fn operator(c: &Connection, m: &str, a: &Claims, s: &Settings) -> rusqlite::Result<()> {
     authorize(c, m, a, false)?;
     if !s.operator_levels.contains(&a.access_level)
@@ -196,6 +204,7 @@ fn operator(c: &Connection, m: &str, a: &Claims, s: &Settings) -> rusqlite::Resu
     }
     Ok(())
 }
+#[cfg(test)]
 fn info(c: &Connection, m: &str, a: &Claims) -> rusqlite::Result<Value> {
     authorize(c, m, a, false)?;
     let config = load(c, m)?;
@@ -218,6 +227,7 @@ pub(crate) fn date(s: &str) -> bool {
         && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
             .is_ok_and(|d| d.format("%Y-%m-%d").to_string() == s)
 }
+#[cfg(test)]
 /// Decimal strings only: no binary float, rounding, exponent, separators or silent truncation.
 fn units(s: &str, scale: u32) -> rusqlite::Result<i64> {
     parse_units(s, scale).map_err(|message| fail("INVALID", message))
@@ -273,6 +283,7 @@ pub(crate) fn decimal(value: i64, scale: u32) -> String {
         )
     }
 }
+#[cfg(test)]
 fn add(a: i64, b: i64) -> rusqlite::Result<i64> {
     a.checked_add(b).ok_or_else(|| {
         fail(
@@ -281,10 +292,12 @@ fn add(a: i64, b: i64) -> rusqlite::Result<i64> {
         )
     })
 }
+#[cfg(test)]
 fn audit(c: &Connection, m: &str, a: &Claims, event: &str, value: &Value) -> rusqlite::Result<()> {
     c.execute("INSERT INTO mx_book_audit(module_uid,actor_uid,event,evidence_json,created_at) VALUES(?1,?2,?3,?4,?5)",params![m,a.uid,event,value.to_string(),chrono::Utc::now().timestamp_millis()])?;
     Ok(())
 }
+#[cfg(test)]
 fn save(c: &Connection, m: &str, a: &Claims, next: Configuration) -> rusqlite::Result<Value> {
     let tx = rusqlite::Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
     authorize(&tx, m, a, true)?;
@@ -353,6 +366,7 @@ fn save(c: &Connection, m: &str, a: &Claims, next: Configuration) -> rusqlite::R
     tx.commit()?;
     Ok(result)
 }
+#[cfg(test)]
 fn source(
     c: &rusqlite::Transaction<'_>,
     m: &str,
@@ -401,6 +415,7 @@ fn source(
     )?;
     Ok((Some(value.record_uid.clone()), Some(snapshot)))
 }
+#[cfg(test)]
 fn execute(c: &Connection, m: &str, a: &Claims, request: &Command) -> rusqlite::Result<Value> {
     let op = ClientOperation::parse(
         Some(request.operation_uid.clone()),
@@ -523,97 +538,6 @@ pub(crate) fn prevent_delete(c: &Connection, m: &str) -> rusqlite::Result<()> {
         return Err(rusqlite::Error::InvalidParameterName("Operational books retain immutable audit history. Archive this module instead of permanently deleting it.".into()));
     }
     Ok(())
-}
-async fn run(
-    write: bool,
-    f: impl FnOnce(&Connection) -> rusqlite::Result<Value> + Send + 'static,
-) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        if write {
-            with_sql_write(f)
-        } else {
-            with_sql_connection(f)
-        }
-    })
-    .await
-    {
-        Ok(Ok(v)) => (StatusCode::OK, Json(v)).into_response(),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(e))))
-            if e.starts_with("MX_BOOK_") || e.starts_with("MX_OPERATION:") =>
-        {
-            let (prefix, message) = e.split_once(':').unwrap_or(("", e.as_str()));
-            let status = if prefix.contains("FORBIDDEN") {
-                StatusCode::FORBIDDEN
-            } else if prefix.contains("CONFLICT") || prefix == "MX_OPERATION" {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            (status, Json(json!({"response":message}))).into_response()
-        }
-        other => {
-            crate::report_error!(format!("{other:?}"), "books", "run()");
-            (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"response":"The book operation could not be confirmed. Retry the same operation; do not enter it a second time."}))).into_response()
-        }
-    }
-}
-async fn get_info(a: Claims, Path(m): Path<String>) -> Response {
-    run(false, move |c| info(c, &m, &a)).await
-}
-async fn put_info(a: Claims, Path(m): Path<String>, Json(v): Json<Configuration>) -> Response {
-    run(true, move |c| save(c, &m, &a, v)).await
-}
-async fn command(a: Claims, Path(m): Path<String>, Json(v): Json<Command>) -> Response {
-    run(true, move |c| execute(c, &m, &a, &v)).await
-}
-async fn list(
-    a: Claims,
-    Path((m, kind)): Path<(String, String)>,
-    Query(page): Query<Page>,
-) -> Response {
-    run(false, move |c| {
-        let tx = c.unchecked_transaction()?;
-        let cfg = load(&tx, &m)?;
-        operator(&tx, &m, &a, &cfg.settings)?;
-        let after = page.after.unwrap_or(0);
-        if after < 0 {
-            return Err(fail("INVALID", "The page cursor must be nonnegative."));
-        }
-        let result = match kind.as_str() {
-            "accounts" | "journals" => journal::list(&tx, &m, &cfg.settings, &kind, after)?,
-            "items" | "reservations" | "stock-events" => {
-                stock::list(&tx, &m, &cfg.settings, &kind, after)?
-            }
-            _ => {
-                return Err(fail(
-                    "INVALID",
-                    "Choose accounts, journals, items, reservations or stock-events.",
-                ));
-            }
-        };
-        tx.commit()?;
-        Ok(result)
-    })
-    .await
-}
-async fn detail(a: Claims, Path((m, uid)): Path<(String, String)>) -> Response {
-    run(false, move |c| {
-        let tx = c.unchecked_transaction()?;
-        let cfg = load(&tx, &m)?;
-        operator(&tx, &m, &a, &cfg.settings)?;
-        let result = journal::detail(&tx, &m, &uid, &cfg.settings, &a)?;
-        tx.commit()?;
-        Ok(result)
-    })
-    .await
-}
-pub fn routes() -> Router {
-    Router::new()
-        .route("/mx/v1/modules/{module}/books", get(get_info).put(put_info))
-        .route("/mx/v1/modules/{module}/books/commands", post(command))
-        .route("/mx/v1/modules/{module}/books/journals/{uid}", get(detail))
-        .route("/mx/v1/modules/{module}/books/list/{kind}", get(list))
-        .layer(axum::middleware::from_fn(auth))
 }
 
 #[cfg(test)]

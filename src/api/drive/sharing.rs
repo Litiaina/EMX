@@ -1,17 +1,6 @@
-use super::{Error, database, store};
-use crate::{
-    api::{
-        live::publish_user_event,
-        notifications::{NewNotification, Notification, deliver_notification, insert_notification},
-    },
-    middleware::auth::Claims,
-};
-use axum::{
-    Json,
-    extract::{Path, Query},
-};
+use super::store;
+use crate::api::notifications::{NewNotification, insert_notification};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -20,33 +9,6 @@ pub(super) struct ShareDelivery {
     pub changed: bool,
     pub channel_uid: Option<String>,
     pub message_uid: Option<String>,
-    recipients: Vec<String>,
-    notifications: Vec<(String, Notification)>,
-}
-impl ShareDelivery {
-    pub fn publish(&self) {
-        for recipient in &self.recipients {
-            // Only identifiers travel over live events. Cards are resolved with
-            // each viewer's current ACL, not the owner's permissions.
-            publish_user_event(
-                recipient,
-                "file.sharing.changed",
-                None,
-                json!({"channel_uid":self.channel_uid}),
-            );
-            if let Some(uid) = &self.message_uid {
-                publish_user_event(
-                    recipient,
-                    "message.created",
-                    None,
-                    json!({"uid":uid,"channel_uid":self.channel_uid}),
-                );
-            }
-        }
-        for (recipient, notification) in &self.notifications {
-            deliver_notification(recipient, notification);
-        }
-    }
 }
 
 /// The caller owns an IMMEDIATE transaction: access, message, activity and
@@ -87,7 +49,6 @@ pub(super) fn deliver(
             None => {
                 return Ok(ShareDelivery {
                     changed: true,
-                    recipients: vec![actor.into(), user.into()],
                     ..Default::default()
                 });
             }
@@ -102,12 +63,8 @@ pub(super) fn deliver(
     let mut delivery = ShareDelivery {
         changed: true,
         channel_uid: Some(channel_uid.clone()),
-        recipients: members.iter().map(|m| m.0.clone()).collect(),
         ..Default::default()
     };
-    if !delivery.recipients.iter().any(|uid| uid == actor) {
-        delivery.recipients.push(actor.into());
-    }
     let Some(role) = role else {
         return Ok(delivery);
     };
@@ -131,7 +88,7 @@ pub(super) fn deliver(
         if recipient == actor || level == "muted" || (space.is_some() && level == "mentions") {
             continue;
         }
-        if let Some(notification) = insert_notification(
+        insert_notification(
             c,
             &NewNotification {
                 recipient_uid: recipient.clone(),
@@ -150,9 +107,7 @@ pub(super) fn deliver(
                 dedup_key: Some(format!("drive-share:{message_uid}")),
                 mandatory: false,
             },
-        )? {
-            delivery.notifications.push((recipient, notification));
-        }
+        )?;
     }
     delivery.message_uid = Some(message_uid);
     Ok(delivery)
@@ -180,21 +135,6 @@ pub(crate) fn message_links(
             Err(error) => Err(error),
         })
         .collect()
-}
-#[derive(Deserialize)]
-pub(super) struct Search {
-    #[serde(default)]
-    q: String,
-}
-pub(super) async fn spaces(claims: Claims, Query(q): Query<Search>) -> Result<Json<Value>, Error> {
-    if q.q.len() > 240 {
-        return Err(super::error(400, "Search must be at most 240 bytes."));
-    }
-    Ok(Json(database(move|c|{
-        let mut s=c.prepare("SELECT s.uid,s.name,s.kind,(SELECT COUNT(*) FROM mx_channel_members x WHERE x.channel_uid=s.uid) FROM mx_channel_members m JOIN mx_channels s ON s.uid=m.channel_uid WHERE m.user_uid=?1 AND s.kind<>'direct' AND s.archived_at IS NULL AND INSTR(LOWER(s.name),LOWER(?2))>0 ORDER BY s.name COLLATE NOCASE,s.uid LIMIT 30")?;
-        let spaces=s.query_map(params![claims.uid,q.q],|r|Ok(json!({"uid":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"members":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(json!({"spaces":spaces}))
-    }).await?))
 }
 pub(super) fn grant(
     c: &Connection,
@@ -247,50 +187,4 @@ pub(super) fn grant(
     let delivery = deliver(&tx, actor, uid, None, Some(space), role, previous.is_none())?;
     tx.commit()?;
     Ok(delivery)
-}
-
-#[derive(Deserialize)]
-pub(super) struct SharedPage {
-    #[serde(default)]
-    q: String,
-    #[serde(default)]
-    offset: usize,
-}
-/// Includes old grants too: opening a conversation's files does not depend on
-/// whether a share message was sent by an older MX release.
-pub(super) async fn conversation_items(
-    claims: Claims,
-    Path(channel): Path<String>,
-    Query(q): Query<SharedPage>,
-) -> Result<Json<Value>, Error> {
-    if q.q.len() > 240 {
-        return Err(super::error(400, "Search must be at most 240 bytes."));
-    }
-    Ok(Json(database(move|c|{
-        let tx=rusqlite::Transaction::new_unchecked(c,TransactionBehavior::Deferred)?;
-        let member:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM mx_channel_members m JOIN mx_channels s ON s.uid=m.channel_uid WHERE m.channel_uid=?1 AND m.user_uid=?2 AND s.archived_at IS NULL)",params![channel,claims.uid],|r|r.get(0))?;
-        if !member {return Err(store::problem(403,"You are not a member of this conversation."));}
-        let cte=r#"WITH RECURSIVE roots(uid) AS (
-            SELECT g.item_uid FROM mx_drive_space_grants g WHERE g.space_uid=?1
-            UNION SELECT g.item_uid FROM mx_drive_grants g JOIN mx_drive_items i ON i.uid=g.item_uid
-            JOIN mx_channels s ON s.uid=?1 AND s.kind='direct'
-            JOIN mx_channel_members owner ON owner.channel_uid=s.uid AND owner.user_uid=i.owner_uid
-            JOIN mx_channel_members recipient ON recipient.channel_uid=s.uid AND recipient.user_uid=g.user_uid
-            WHERE owner.user_uid<>recipient.user_uid
-        ), hidden(uid) AS (
-            SELECT uid FROM mx_drive_items WHERE trashed_at IS NOT NULL AND owner_uid IN (SELECT i.owner_uid FROM mx_drive_items i JOIN roots r ON r.uid=i.uid)
-            UNION SELECT i.uid FROM mx_drive_items i JOIN hidden h ON i.parent_uid=h.uid
-        ) "#;
-        let filter="i.uid IN roots AND i.uid NOT IN hidden AND (?2='' OR INSTR(LOWER(i.name),LOWER(?2))>0)";
-        let total:i64=tx.query_row(&format!("{cte} SELECT COUNT(*) FROM mx_drive_items i WHERE {filter}"),params![channel,q.q],|r|r.get(0))?;
-        let offset=q.offset.min((total as usize).saturating_sub(1)/50*50);
-        let uids=tx.prepare(&format!("{cte} SELECT i.uid FROM mx_drive_items i WHERE {filter} ORDER BY i.kind DESC,i.updated_at DESC,i.uid LIMIT 50 OFFSET ?3"))?
-            .query_map(params![channel,q.q,offset as i64],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let items=uids.iter().map(|uid|store::accessible(&tx,uid,&claims.uid,false)).collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(json!({"items":items,"total":total,"offset":offset,"limit":50,"has_more":offset+items.len()<total as usize}))
-    }).await?))
-}
-pub(super) fn details(c: &Connection, uid: &str) -> rusqlite::Result<Vec<Value>> {
-    let mut s=c.prepare("SELECT g.space_uid,s.name,s.kind,g.role,s.archived_at,(SELECT COUNT(*) FROM mx_channel_members m WHERE m.channel_uid=s.uid) FROM mx_drive_space_grants g JOIN mx_channels s ON s.uid=g.space_uid WHERE g.item_uid=?1 ORDER BY s.name COLLATE NOCASE")?;
-    s.query_map([uid],|r|Ok(json!({"space_uid":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"role":r.get::<_,String>(3)?,"archived":r.get::<_,Option<i64>>(4)?.is_some(),"members":r.get::<_,i64>(5)?})))?.collect()
 }

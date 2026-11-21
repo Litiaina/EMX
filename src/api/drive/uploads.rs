@@ -1,4 +1,4 @@
-use super::{store, write_database};
+use super::store;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -36,7 +36,6 @@ pub(super) struct Reservation {
     pub base: Option<i64>,
     pub attempt: String,
     pub completed: bool,
-    pub retry: bool,
     pub owner: String,
     pub quota: i64,
 }
@@ -60,6 +59,7 @@ pub(super) fn reserve(
         c, actor, upload, file_name, mime, size, checksum, quota, false,
     )
 }
+
 pub(super) fn reserve_inner(
     c: &Connection,
     actor: &str,
@@ -116,7 +116,7 @@ pub(super) fn reserve_inner(
         if let Some(existing) = tx.query_row("SELECT operation_uid FROM mx_drive_uploads WHERE actor_uid=?1 AND fingerprint=?2 AND completed=0 AND ABS(attempted_at)>?3 ORDER BY ABS(attempted_at) DESC LIMIT 1",params![actor,fingerprint,store::now()-retention_ms()],|r|r.get::<_,String>(0)).optional()? { operation=existing; }
     }
     let prior:Option<(String,String,String,String,i64,bool)>=tx.query_row("SELECT fingerprint,item_uid,version_uid,attempt_uid,attempted_at,completed FROM mx_drive_uploads WHERE actor_uid=?1 AND operation_uid=?2",params![actor,operation],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional()?;
-    let retry = prior.is_some();
+    let _retry = prior.is_some();
     let mut existing_attempt = None;
     let (item_uid, version_uid) =
         if let Some((stored, item, version, attempt, attempted, completed)) = prior {
@@ -141,7 +141,6 @@ pub(super) fn reserve_inner(
                     base: upload.base_revision,
                     attempt: String::new(),
                     completed: true,
-                    retry: true,
                     owner: item_value.owner_uid,
                     quota,
                 });
@@ -215,7 +214,6 @@ pub(super) fn reserve_inner(
         base: upload.base_revision,
         attempt,
         completed: false,
-        retry,
         owner,
         quota,
     })
@@ -298,13 +296,6 @@ fn release_inner(c: &Connection, r: &Reservation, discard: bool) -> rusqlite::Re
         tx.execute("UPDATE mx_drive_uploads SET attempted_at=?4 WHERE actor_uid=?1 AND operation_uid=?2 AND attempt_uid=?3 AND completed=0",params![r.actor,r.operation,r.attempt,-store::now()])?;
     }
     tx.commit()
-}
-pub(super) async fn release(r: Reservation, discard: bool) -> Result<(), super::Error> {
-    write_database(move |c| release_inner(c, &r, discard)).await?;
-    if discard {
-        super::gc::wake();
-    }
-    Ok(())
 }
 
 #[cfg(test)]

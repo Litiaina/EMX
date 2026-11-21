@@ -1,12 +1,22 @@
-use super::{
-    records::{calculate_formula_json_values, load_record_values},
-    schema::FieldDefinition,
-};
-use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
+#[cfg(test)]
+use super::records::calculate_formula_json_values;
+#[cfg(test)]
+use super::records::load_record_values;
+#[cfg(test)]
+use super::schema::FieldDefinition;
+#[cfg(test)]
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::params_from_iter;
+#[cfg(test)]
+use rusqlite::types::Value as SqlValue;
+#[cfg(test)]
 use serde::Serialize;
 use serde_json::{Value, json};
+#[cfg(test)]
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 pub struct ColumnSummary {
     pub function: String,
@@ -60,6 +70,7 @@ pub fn validate(field_type: &str, input: &Value, mut clean: Value) -> Result<Val
     Ok(clean)
 }
 
+#[cfg(test)]
 pub fn calculate(
     c: &Connection,
     fields: &[FieldDefinition],
@@ -186,6 +197,7 @@ pub fn calculate(
     Ok(result)
 }
 
+#[cfg(test)]
 pub(crate) fn calculate_scoped(
     c: &Connection,
     fields: &[FieldDefinition],

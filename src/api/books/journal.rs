@@ -7,6 +7,7 @@ pub(crate) struct Line {
     pub debit: String,
     pub credit: String,
 }
+#[cfg(test)]
 pub(super) fn post(
     tx: &rusqlite::Transaction<'_>,
     m: &str,
@@ -104,6 +105,7 @@ pub(super) fn post(
     }
     Ok(uid)
 }
+#[cfg(test)]
 pub(super) fn reverse(
     tx: &rusqlite::Transaction<'_>,
     m: &str,
@@ -160,6 +162,7 @@ pub(super) fn reverse(
         Some(uid),
     )
 }
+#[cfg(test)]
 pub(super) fn list(
     c: &Connection,
     m: &str,
@@ -174,6 +177,7 @@ pub(super) fn list(
     };
     Ok(page(items))
 }
+#[cfg(test)]
 pub(super) fn page(mut items: Vec<Value>) -> Value {
     let more = items.len() > 40;
     items.truncate(40);
@@ -188,6 +192,7 @@ pub(super) fn page(mut items: Vec<Value>) -> Value {
     };
     json!({"items":items,"has_next":more,"next_cursor":next})
 }
+#[cfg(test)]
 pub(super) fn detail(
     c: &Connection,
     m: &str,

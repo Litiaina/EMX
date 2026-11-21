@@ -195,14 +195,38 @@ pub(super) async fn actor(
     claims: &Claims,
     administrator: bool,
 ) -> Result<()> {
-    let row=query("SELECT uid,email,access_level,auth_version,password_hash,totp_secret FROM mx_workspace.users WHERE uid=$1 FOR SHARE")
-        .bind(&claims.uid).fetch_optional(&mut **tx).await?;
-    let account = row.map(Account::row).transpose()?;
-    if account
-        .as_ref()
-        .is_none_or(|a| !a.matches_claims(claims) || administrator && a.access_level != 0)
+    check_actor(tx, claims, administrator, true).await
+}
+/// Read authorization is a snapshot, not a writer guard. Avoid WAL-producing
+/// row locks on every live/read page; mutation admission still uses actor().
+pub(super) async fn read_actor(tx: &mut Transaction<'_, Postgres>, claims: &Claims) -> Result<()> {
+    check_actor(tx, claims, false, false).await
+}
+async fn check_actor(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    administrator: bool,
+    lock: bool,
+) -> Result<()> {
+    let suffix = if lock { " FOR SHARE" } else { "" };
+    let row = query(&format!(
+        "SELECT uid,email,access_level,auth_version FROM mx_workspace.users WHERE uid=$1{suffix}"
+    ))
+    .bind(&claims.uid)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(r) = row else {
+        return Err(Error::Conflict("account authority changed"));
+    };
+    if r.try_get::<String, _>("uid")? != claims.uid
+        || r.try_get::<String, _>("email")? != claims.email
+        || r.try_get::<i64, _>("access_level")? != claims.access_level
+        || r.try_get::<i64, _>("auth_version")? != claims.auth_version
     {
         return Err(Error::Conflict("account authority changed"));
+    }
+    if administrator && claims.access_level != 0 {
+        return Err(Error::Forbidden);
     }
     Ok(())
 }
@@ -384,7 +408,7 @@ impl Database {
     }
     pub(crate) async fn account_session(&self, claims: &Claims) -> Result<Option<SessionBody>> {
         self.require_ready()?;
-        let row=query("SELECT u.uid,u.email,u.name,u.access_level,u.totp_secret IS NOT NULL AS totp_enabled,u.totp_pending_secret IS NOT NULL AS totp_pending,(SELECT count(*) FROM mx_workspace.user_recovery_codes r WHERE r.user_uid=u.uid) AS codes,(SELECT updated_at FROM mx_workspace.user_profile_photos p WHERE p.user_uid=u.uid) AS photo FROM mx_workspace.users u WHERE uid=$1 AND auth_version=$2 AND access_level=$3 AND email=$4")
+        let row=query("SELECT u.uid,u.email,u.name,u.access_level,u.totp_secret IS NOT NULL AS totp_enabled,u.totp_pending_secret IS NOT NULL AS totp_pending,(SELECT count(*) FROM mx_workspace.user_recovery_codes r WHERE r.user_uid=u.uid) AS codes,(SELECT updated_at FROM mx_workspace.asset_slots p WHERE p.kind='profile_photo' AND p.owner_uid=u.uid AND p.object_uid IS NOT NULL) AS photo FROM mx_workspace.users u WHERE uid=$1 AND auth_version=$2 AND access_level=$3 AND email=$4")
             .bind(&claims.uid).bind(claims.auth_version).bind(claims.access_level).bind(&claims.email).fetch_optional(&self.pool).await?;
         row.map(|r| -> Result<_> {
             Ok(SessionBody {
@@ -413,7 +437,7 @@ impl Database {
         }
         let mut tx = self.pool.begin().await?;
         actor(&mut tx, claims, true).await?;
-        let rows=query("SELECT u.uid,u.email,u.name,u.access_level,u.totp_secret IS NOT NULL AS totp_enabled,(SELECT updated_at FROM mx_workspace.user_profile_photos p WHERE p.user_uid=u.uid) AS photo FROM mx_workspace.users u WHERE $1='all' OR ($1='uid' AND uid=$2) OR ($1='email' AND email=$2) ORDER BY email")
+        let rows=query("SELECT u.uid,u.email,u.name,u.access_level,u.totp_secret IS NOT NULL AS totp_enabled,(SELECT updated_at FROM mx_workspace.asset_slots p WHERE p.kind='profile_photo' AND p.owner_uid=u.uid AND p.object_uid IS NOT NULL) AS photo FROM mx_workspace.users u WHERE $1='all' OR ($1='uid' AND uid=$2) OR ($1='email' AND email=$2) ORDER BY email")
             .bind(filter).bind(value).fetch_all(&mut *tx).await?;
         let values = rows
             .into_iter()

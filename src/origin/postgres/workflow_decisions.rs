@@ -75,11 +75,15 @@ async fn missing(
     uid: &str,
     action: &Action,
 ) -> Result<Vec<String>> {
-    // Native JSONB tests preserve 0/false as present. File requirements remain
-    // missing while file consumers are held; never invent an attachment receipt.
-    let rows = query("SELECT f.label FROM mx_workspace.fields f LEFT JOIN mx_workspace.record_values v ON v.field_uid=f.uid AND v.record_uid=$2 WHERE f.module_uid=$1 AND f.active AND f.key=ANY($3) AND (f.field_type='attachments' OR v.record_uid IS NULL OR v.value='null'::jsonb OR v.value='[]'::jsonb OR (jsonb_typeof(v.value)='string' AND btrim(v.value#>>'{}')='')) ORDER BY f.position,f.uid")
-        .bind(module).bind(uid).bind(&action.required_fields).fetch_all(&mut **tx).await?;
-    rows.into_iter().map(|r| Ok(r.try_get("label")?)).collect()
+    Ok(
+        missing_for_keys(tx, module, &[uid.to_owned()], &action.required_fields)
+            .await?
+            .remove(uid)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, label)| label)
+            .collect(),
+    )
 }
 pub(super) type MissingFields = BTreeMap<String, Vec<(String, String)>>;
 pub(super) async fn missing_for_records(
@@ -95,12 +99,22 @@ pub(super) async fn missing_for_records(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    missing_for_keys(tx, module, uids, &keys).await
+}
+async fn missing_for_keys(
+    tx: &mut Transaction<'_, Postgres>,
+    module: &str,
+    uids: &[String],
+    keys: &[String],
+) -> Result<MissingFields> {
     let mut result = MissingFields::new();
     if keys.is_empty() || uids.is_empty() {
         return Ok(result);
     }
     // One bounded query per page, not one query per action per row.
-    let rows=query("SELECT r.record_uid,f.key,f.label FROM unnest($2::text[]) AS r(record_uid) CROSS JOIN mx_workspace.fields f LEFT JOIN mx_workspace.record_values v ON v.field_uid=f.uid AND v.record_uid=r.record_uid WHERE f.module_uid=$1 AND f.active AND f.key=ANY($3) AND (f.field_type='attachments' OR v.record_uid IS NULL OR v.value='null'::jsonb OR v.value='[]'::jsonb OR (jsonb_typeof(v.value)='string' AND btrim(v.value#>>'{}')='')) ORDER BY r.record_uid,f.position,f.uid")
+    // 0/false remain present. An attachment requirement is satisfied only by
+    // a current business reference to a confirmed native object, not staging.
+    let rows=query("SELECT r.record_uid,f.key,f.label FROM unnest($2::text[]) AS r(record_uid) CROSS JOIN mx_workspace.fields f LEFT JOIN mx_workspace.record_values v ON v.field_uid=f.uid AND v.record_uid=r.record_uid WHERE f.module_uid=$1 AND f.active AND f.key=ANY($3) AND CASE WHEN f.field_type='attachments' THEN NOT EXISTS(SELECT FROM mx_workspace.record_files a JOIN mx_origin.objects o ON o.uid=a.object_uid WHERE a.record_uid=r.record_uid AND a.field_uid=f.uid AND a.deleted_at IS NULL AND o.state='ready') ELSE (v.record_uid IS NULL OR v.value='null'::jsonb OR v.value='[]'::jsonb OR (jsonb_typeof(v.value)='string' AND btrim(v.value#>>'{}')='')) END ORDER BY r.record_uid,f.position,f.uid")
         .bind(module).bind(uids).bind(keys).fetch_all(&mut **tx).await?;
     for r in rows {
         result

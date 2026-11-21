@@ -1,80 +1,21 @@
-use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
-    time::{Duration, Instant},
-};
-
-use axum::{
-    Extension, Json,
-    body::Body,
-    extract::{Multipart, Path, Query},
-    http::{
-        HeaderMap, HeaderValue, StatusCode,
-        header::{
-            ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
-            CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
-        },
-    },
-    response::{IntoResponse, Response},
-};
-use futures::future::join_all;
+#[cfg(test)]
 use rusqlite::{OptionalExtension, params};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use uuid::Uuid;
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
+#[cfg(test)]
+use serde_json::Value;
 
-use crate::{
-    api::{
-        account::handler::ensure_profile_photo_schema,
-        deployment::collaboration_message_page_size,
-        lifecycle::ensure_record_lifecycle_schema,
-        live::publish_user_event,
-        modules::module_can_for_user,
-        mx::handler::{
-            check_office_preview_size, generate_office_pdf_preview, inline_attachment_response,
-            n1_access_token, n1_download, n1_soft_delete, n1_storage, n1_stream,
-            office_preview_supported,
-        },
-        mx::model::FileAttachment,
-        notifications::{NewNotification, ensure_notification_schema, notify_user, queue_notifications},
-        operations::{self, ClientOperation},
-    },
-    db::connector::{SqliteDatabaseError, with_sql_connection, with_sql_write},
-    middleware::auth::Claims,
+use crate::api::{
+    account::handler::ensure_profile_photo_schema, lifecycle::ensure_record_lifecycle_schema,
 };
+#[cfg(test)]
+use crate::api::{modules::module_can_for_user, notifications::ensure_notification_schema};
 
-type MessageInsertResult =
-    Result<(ChatMessage, Vec<(String, String)>, Vec<String>, bool), SqliteDatabaseError>;
+#[cfg(test)]
 type ChannelReadAdvance = (ChannelReadState, Vec<(String, String)>, bool, usize);
-type MessagePage = (
-    Vec<ChatMessage>,
-    Vec<ChatMessage>,
-    Vec<ChannelReadState>,
-    bool,
-    usize,
-);
-type MemberSave = (
-    ChannelMember,
-    bool,
-    Vec<(String, String)>,
-    Option<ChatMessage>,
-);
 
-const MEDIA_TICKET_TTL: Duration = Duration::from_secs(5 * 60);
-
-#[derive(Debug, Clone)]
-struct MediaTicket {
-    file_uid: String,
-    user_uid: String,
-    expires_at: Instant,
-}
-
-static MEDIA_TICKETS: OnceLock<Mutex<HashMap<String, MediaTicket>>> = OnceLock::new();
-
-fn media_tickets() -> &'static Mutex<HashMap<String, MediaTicket>> {
-    MEDIA_TICKETS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 struct ChannelSummary {
     uid: String,
@@ -92,6 +33,7 @@ struct ChannelSummary {
     direct_user_uid: Option<String>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct ChannelReadState {
     user_uid: String,
@@ -100,6 +42,7 @@ struct ChannelReadState {
     last_read_message_id: i64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct ChannelMember {
     user_uid: String,
@@ -109,6 +52,7 @@ struct ChannelMember {
     joined_at: i64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct MessageFile {
     uid: String,
@@ -118,6 +62,7 @@ struct MessageFile {
     created_at: i64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct ChannelFile {
     uid: String,
@@ -131,6 +76,7 @@ struct ChannelFile {
     message_created_at: i64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct MessageRecordLink {
     uid: String,
@@ -140,6 +86,7 @@ struct MessageRecordLink {
     label: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct MessageReplyPreview {
     uid: String,
@@ -149,24 +96,28 @@ struct MessageReplyPreview {
     deleted_at: Option<i64>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct ReactionUser {
     uid: String,
     name: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct MessageReaction {
     emoji: String,
     users: Vec<ReactionUser>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct MessageMention {
     uid: String,
     name: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct ChatMessage {
     uid: String,
@@ -190,16 +141,6 @@ struct ChatMessage {
     pinned_at: Option<i64>,
     pinned_by_uid: Option<String>,
     pinned_by_name: Option<String>,
-}
-
-fn live_message_payload(message: &ChatMessage) -> Value {
-    let mut safe = message.clone();
-    // Record links are resolved per recipient when the conversation refreshes.
-    // A shared WebSocket payload must never carry a link authorized only for
-    // the sender or moderator who performed the action.
-    safe.record_links.clear();
-    safe.drive_links.clear();
-    serde_json::to_value(safe).unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize)]
@@ -446,60 +387,7 @@ pub(crate) fn ensure_space_directory_schema(
     "#)
 }
 
-#[derive(Debug, Default, Deserialize)]
-pub struct PeopleQuery {
-    q: Option<String>,
-    limit: Option<usize>,
-}
-
-pub async fn list_collaboration_people(
-    claims: Claims,
-    Query(query): Query<PeopleQuery>,
-) -> Response {
-    let current_uid = claims.uid;
-    let needle = like_pattern(&clean_text(query.q.as_deref().unwrap_or(""), 200));
-    let limit = query.limit.unwrap_or(1000).clamp(1, 1000);
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            let mut statement = connection.prepare(
-                "SELECT user.uid,user.name,photo.updated_at FROM users user LEFT JOIN mx_user_profile_photos photo ON photo.user_uid=user.uid WHERE user.uid<>?1 AND user.name LIKE ?2 ESCAPE '\\' ORDER BY user.name COLLATE NOCASE,user.uid LIMIT ?3",
-            )?;
-            statement
-                .query_map(params![current_uid, needle, (limit + 1) as i64], |row| {
-                    Ok(json!({"uid":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?,"profile_photo_updated_at":row.get::<_,Option<i64>>(2)?}))
-                })?
-                .collect::<Result<Vec<_>, _>>()
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok(mut people)) => {
-            let has_more = people.len() > limit;
-            people.truncate(limit);
-            api_json(StatusCode::OK, json!({"people":people,"has_more":has_more}))
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load collaboration people"}),
-        ),
-    }
-}
-
-fn api_json(status: StatusCode, body: Value) -> Response {
-    (status, Json(body)).into_response()
-}
-
-fn clean_text(value: &str, maximum: usize) -> String {
-    value
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect::<String>()
-        .trim()
-        .chars()
-        .take(maximum)
-        .collect()
-}
-
+#[cfg(test)]
 fn clean_message_text(value: &str, maximum: usize) -> String {
     value
         .replace("\r\n", "\n")
@@ -513,6 +401,7 @@ fn clean_message_text(value: &str, maximum: usize) -> String {
         .collect()
 }
 
+#[cfg(test)]
 fn like_pattern(value: &str) -> String {
     format!(
         "%{}%",
@@ -523,7 +412,7 @@ fn like_pattern(value: &str) -> String {
     )
 }
 
-fn safe_component(value: &str, fallback: &str) -> String {
+pub(crate) fn safe_component(value: &str, fallback: &str) -> String {
     let value = value
         .trim()
         .chars()
@@ -543,6 +432,7 @@ fn safe_component(value: &str, fallback: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn member_role(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -557,7 +447,7 @@ fn member_role(
         .optional()
 }
 
-fn validate_member_save_permission(
+pub(crate) fn validate_member_save_permission(
     actor_role: &str,
     requested_role: &str,
     existing_role: Option<&str>,
@@ -588,7 +478,7 @@ fn validate_member_save_permission(
     Ok(())
 }
 
-fn validate_member_remove_permission(
+pub(crate) fn validate_member_remove_permission(
     actor_uid: &str,
     target_uid: &str,
     actor_role: &str,
@@ -613,7 +503,7 @@ fn validate_member_remove_permission(
     Ok(())
 }
 
-fn can_invite_member(actor_role: &str, invite_policy: &str) -> bool {
+pub(crate) fn can_invite_member(actor_role: &str, invite_policy: &str) -> bool {
     match invite_policy {
         "owner" => actor_role == "owner",
         "admins" => matches!(actor_role, "owner" | "admin"),
@@ -622,10 +512,14 @@ fn can_invite_member(actor_role: &str, invite_policy: &str) -> bool {
     }
 }
 
-fn can_pin_message(channel_kind: &str, actor_role: &str) -> bool {
+pub(crate) fn can_pin_message(channel_kind: &str, actor_role: &str) -> bool {
     channel_kind == "direct" || matches!(actor_role, "owner" | "admin")
 }
 
+// Membership checks and their mutations share one writer turn and transaction.
+// Never hold this turn while delivering events or transferring file contents.
+
+#[cfg(test)]
 fn channel_members(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -638,23 +532,7 @@ fn channel_members(
         .collect()
 }
 
-// Membership checks and their mutations share one writer turn and transaction.
-// Never hold this turn while delivering events or transferring file contents.
-fn with_channel_transaction<T>(
-    operation: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
-) -> Result<T, SqliteDatabaseError> {
-    with_sql_write(|connection| {
-        ensure_collaboration_schema(connection)?;
-        let transaction = rusqlite::Transaction::new_unchecked(
-            connection,
-            rusqlite::TransactionBehavior::Immediate,
-        )?;
-        let result = operation(&transaction)?;
-        transaction.commit()?;
-        Ok(result)
-    })
-}
-
+#[cfg(test)]
 fn channel_member_details(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -685,31 +563,7 @@ fn channel_member_details(
         .collect()
 }
 
-fn channel_read_states(
-    connection: &rusqlite::Connection,
-    channel_uid: &str,
-) -> rusqlite::Result<Vec<ChannelReadState>> {
-    let mut statement = connection.prepare(
-        r#"
-        SELECT member.user_uid, user.name, member.last_read_at, member.last_read_message_id
-        FROM mx_channel_members member
-        JOIN users user ON user.uid = member.user_uid
-        WHERE member.channel_uid = ?1
-        ORDER BY user.name COLLATE NOCASE, member.user_uid
-        "#,
-    )?;
-    statement
-        .query_map(params![channel_uid], |row| {
-            Ok(ChannelReadState {
-                user_uid: row.get(0)?,
-                user_name: row.get(1)?,
-                last_read_at: row.get(2)?,
-                last_read_message_id: row.get(3)?,
-            })
-        })?
-        .collect()
-}
-
+#[cfg(test)]
 fn advance_channel_read(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -770,6 +624,7 @@ fn advance_channel_read(
     Ok((state, members, changed, notifications_read))
 }
 
+#[cfg(test)]
 fn load_files(
     connection: &rusqlite::Connection,
     message_uid: &str,
@@ -790,6 +645,7 @@ fn load_files(
         .collect()
 }
 
+#[cfg(test)]
 fn load_record_links(
     connection: &rusqlite::Connection,
     message_uid: &str,
@@ -861,6 +717,7 @@ fn load_record_links(
         .collect()
 }
 
+#[cfg(test)]
 fn load_message(
     connection: &rusqlite::Connection,
     uid: &str,
@@ -945,38 +802,7 @@ fn load_message(
     Ok(message)
 }
 
-fn insert_membership_event(
-    connection: &rusqlite::Connection,
-    channel_uid: &str,
-    actor_uid: &str,
-    target_uid: &str,
-    event_kind: &str,
-    viewer_uid: &str,
-    access_level: i64,
-) -> rusqlite::Result<ChatMessage> {
-    let actor_name: String = connection.query_row(
-        "SELECT name FROM users WHERE uid=?1",
-        params![actor_uid],
-        |row| row.get(0),
-    )?;
-    let target_name: String = connection.query_row(
-        "SELECT name FROM users WHERE uid=?1",
-        params![target_uid],
-        |row| row.get(0),
-    )?;
-    let body = match event_kind {
-        "member_added" => format!("{target_name} was added by {actor_name}."),
-        "member_left" => format!("{target_name} left the space."),
-        _ => format!("{target_name} was removed by {actor_name}."),
-    };
-    let uid = Uuid::new_v4().to_string();
-    connection.execute(
-        "INSERT INTO mx_messages(uid,channel_uid,sender_uid,body,event_kind,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-        params![uid, channel_uid, actor_uid, body, event_kind, chrono::Utc::now().timestamp_millis()],
-    )?;
-    load_message(connection, &uid, viewer_uid, access_level)
-}
-
+#[cfg(test)]
 fn load_pinned_messages(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -994,6 +820,7 @@ fn load_pinned_messages(
         .collect()
 }
 
+#[cfg(test)]
 fn load_mentions(
     connection: &rusqlite::Connection,
     message_uid: &str,
@@ -1017,6 +844,7 @@ fn load_mentions(
         .collect()
 }
 
+#[cfg(test)]
 fn load_reactions(
     connection: &rusqlite::Connection,
     message_uid: &str,
@@ -1058,6 +886,7 @@ fn load_reactions(
     Ok(reactions)
 }
 
+#[cfg(test)]
 fn search_channel_messages_db(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -1093,6 +922,7 @@ fn search_channel_messages_db(
         .collect()
 }
 
+#[cfg(test)]
 fn channel_files_db(
     connection: &rusqlite::Connection,
     channel_uid: &str,
@@ -1151,6 +981,7 @@ fn channel_files_db(
     Ok((files, total))
 }
 
+#[cfg(test)]
 fn tombstone_message(
     connection: &rusqlite::Connection,
     message_uid: &str,
@@ -1162,6 +993,7 @@ fn tombstone_message(
     )
 }
 
+#[cfg(test)]
 fn list_channels_db(
     connection: &rusqlite::Connection,
     user_uid: &str,
@@ -1203,1491 +1035,6 @@ fn list_channels_db(
             })
         })?
         .collect::<Result<Vec<_>, _>>()
-}
-
-pub async fn list_channels(claims: Claims) -> Response {
-    let uid = claims.uid;
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            Ok((
-                list_channels_db(connection, &uid)?,
-                crate::api::upload_limits::limits_db(connection)?.1,
-            ))
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok((channels, maximum))) => api_json(
-            StatusCode::OK,
-            json!({
-                "channels":channels,
-                "file_max_size_bytes":maximum
-            }),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load collaboration channels"}),
-        ),
-    }
-}
-
-pub async fn list_channel_members(claims: Claims, Path(channel_uid): Path<String>) -> Response {
-    let user_uid = claims.uid;
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            member_role(connection, &channel_uid, &user_uid)?
-                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            channel_member_details(connection, &channel_uid)
-        })
-    })
-    .await;
-    match result {
-        Ok(Ok(members)) => api_json(StatusCode::OK, json!({"members":members})),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"you are not a member of this channel"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load channel members"}),
-        ),
-    }
-}
-
-pub async fn update_channel(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Json(request): Json<UpdateChannelRequest>,
-) -> Response {
-    let name = clean_text(&request.name, 80);
-    let description = clean_text(&request.description, 500);
-    let invite_policy = request
-        .invite_policy
-        .map(|policy| policy.trim().to_string());
-    if invite_policy
-        .as_deref()
-        .is_some_and(|policy| !matches!(policy, "owner" | "admins" | "members"))
-    {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"invite policy must be owner, admins, or members"}),
-        );
-    }
-    if name.is_empty() {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"space name is required"}),
-        );
-    }
-    let actor_uid = claims.uid;
-    let db_actor_uid = actor_uid.clone();
-    let event_channel_uid = channel_uid.clone();
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<Vec<(String, String)>, SqliteDatabaseError> {
-            with_channel_transaction(|connection| {
-                ensure_collaboration_schema(connection)?;
-                let role = member_role(connection, &channel_uid, &db_actor_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                if !matches!(role.as_str(), "owner" | "admin") {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "space administrator access is required".to_string(),
-                    ));
-                }
-                let (kind, current_invite_policy): (String, String) = connection.query_row(
-                    "SELECT kind, invite_policy FROM mx_channels WHERE uid = ?1 AND archived_at IS NULL",
-                    params![channel_uid],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
-                if kind == "direct" {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "direct conversations cannot be edited".to_string(),
-                    ));
-                }
-                if invite_policy.as_deref().is_some_and(|policy| policy != current_invite_policy)
-                    && role != "owner"
-                {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "only the space owner can change who may add people".to_string(),
-                    ));
-                }
-                connection.execute(
-                    "UPDATE mx_channels SET name = ?1, description = ?2, invite_policy = COALESCE(?3, invite_policy) WHERE uid = ?4",
-                    params![name, description, invite_policy, channel_uid],
-                )?;
-                channel_members(connection, &channel_uid)
-            })
-        },
-    )
-    .await;
-    match result {
-        Ok(Ok(members)) => {
-            for (member_uid, _) in members {
-                publish_user_event(
-                    &member_uid,
-                    "channel.updated",
-                    Some(&actor_uid),
-                    json!({"channel_uid":event_channel_uid}),
-                );
-            }
-            api_json(StatusCode::OK, json!({"response":"space updated"}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"space was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to update space"}),
-        ),
-    }
-}
-
-pub async fn remove_channel_member(
-    claims: Claims,
-    Path((channel_uid, target_uid)): Path<(String, String)>,
-) -> Response {
-    let access_level = claims.access_level;
-    let actor_uid = claims.uid;
-    let db_actor_uid = actor_uid.clone();
-    let event_channel_uid = channel_uid.clone();
-    let event_target_uid = target_uid.clone();
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<(ChatMessage, Vec<(String, String)>), SqliteDatabaseError> {
-            with_channel_transaction(|connection| {
-                ensure_collaboration_schema(connection)?;
-                let actor_role = member_role(connection, &channel_uid, &db_actor_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                let kind: String = connection.query_row(
-                    "SELECT kind FROM mx_channels WHERE uid = ?1 AND archived_at IS NULL",
-                    params![channel_uid],
-                    |row| row.get(0),
-                )?;
-                if kind == "direct" {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "direct conversation membership cannot be changed".to_string(),
-                    ));
-                }
-                let target_role = member_role(connection, &channel_uid, &target_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                validate_member_remove_permission(
-                    &db_actor_uid,
-                    &target_uid,
-                    &actor_role,
-                    &target_role,
-                )
-                .map_err(|message| rusqlite::Error::InvalidParameterName(message.to_string()))?;
-                connection.execute(
-                    "DELETE FROM mx_channel_members WHERE channel_uid = ?1 AND user_uid = ?2",
-                    params![channel_uid, target_uid],
-                )?;
-                let event_kind = if db_actor_uid == target_uid {
-                    "member_left"
-                } else {
-                    "member_removed"
-                };
-                let message = insert_membership_event(
-                    connection,
-                    &channel_uid,
-                    &db_actor_uid,
-                    &target_uid,
-                    event_kind,
-                    &db_actor_uid,
-                    access_level,
-                )?;
-                Ok((message, channel_members(connection, &channel_uid)?))
-            })
-        },
-    )
-    .await;
-    match result {
-        Ok(Ok((message, members))) => {
-            let message_payload = live_message_payload(&message);
-            let call_recipients = members
-                .iter()
-                .map(|(member_uid, _)| member_uid.clone())
-                .collect::<Vec<_>>();
-            crate::api::calls::evict_call_participant(
-                &event_channel_uid,
-                &event_target_uid,
-                &call_recipients,
-                Some(&actor_uid),
-                "membership_removed",
-                None,
-            );
-            publish_user_event(
-                &event_target_uid,
-                "channel.member_removed",
-                Some(&actor_uid),
-                json!({"channel_uid":event_channel_uid}),
-            );
-            for (member_uid, _) in members {
-                publish_user_event(
-                    &member_uid,
-                    "message.created",
-                    Some(&actor_uid),
-                    message_payload.clone(),
-                );
-                publish_user_event(
-                    &member_uid,
-                    "channel.member_removed",
-                    Some(&actor_uid),
-                    json!({"channel_uid":event_channel_uid,"user_uid":event_target_uid}),
-                );
-            }
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"space or member was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to remove channel member"}),
-        ),
-    }
-}
-
-pub async fn search_channel(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Query(query): Query<ChannelSearchQuery>,
-) -> Response {
-    let user_uid = claims.uid;
-    let access_level = claims.access_level;
-    let needle = clean_text(&query.q, 200);
-    if needle.is_empty() {
-        return api_json(StatusCode::OK, json!({"messages":[]}));
-    }
-    let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
-    let result =
-        tokio::task::spawn_blocking(move || -> Result<Vec<ChatMessage>, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_collaboration_schema(connection)?;
-                member_role(connection, &channel_uid, &user_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                search_channel_messages_db(
-                    connection,
-                    &channel_uid,
-                    &user_uid,
-                    access_level,
-                    &needle,
-                    limit,
-                )
-            })
-        })
-        .await;
-    match result {
-        Ok(Ok(messages)) => api_json(StatusCode::OK, json!({"messages":messages})),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"you are not a member of this channel"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"conversation search failed"}),
-        ),
-    }
-}
-
-pub async fn list_channel_files(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Query(query): Query<ChannelFileQuery>,
-) -> Response {
-    let user_uid = claims.uid;
-    let needle = clean_text(&query.q, 200);
-    let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
-    let offset = query.offset.unwrap_or(0).min(100_000) as i64;
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<(Vec<ChannelFile>, i64), SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_collaboration_schema(connection)?;
-                member_role(connection, &channel_uid, &user_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                channel_files_db(connection, &channel_uid, &needle, limit, offset)
-            })
-        },
-    )
-    .await;
-    match result {
-        Ok(Ok((files, total))) => api_json(StatusCode::OK, json!({"files":files,"total":total})),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"you are not a member of this channel"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load shared files"}),
-        ),
-    }
-}
-
-pub async fn create_channel(claims: Claims, Json(request): Json<CreateChannelRequest>) -> Response {
-    let name = clean_text(&request.name, 80);
-    let description = clean_text(&request.description, 500);
-    if name.is_empty() {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"channel name is required"}),
-        );
-    }
-    if !matches!(request.kind.as_str(), "channel" | "group") {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"channel kind must be channel or group"}),
-        );
-    }
-    let owner_uid = claims.uid.clone();
-    let actor_uid = claims.uid;
-    let channel_uid = Uuid::new_v4().to_string();
-    let event_channel_uid = channel_uid.clone();
-    let kind = request.kind;
-    let member_uids = request.member_uids;
-    let result = tokio::task::spawn_blocking(move || -> Result<Vec<String>, SqliteDatabaseError> {
-        with_sql_write(|connection| {
-            ensure_collaboration_schema(connection)?;
-            let transaction = rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-            let now = chrono::Utc::now().timestamp_millis();
-            transaction.execute(
-                "INSERT INTO mx_channels(uid, kind, name, description, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![channel_uid, kind, name, description, owner_uid, now],
-            )?;
-            transaction.execute(
-                "INSERT INTO mx_channel_members(channel_uid, user_uid, role, joined_at) VALUES (?1, ?2, 'owner', ?3)",
-                params![channel_uid, owner_uid, now],
-            )?;
-            let mut members = vec![owner_uid.clone()];
-            for member_uid in member_uids {
-                if member_uid == owner_uid || member_uid.trim().is_empty() { continue; }
-                let exists: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE uid = ?1)", params![member_uid], |row| row.get(0))?;
-                if !exists { continue; }
-                transaction.execute(
-                    "INSERT OR IGNORE INTO mx_channel_members(channel_uid, user_uid, role, joined_at) VALUES (?1, ?2, 'member', ?3)",
-                    params![channel_uid, member_uid, now],
-                )?;
-                members.push(member_uid);
-            }
-            transaction.commit()?;
-            Ok(members)
-        })
-    }).await;
-    match result {
-        Ok(Ok(members)) => {
-            for member in &members {
-                publish_user_event(
-                    member,
-                    "channel.created",
-                    Some(&actor_uid),
-                    json!({"channel_uid":event_channel_uid}),
-                );
-            }
-            api_json(
-                StatusCode::CREATED,
-                json!({"response":"channel created","uid":event_channel_uid}),
-            )
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to create channel"}),
-        ),
-    }
-}
-
-pub async fn create_direct_channel(
-    claims: Claims,
-    Json(request): Json<CreateDirectRequest>,
-) -> Response {
-    let other_uid = request.user_uid.trim().to_string();
-    if other_uid.is_empty() || other_uid == claims.uid {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"select another account"}),
-        );
-    }
-    let mut pair = [claims.uid.clone(), other_uid.clone()];
-    pair.sort();
-    let direct_key = format!("{}:{}", pair[0], pair[1]);
-    let actor_uid = claims.uid;
-    let db_other_uid = other_uid.clone();
-    let db_actor_uid = actor_uid.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, bool), SqliteDatabaseError> {
-        let existing = with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            // Reusing a conversation is read-only: do not compete with record
-            // imports for SQLite's writer slot on every contextual send.
-            connection.query_row("SELECT uid FROM mx_channels WHERE direct_key = ?1", params![direct_key], |row| row.get::<_, String>(0)).optional()
-        })?;
-        if let Some(uid) = existing {
-            return Ok((uid, false));
-        }
-        with_sql_write(|connection| {
-            ensure_collaboration_schema(connection)?;
-            // Serialize the find-or-create decision; simultaneous sends must
-            // reuse the same conversation rather than race its unique key.
-            let transaction = rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-            let other_exists: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE uid = ?1)", params![db_other_uid], |row| row.get(0))?;
-            if !other_exists { return Err(rusqlite::Error::QueryReturnedNoRows); }
-            if let Some(uid) = transaction.query_row("SELECT uid FROM mx_channels WHERE direct_key = ?1", params![direct_key], |row| row.get::<_, String>(0)).optional()? {
-                transaction.commit()?;
-                return Ok((uid, false));
-            }
-            let uid = Uuid::new_v4().to_string();
-            let now = chrono::Utc::now().timestamp_millis();
-            transaction.execute(
-                "INSERT INTO mx_channels(uid, kind, name, direct_key, created_by, created_at) VALUES (?1, 'direct', 'Direct message', ?2, ?3, ?4)",
-                params![uid, direct_key, db_actor_uid, now],
-            )?;
-            for user_uid in [db_actor_uid.as_str(), db_other_uid.as_str()] {
-                transaction.execute("INSERT INTO mx_channel_members(channel_uid, user_uid, role, joined_at) VALUES (?1, ?2, 'member', ?3)", params![uid, user_uid, now])?;
-            }
-            transaction.commit()?;
-            Ok((uid, true))
-        })
-    }).await;
-    match result {
-        Ok(Ok((uid, created))) => {
-            if created {
-                publish_user_event(
-                    &other_uid,
-                    "channel.created",
-                    Some(&actor_uid),
-                    json!({"channel_uid":uid,"kind":"direct"}),
-                );
-            }
-            api_json(
-                if created {
-                    StatusCode::CREATED
-                } else {
-                    StatusCode::OK
-                },
-                json!({"uid":uid,"created":created}),
-            )
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"account was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to open direct conversation"}),
-        ),
-    }
-}
-
-pub async fn list_messages(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Query(query): Query<MessageQuery>,
-) -> Response {
-    let user_uid = claims.uid;
-    let access_level = claims.access_level;
-    let before = query.before.unwrap_or(i64::MAX);
-    let result = tokio::task::spawn_blocking(move || -> Result<MessagePage, SqliteDatabaseError> {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            if member_role(connection, &channel_uid, &user_uid)?.is_none() { return Err(rusqlite::Error::QueryReturnedNoRows); }
-            let page_size = collaboration_message_page_size(connection)?;
-            let mut statement = connection.prepare(
-                "SELECT uid FROM mx_messages WHERE channel_uid = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
-            )?;
-            let mut ids = statement.query_map(params![channel_uid, before, page_size.saturating_add(1) as i64], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-            let has_more = ids.len() > page_size;
-            ids.truncate(page_size);
-            let mut messages = ids.iter().map(|uid| load_message(connection, uid, &user_uid, access_level)).collect::<Result<Vec<_>, _>>()?;
-            messages.reverse();
-            let pinned_messages = load_pinned_messages(connection, &channel_uid, &user_uid, access_level)?;
-            let read_states = channel_read_states(connection, &channel_uid)?;
-            Ok((messages, pinned_messages, read_states, has_more, page_size))
-        })
-    }).await;
-    match result {
-        Ok(Ok((messages, pinned_messages, read_states, has_more, page_size))) => api_json(
-            StatusCode::OK,
-            json!({"messages":messages,"pinned_messages":pinned_messages,"read_states":read_states,"has_more":has_more,"page_size":page_size}),
-        ),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"you are not a member of this channel"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to load messages"}),
-        ),
-    }
-}
-
-pub async fn send_message(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Json(request): Json<SendMessageRequest>,
-) -> Response {
-    let operation = match ClientOperation::parse(
-        request.operation_uid.clone(),
-        &json!({"body":request.body,"reply":request.reply_to_uid,"mentions":request.mention_uids,"records":request.record_uids}),
-    ) {
-        Ok(operation) => operation,
-        Err(message) => return api_json(StatusCode::BAD_REQUEST, json!({"response":message})),
-    };
-    let body = clean_message_text(&request.body, 20_000);
-    if body.is_empty() {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"message cannot be empty"}),
-        );
-    }
-    let sender_uid = claims.uid.clone();
-    let actor_uid = claims.uid;
-    let access_level = claims.access_level;
-    let message_uid = Uuid::new_v4().to_string();
-    let event_message_uid = message_uid.clone();
-    let reply_to = request.reply_to_uid;
-    let mention_uids = request.mention_uids;
-    let record_uids = request.record_uids;
-    let result = tokio::task::spawn_blocking(move || -> MessageInsertResult {
-        with_sql_write(|connection| {
-            ensure_collaboration_schema(connection)?;
-            operations::ensure_schema(connection)?;
-            if member_role(connection, &channel_uid, &sender_uid)?.is_none() { return Err(rusqlite::Error::QueryReturnedNoRows); }
-            let transaction = rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-            let scope = format!("message:create:{channel_uid}");
-            if let Some(existing_uid) = operations::existing(&transaction, &sender_uid, &scope, operation.as_ref())? {
-                return Ok((load_message(&transaction, &existing_uid, &sender_uid, access_level)?, vec![], vec![], false));
-            }
-            if let Some(reply_uid) = reply_to.as_deref() {
-                let valid: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM mx_messages WHERE uid = ?1 AND channel_uid = ?2 AND deleted_at IS NULL)", params![reply_uid, channel_uid], |row| row.get(0))?;
-                if !valid { return Err(rusqlite::Error::InvalidParameterName("the message being replied to is unavailable".to_string())); }
-            }
-            let now = chrono::Utc::now().timestamp_millis();
-            transaction.execute(
-                "INSERT INTO mx_messages(uid, channel_uid, sender_uid, body, reply_to_uid, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![message_uid, channel_uid, sender_uid, body, reply_to, now],
-            )?;
-            let members = channel_members(&transaction, &channel_uid)?;
-            let mut mentions = Vec::new();
-            for mentioned_uid in mention_uids {
-                if mentioned_uid == sender_uid || !members.iter().any(|(uid, _)| uid == &mentioned_uid) { continue; }
-                transaction.execute("INSERT OR IGNORE INTO mx_message_mentions(message_uid, user_uid) VALUES (?1, ?2)", params![message_uid, mentioned_uid])?;
-                mentions.push(mentioned_uid);
-            }
-            for record_uid in record_uids {
-                let module_uid = transaction.query_row(
-                    "SELECT module_uid FROM mx_records WHERE uid = ?1 AND deleted_at IS NULL",
-                    params![record_uid],
-                    |row| row.get::<_, String>(0),
-                ).optional()?;
-                let Some(module_uid) = module_uid else {
-                    return Err(rusqlite::Error::InvalidParameterName("a linked record was not found".to_string()));
-                };
-                if !module_can_for_user(&transaction, &module_uid, &sender_uid, access_level, "read")? {
-                    return Err(rusqlite::Error::InvalidParameterName("you cannot share a record you cannot access".to_string()));
-                }
-                crate::api::mx::privacy::check_record(&transaction,&record_uid,&sender_uid)?;
-                transaction.execute("INSERT OR IGNORE INTO mx_message_record_links(message_uid, record_uid) VALUES (?1, ?2)", params![message_uid, record_uid])?;
-            }
-            operations::complete(&transaction, &sender_uid, &scope, operation.as_ref(), &message_uid)?;
-            let message = load_message(&transaction, &message_uid, &sender_uid, access_level)?;
-            let mut deliveries = Vec::new();
-            for (member_uid, level) in &members {
-                let mentioned = mentions.contains(member_uid);
-                if *member_uid == sender_uid || level == "muted" || (level == "mentions" && !mentioned) { continue; }
-                deliveries.push(NewNotification {
-                    recipient_uid: member_uid.clone(),
-                    kind: if mentioned {"mention.created"} else {"message.created"}.into(),
-                    title: if mentioned {format!("{} mentioned you",message.sender_name)} else {format!("New message from {}",message.sender_name)},
-                    body: message.body.chars().take(240).collect(), actor_uid: Some(sender_uid.clone()),
-                    target_type: Some("channel".into()), target_uid: Some(message.channel_uid.clone()), module_uid: None,
-                    data: json!({"message_uid":message.uid,"channel_uid":message.channel_uid}),
-                    dedup_key: Some(format!("message:{}:{}",message.uid,mentioned)), mandatory: false,
-                });
-            }
-            queue_notifications(&transaction, deliveries)?;
-            transaction.commit()?;
-            Ok((message, members, mentions, true))
-        })
-    }).await;
-    match result {
-        Ok(Ok((message, members, _mentions, created))) => {
-            if !created {
-                return api_json(StatusCode::OK, json!({"uid":message.uid,"message":message}));
-            }
-            let message_json = live_message_payload(&message);
-            for (member_uid, _) in &members {
-                publish_user_event(
-                    member_uid,
-                    "message.created",
-                    Some(&actor_uid),
-                    message_json.clone(),
-                );
-            }
-            api_json(
-                StatusCode::CREATED,
-                json!({"message":message,"uid":event_message_uid}),
-            )
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::FORBIDDEN,
-            json!({"response":"you are not a member of this channel"}),
-        ),
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            let status = if message.starts_with("MX_OPERATION:") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            api_json(
-                status,
-                json!({"response":message.strip_prefix("MX_OPERATION:").unwrap_or(&message)}),
-            )
-        }
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to send message"}),
-        ),
-    }
-}
-
-pub async fn edit_message(
-    claims: Claims,
-    Path(message_uid): Path<String>,
-    Json(request): Json<EditMessageRequest>,
-) -> Response {
-    let body = clean_message_text(&request.body, 20_000);
-    if body.is_empty() {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"message cannot be empty"}),
-        );
-    }
-    let actor_uid = claims.uid.clone();
-    let event_actor_uid = claims.uid;
-    let access_level = claims.access_level;
-    let result = tokio::task::spawn_blocking(move || -> Result<(ChatMessage, Vec<(String, String)>), SqliteDatabaseError> {
-        with_channel_transaction(|connection| {
-            ensure_collaboration_schema(connection)?;
-            let (channel_uid, sender_uid): (String, String) = connection.query_row("SELECT channel_uid, sender_uid FROM mx_messages WHERE uid = ?1 AND deleted_at IS NULL", params![message_uid], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            member_role(connection, &channel_uid, &actor_uid)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            if sender_uid != actor_uid { return Err(rusqlite::Error::InvalidParameterName("only the sender may edit this message".to_string())); }
-            connection.execute("UPDATE mx_messages SET body = ?1, edited_at = ?2 WHERE uid = ?3", params![body, chrono::Utc::now().timestamp_millis(), message_uid])?;
-            Ok((load_message(connection, &message_uid, &actor_uid, access_level)?, channel_members(connection, &channel_uid)?))
-        })
-    }).await;
-    match result {
-        Ok(Ok((message, members))) => {
-            let payload = live_message_payload(&message);
-            for (uid, _) in members {
-                publish_user_event(
-                    &uid,
-                    "message.updated",
-                    Some(&event_actor_uid),
-                    payload.clone(),
-                );
-            }
-            api_json(StatusCode::OK, json!({"message":message}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        _ => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"message was not found"}),
-        ),
-    }
-}
-
-pub async fn toggle_message_reaction(
-    claims: Claims,
-    Path(message_uid): Path<String>,
-    Json(request): Json<ToggleReactionRequest>,
-) -> Response {
-    const ALLOWED_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
-    let emoji = request.emoji.trim().to_string();
-    if !ALLOWED_REACTIONS.contains(&emoji.as_str()) {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"unsupported message reaction"}),
-        );
-    }
-    let actor_uid = claims.uid.clone();
-    let event_actor_uid = claims.uid;
-    let access_level = claims.access_level;
-    let event_message_uid = message_uid.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<(ChatMessage, Vec<(String, String)>), SqliteDatabaseError> {
-        with_channel_transaction(|connection| {
-            ensure_collaboration_schema(connection)?;
-            let channel_uid: String = connection.query_row(
-                "SELECT channel_uid FROM mx_messages WHERE uid=?1 AND deleted_at IS NULL",
-                params![message_uid],
-                |row| row.get(0),
-            )?;
-            member_role(connection, &channel_uid, &actor_uid)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            let exists: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM mx_message_reactions WHERE message_uid=?1 AND user_uid=?2 AND emoji=?3)",
-                params![message_uid, actor_uid, emoji],
-                |row| row.get(0),
-            )?;
-            if exists {
-                connection.execute(
-                    "DELETE FROM mx_message_reactions WHERE message_uid=?1 AND user_uid=?2 AND emoji=?3",
-                    params![message_uid, actor_uid, emoji],
-                )?;
-            } else {
-                connection.execute(
-                    "INSERT INTO mx_message_reactions(message_uid,user_uid,emoji,created_at) VALUES (?1,?2,?3,?4)",
-                    params![message_uid, actor_uid, emoji, chrono::Utc::now().timestamp_millis()],
-                )?;
-            }
-            Ok((load_message(connection, &message_uid, &actor_uid, access_level)?, channel_members(connection, &channel_uid)?))
-        })
-    }).await;
-    match result {
-        Ok(Ok((message, members))) => {
-            let payload = live_message_payload(&message);
-            for (uid, _) in members {
-                publish_user_event(
-                    &uid,
-                    "message.updated",
-                    Some(&event_actor_uid),
-                    payload.clone(),
-                );
-            }
-            api_json(
-                StatusCode::OK,
-                json!({"message":message,"uid":event_message_uid}),
-            )
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"message was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"message reaction could not be updated"}),
-        ),
-    }
-}
-
-async fn set_message_pin(claims: Claims, message_uid: String, pinned: bool) -> Response {
-    let actor_uid = claims.uid.clone();
-    let event_actor_uid = claims.uid;
-    let access_level = claims.access_level;
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<(ChatMessage, Vec<(String, String)>), SqliteDatabaseError> {
-            with_channel_transaction(|connection| {
-                ensure_collaboration_schema(connection)?;
-                let (channel_uid, channel_kind, deleted_at): (String, String, Option<i64>) =
-                    connection.query_row(
-                        r#"
-                SELECT message.channel_uid, channel.kind, message.deleted_at
-                FROM mx_messages message
-                JOIN mx_channels channel ON channel.uid = message.channel_uid
-                WHERE message.uid = ?1 AND channel.archived_at IS NULL
-                "#,
-                        params![message_uid],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                    )?;
-                let actor_role = member_role(connection, &channel_uid, &actor_uid)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                if deleted_at.is_some() {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "deleted messages cannot be pinned".to_string(),
-                    ));
-                }
-                if !can_pin_message(&channel_kind, &actor_role) {
-                    return Err(rusqlite::Error::InvalidParameterName(
-                        "only the space owner or an administrator can manage pinned messages"
-                            .to_string(),
-                    ));
-                }
-                if pinned {
-                    connection.execute(
-                        r#"
-                    INSERT INTO mx_message_pins(message_uid,channel_uid,pinned_by,pinned_at)
-                    VALUES (?1,?2,?3,?4)
-                    ON CONFLICT(message_uid) DO UPDATE SET
-                        pinned_by=excluded.pinned_by,
-                        pinned_at=excluded.pinned_at
-                    "#,
-                        params![
-                            message_uid,
-                            channel_uid,
-                            actor_uid,
-                            chrono::Utc::now().timestamp_millis()
-                        ],
-                    )?;
-                } else {
-                    connection.execute(
-                        "DELETE FROM mx_message_pins WHERE message_uid = ?1",
-                        params![message_uid],
-                    )?;
-                }
-                Ok((
-                    load_message(connection, &message_uid, &actor_uid, access_level)?,
-                    channel_members(connection, &channel_uid)?,
-                ))
-            })
-        },
-    )
-    .await;
-    match result {
-        Ok(Ok((message, members))) => {
-            let payload = live_message_payload(&message);
-            for (uid, _) in members {
-                publish_user_event(
-                    &uid,
-                    "message.updated",
-                    Some(&event_actor_uid),
-                    payload.clone(),
-                );
-            }
-            api_json(StatusCode::OK, json!({"message":message}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"message was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"pinned message could not be updated"}),
-        ),
-    }
-}
-
-pub async fn pin_message(claims: Claims, Path(message_uid): Path<String>) -> Response {
-    set_message_pin(claims, message_uid, true).await
-}
-
-pub async fn unpin_message(claims: Claims, Path(message_uid): Path<String>) -> Response {
-    set_message_pin(claims, message_uid, false).await
-}
-
-pub async fn delete_message(claims: Claims, Path(message_uid): Path<String>) -> Response {
-    let actor_uid = claims.uid.clone();
-    let event_actor_uid = claims.uid;
-    let db_message_uid = message_uid.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, Vec<(String, String)>), SqliteDatabaseError> {
-        with_channel_transaction(|connection| {
-            ensure_collaboration_schema(connection)?;
-            let (channel_uid, sender_uid): (String, String) = connection.query_row("SELECT channel_uid, sender_uid FROM mx_messages WHERE uid = ?1 AND deleted_at IS NULL", params![db_message_uid], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            let role = member_role(connection, &channel_uid, &actor_uid)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            if sender_uid != actor_uid && !matches!(role.as_str(), "owner" | "admin") { return Err(rusqlite::Error::InvalidParameterName("only the sender or a channel moderator may delete this message".to_string())); }
-            connection.execute(
-                "DELETE FROM mx_message_pins WHERE message_uid = ?1",
-                params![db_message_uid],
-            )?;
-            tombstone_message(connection, &db_message_uid, chrono::Utc::now().timestamp_millis())?;
-            Ok((channel_uid.clone(), channel_members(connection, &channel_uid)?))
-        })
-    }).await;
-    match result {
-        Ok(Ok((channel_uid, members))) => {
-            for (uid, _) in members {
-                publish_user_event(
-                    &uid,
-                    "message.deleted",
-                    Some(&event_actor_uid),
-                    json!({"uid":message_uid,"channel_uid":channel_uid}),
-                );
-            }
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        _ => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"message was not found"}),
-        ),
-    }
-}
-
-pub async fn mark_channel_read(claims: Claims, Path(channel_uid): Path<String>) -> Response {
-    let uid = claims.uid;
-    let actor_uid = uid.clone();
-    let event_channel_uid = channel_uid.clone();
-    let result =
-        tokio::task::spawn_blocking(move || -> Result<ChannelReadAdvance, SqliteDatabaseError> {
-            with_sql_write(|connection| advance_channel_read(connection, &channel_uid, &uid))
-        })
-        .await;
-    match result {
-        Ok(Ok((state, members, changed, notifications_read))) => {
-            if changed {
-                let payload =
-                    json!({"channel_uid":event_channel_uid.clone(),"read_state":state.clone()});
-                for (member_uid, _) in members {
-                    publish_user_event(
-                        &member_uid,
-                        "channel.read",
-                        Some(&actor_uid),
-                        payload.clone(),
-                    );
-                }
-            }
-            if notifications_read > 0 {
-                publish_user_event(
-                    &actor_uid,
-                    "notification.context_read",
-                    Some(&actor_uid),
-                    json!({"target_type":"channel","target_uid":event_channel_uid,"updated":notifications_read}),
-                );
-            }
-            api_json(
-                StatusCode::OK,
-                json!({"read_state":state,"notifications_read":notifications_read}),
-            )
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::QueryReturnedNoRows))) => api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"channel was not found"}),
-        ),
-        _ => api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"failed to update read state"}),
-        ),
-    }
-}
-
-pub async fn add_channel_member(
-    claims: Claims,
-    Path(channel_uid): Path<String>,
-    Json(request): Json<AddMemberRequest>,
-) -> Response {
-    if !matches!(request.role.as_str(), "owner" | "admin" | "member") {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"role must be owner, admin, or member"}),
-        );
-    }
-    let access_level = claims.access_level;
-    let actor_uid = claims.uid.clone();
-    let event_actor_uid = claims.uid;
-    let user_uid = request.user_uid;
-    let event_user_uid = user_uid.clone();
-    let channel_for_event = channel_uid.clone();
-    let role_value = request.role;
-    let result = tokio::task::spawn_blocking(move || -> Result<MemberSave, SqliteDatabaseError> { with_channel_transaction(|connection| {
-        ensure_collaboration_schema(connection)?;
-        let actor_role = member_role(connection, &channel_uid, &actor_uid)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        let (kind, invite_policy): (String, String) = connection.query_row("SELECT kind, invite_policy FROM mx_channels WHERE uid = ?1", params![channel_uid], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        if kind == "direct" { return Err(rusqlite::Error::InvalidParameterName("direct conversations cannot add members".to_string())); }
-        let user_exists: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE uid = ?1)", params![user_uid], |row| row.get(0))?;
-        if !user_exists { return Err(rusqlite::Error::InvalidParameterName("the selected account was not found".to_string())); }
-        let existing_role = member_role(connection, &channel_uid, &user_uid)?;
-        let added = existing_role.is_none();
-        if added && !can_invite_member(&actor_role, &invite_policy) {
-            return Err(rusqlite::Error::InvalidParameterName(
-                "this space only allows its owner or administrators to add people".to_string(),
-            ));
-        }
-        validate_member_save_permission(&actor_role, &role_value, existing_role.as_deref())
-            .map_err(|message| rusqlite::Error::InvalidParameterName(message.to_string()))?;
-        if role_value == "owner" {
-            connection.execute(
-                "UPDATE mx_channel_members SET role = 'admin' WHERE channel_uid = ?1 AND user_uid = ?2 AND role = 'owner'",
-                params![channel_uid, actor_uid],
-            )?;
-            connection.execute(
-                "UPDATE mx_channel_members SET role = 'owner' WHERE channel_uid = ?1 AND user_uid = ?2",
-                params![channel_uid, user_uid],
-            )?;
-        } else {
-            connection.execute("INSERT INTO mx_channel_members(channel_uid, user_uid, role, joined_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(channel_uid, user_uid) DO UPDATE SET role = excluded.role", params![channel_uid, user_uid, role_value, chrono::Utc::now().timestamp_millis()])?;
-        }
-        let member = channel_member_details(connection, &channel_uid)?
-            .into_iter()
-            .find(|member| member.user_uid == user_uid)
-            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        let message = if added {
-            Some(insert_membership_event(connection, &channel_uid, &actor_uid, &user_uid, "member_added", &actor_uid, access_level)?)
-        } else {
-            None
-        };
-        Ok((member, added, channel_members(connection, &channel_uid)?, message))
-    })}).await;
-    match result {
-        Ok(Ok((member, added, members, message))) => {
-            let event_kind = if added {
-                "channel.member_added"
-            } else {
-                "channel.member_updated"
-            };
-            for (member_uid, _) in members {
-                if let Some(message) = message.as_ref() {
-                    publish_user_event(
-                        &member_uid,
-                        "message.created",
-                        Some(&event_actor_uid),
-                        serde_json::to_value(message).unwrap_or_default(),
-                    );
-                }
-                publish_user_event(
-                    &member_uid,
-                    event_kind,
-                    Some(&event_actor_uid),
-                    json!({"channel_uid":channel_for_event,"user_uid":event_user_uid}),
-                );
-            }
-            if added {
-                let _ = notify_user(NewNotification {
-                    recipient_uid: event_user_uid,
-                    kind: "channel.member_added".to_string(),
-                    title: "Added to a collaboration channel".to_string(),
-                    body: "Open MX Collaboration to view the conversation.".to_string(),
-                    actor_uid: Some(event_actor_uid),
-                    target_type: Some("channel".to_string()),
-                    target_uid: Some(channel_for_event),
-                    module_uid: None,
-                    data: json!({}),
-                    dedup_key: None,
-                    mandatory: false,
-                })
-                .await;
-            }
-            api_json(
-                StatusCode::OK,
-                json!({"response":"channel member saved","member":member}),
-            )
-        }
-        Ok(Err(SqliteDatabaseError::Sqlite(rusqlite::Error::InvalidParameterName(message)))) => {
-            api_json(StatusCode::FORBIDDEN, json!({"response":message}))
-        }
-        _ => api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"response":"failed to add channel member"}),
-        ),
-    }
-}
-
-pub async fn upload_message_file(
-    claims: Claims,
-    Path(message_uid): Path<String>,
-    Extension(limit): Extension<crate::api::upload_limits::UploadLimit>,
-    mut multipart: Multipart,
-) -> Response {
-    let actor_uid = claims.uid.clone();
-    let metadata = tokio::task::spawn_blocking({
-        let message_uid = message_uid.clone();
-        let actor_uid = actor_uid.clone();
-        move || -> Result<(String, Vec<(String, String)>), SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                ensure_collaboration_schema(connection)?;
-                let channel_uid: String = connection.query_row(
-                    "SELECT channel_uid FROM mx_messages WHERE uid = ?1 AND deleted_at IS NULL",
-                    params![message_uid],
-                    |row| row.get(0),
-                )?;
-                if member_role(connection, &channel_uid, &actor_uid)?.is_none() {
-                    return Err(rusqlite::Error::QueryReturnedNoRows);
-                }
-                Ok((
-                    channel_uid.clone(),
-                    channel_members(connection, &channel_uid)?,
-                ))
-            })
-        }
-    })
-    .await;
-    let (channel_uid, members) = match metadata {
-        Ok(Ok(value)) => value,
-        _ => {
-            return api_json(
-                StatusCode::FORBIDDEN,
-                json!({"response":"message or channel access was not found"}),
-            );
-        }
-    };
-    let field = match multipart.next_field().await {
-        Ok(Some(field)) => field,
-        Err(error) => {
-            return api_json(
-                error.status(),
-                json!({"response":"The upload body could not be read. Retry the file transfer."}),
-            );
-        }
-        Ok(None) => {
-            return api_json(
-                StatusCode::BAD_REQUEST,
-                json!({"response":"select a file to share"}),
-            );
-        }
-    };
-    let file_name = safe_component(
-        field.file_name().unwrap_or("shared-file.bin"),
-        "shared-file.bin",
-    );
-    let mime_type = field
-        .content_type()
-        .unwrap_or("application/octet-stream")
-        .to_string();
-    let mut bytes = match crate::api::upload_limits::read_file(field, Extension(limit)).await {
-        Ok(bytes) => bytes,
-        Err(response) => return response,
-    };
-    let file_uid = Uuid::new_v4().to_string();
-    let file_size = bytes.len() as i64;
-    let object_key = format!(
-        "__mx/collaboration/{}/{}/{}__{}",
-        safe_component(&channel_uid, "channel"),
-        safe_component(&message_uid, "message"),
-        file_uid,
-        file_name
-    );
-    let token = match n1_access_token().await {
-        Ok(token) => token,
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_GATEWAY,
-                json!({"response":"N1 storage is unavailable"}),
-            );
-        }
-    };
-    let storage = match n1_storage(&token) {
-        Ok(storage) => storage,
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_GATEWAY,
-                json!({"response":"N1 storage is unavailable"}),
-            );
-        }
-    };
-    if let Err(error) = storage
-        .upload_reader(&object_key, &mime_type, &mut bytes.file, file_size as usize)
-        .await
-    {
-        return crate::api::mx::handler::map_mx_error(error);
-    }
-    let db_file_uid = file_uid.clone();
-    let db_file_name = file_name.clone();
-    let db_mime = mime_type.clone();
-    let db_object_key = object_key.clone();
-    let db_message_uid = message_uid.clone();
-    let inserted = tokio::task::spawn_blocking(move || with_sql_write(|connection| {
-        ensure_collaboration_schema(connection)?;
-        let now = chrono::Utc::now().timestamp_millis();
-        connection.execute("INSERT INTO mx_message_files(uid, message_uid, file_name, mime_type, size, object_key, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![db_file_uid, db_message_uid, db_file_name, db_mime, file_size, db_object_key, now])?;
-        Ok(now)
-    })).await;
-    let created_at = match inserted {
-        Ok(Ok(value)) => value,
-        _ => {
-            let _ = n1_soft_delete(&object_key).await;
-            return api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"failed to save shared file metadata"}),
-            );
-        }
-    };
-    let file = MessageFile {
-        uid: file_uid.clone(),
-        file_name: file_name.clone(),
-        mime_type: mime_type.clone(),
-        size: file_size,
-        created_at,
-    };
-    let payload = serde_json::to_value(&file).unwrap_or_default();
-    for (member_uid, _) in &members {
-        publish_user_event(
-            member_uid,
-            "file.shared",
-            Some(&actor_uid),
-            json!({"message_uid":message_uid,"channel_uid":channel_uid,"file":payload}),
-        );
-    }
-    let deliveries = members
-        .into_iter()
-        .filter(|(uid, level)| uid != &actor_uid && level != "muted")
-        .map(|(uid, _)| {
-            notify_user(NewNotification {
-                recipient_uid: uid,
-                kind: "file.shared".to_string(),
-                title: "A file was shared".to_string(),
-                body: file_name.clone(),
-                actor_uid: Some(actor_uid.clone()),
-                target_type: Some("channel".to_string()),
-                target_uid: Some(channel_uid.clone()),
-                module_uid: None,
-                data: json!({"message_uid":message_uid,"file_uid":file_uid}),
-                dedup_key: Some(format!("file:{file_uid}")),
-                mandatory: false,
-            })
-        });
-    let _ = join_all(deliveries).await;
-    api_json(StatusCode::CREATED, json!({"file":file}))
-}
-
-fn accessible_message_file(
-    connection: &rusqlite::Connection,
-    file_uid: &str,
-    user_uid: &str,
-) -> rusqlite::Result<(String, String, String, String)> {
-    let value = connection.query_row(
-        "SELECT f.object_key, f.file_name, f.mime_type, m.channel_uid FROM mx_message_files f JOIN mx_messages m ON m.uid = f.message_uid WHERE f.uid = ?1 AND f.deleted_at IS NULL",
-        params![file_uid],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?)),
-    )?;
-    if member_role(connection, &value.3, user_uid)?.is_none() {
-        return Err(rusqlite::Error::QueryReturnedNoRows);
-    }
-    Ok(value)
-}
-
-pub async fn issue_message_file_preview_ticket(
-    claims: Claims,
-    Path(file_uid): Path<String>,
-) -> Response {
-    let user_uid = claims.uid;
-    let lookup_file_uid = file_uid.clone();
-    let lookup_user_uid = user_uid.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            accessible_message_file(connection, &lookup_file_uid, &lookup_user_uid)
-        })
-    })
-    .await;
-
-    let (_, file_name, mime_type, _) = match result {
-        Ok(Ok(value)) => value,
-        _ => {
-            return api_json(
-                StatusCode::NOT_FOUND,
-                json!({"response":"shared file was not found"}),
-            );
-        }
-    };
-
-    let ticket = Uuid::new_v4().to_string();
-    let expires_at = Instant::now() + MEDIA_TICKET_TTL;
-    if let Ok(mut tickets) = media_tickets().lock() {
-        let now = Instant::now();
-        tickets.retain(|_, item| item.expires_at > now);
-        tickets.insert(
-            ticket.clone(),
-            MediaTicket {
-                file_uid,
-                user_uid,
-                expires_at,
-            },
-        );
-    } else {
-        return api_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"response":"preview ticket service is unavailable"}),
-        );
-    }
-
-    api_json(
-        StatusCode::CREATED,
-        json!({
-            "url": format!("/mx/v1/collaboration/media/{ticket}"),
-            "file_name": file_name,
-            "mime_type": mime_type,
-            "expires_in_seconds": MEDIA_TICKET_TTL.as_secs(),
-        }),
-    )
-}
-
-pub async fn stream_message_file(Path(ticket): Path<String>, headers: HeaderMap) -> Response {
-    let ticket_data = if let Ok(mut tickets) = media_tickets().lock() {
-        let now = Instant::now();
-        tickets.retain(|_, item| item.expires_at > now);
-        tickets.get_mut(&ticket).map(|item| {
-            item.expires_at = now + MEDIA_TICKET_TTL;
-            item.clone()
-        })
-    } else {
-        None
-    };
-    let Some(ticket_data) = ticket_data else {
-        return api_json(
-            StatusCode::NOT_FOUND,
-            json!({"response":"preview link expired; reopen the file"}),
-        );
-    };
-
-    let file_uid = ticket_data.file_uid;
-    let user_uid = ticket_data.user_uid;
-    let result = tokio::task::spawn_blocking(move || {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            accessible_message_file(connection, &file_uid, &user_uid)
-        })
-    })
-    .await;
-    let (object_key, file_name, mime_type, _) = match result {
-        Ok(Ok(value)) => value,
-        _ => {
-            return api_json(
-                StatusCode::NOT_FOUND,
-                json!({"response":"shared file was not found"}),
-            );
-        }
-    };
-
-    let requested_range = headers.get(RANGE).and_then(|value| value.to_str().ok());
-    let upstream = match n1_stream(&object_key, requested_range).await {
-        Ok(response) => response,
-        Err(error) => {
-            crate::report_error!(format!("{error:?}"), "n1", "stream_message_file()");
-            return crate::api::mx::handler::map_mx_error(error);
-        }
-    };
-
-    let status = upstream.status();
-    let upstream_headers = upstream.headers().clone();
-    let mut response = Response::new(Body::from_stream(upstream.bytes_stream()));
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_str(&mime_type)
-            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
-    );
-    response.headers_mut().insert(
-        CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=300"),
-    );
-    for header in [
-        ACCEPT_RANGES,
-        CONTENT_RANGE,
-        CONTENT_LENGTH,
-        ETAG,
-        LAST_MODIFIED,
-    ] {
-        if let Some(value) = upstream_headers.get(&header).cloned() {
-            response.headers_mut().insert(header, value);
-        }
-    }
-    let safe_name = file_name.replace('"', "_");
-    if let Ok(value) = HeaderValue::from_str(&format!("inline; filename=\"{safe_name}\"")) {
-        response.headers_mut().insert(CONTENT_DISPOSITION, value);
-    }
-    response
-}
-
-pub async fn download_message_file(claims: Claims, Path(file_uid): Path<String>) -> Response {
-    let user_uid = claims.uid;
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, String, String), SqliteDatabaseError> { with_sql_connection(|connection| {
-        ensure_collaboration_schema(connection)?;
-        let value = connection.query_row(
-            "SELECT f.object_key, f.file_name, f.mime_type, m.channel_uid FROM mx_message_files f JOIN mx_messages m ON m.uid = f.message_uid WHERE f.uid = ?1 AND f.deleted_at IS NULL",
-            params![file_uid], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?)),
-        )?;
-        if member_role(connection, &value.3, &user_uid)?.is_none() { return Err(rusqlite::Error::QueryReturnedNoRows); }
-        Ok((value.0, value.1, value.2))
-    })}).await;
-    let (object_key, file_name, mime_type) = match result {
-        Ok(Ok(value)) => value,
-        _ => {
-            return api_json(
-                StatusCode::NOT_FOUND,
-                json!({"response":"shared file was not found"}),
-            );
-        }
-    };
-    let bytes = match n1_download(&object_key, &file_name).await {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_GATEWAY,
-                json!({"response":"N1 could not return the shared file"}),
-            );
-        }
-    };
-    let safe_name = file_name.replace('"', "_");
-    let mut response = Response::new(axum::body::Body::from(bytes));
-    *response.status_mut() = StatusCode::OK;
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_str(&mime_type)
-            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
-    );
-    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{safe_name}\"")) {
-        response.headers_mut().insert(CONTENT_DISPOSITION, value);
-    }
-    response
-}
-
-pub async fn preview_message_file(claims: Claims, Path(file_uid): Path<String>) -> Response {
-    let user_uid = claims.uid;
-    let query_file_uid = file_uid.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, String, String, i64), SqliteDatabaseError> {
-        with_sql_connection(|connection| {
-            ensure_collaboration_schema(connection)?;
-            let value = connection.query_row(
-                "SELECT f.object_key, f.file_name, f.mime_type, m.channel_uid, f.size FROM mx_message_files f JOIN mx_messages m ON m.uid = f.message_uid WHERE f.uid = ?1 AND f.deleted_at IS NULL",
-                params![query_file_uid],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, i64>(4)?)),
-            )?;
-            if member_role(connection, &value.3, &user_uid)?.is_none() {
-                return Err(rusqlite::Error::QueryReturnedNoRows);
-            }
-            Ok((value.0, value.1, value.2, value.4))
-        })
-    })
-    .await;
-    let (object_key, file_name, mime_type, file_size) = match result {
-        Ok(Ok(value)) => value,
-        _ => {
-            return api_json(
-                StatusCode::NOT_FOUND,
-                json!({"response":"shared file was not found"}),
-            );
-        }
-    };
-    if office_preview_supported(&file_name) {
-        if let Err(error) = check_office_preview_size(file_size.max(0) as u64) {
-            return api_json(StatusCode::UNPROCESSABLE_ENTITY, json!({"response":error}));
-        }
-    }
-    let bytes = match n1_download(&object_key, &file_name).await {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return api_json(
-                StatusCode::BAD_GATEWAY,
-                json!({"response":"N1 could not return the shared file"}),
-            );
-        }
-    };
-
-    if office_preview_supported(&file_name) {
-        let attachment = FileAttachment {
-            uid: file_uid,
-            file_name: file_name.clone(),
-            mime_type: mime_type.clone(),
-            size: bytes.len() as u64,
-            object_key,
-            version_id: None,
-            attachment_field_uid: None,
-            attachment_field_label: None,
-            attachment_field_storage_name: None,
-        };
-        let preview = generate_office_pdf_preview(attachment, bytes).await;
-        let pdf_bytes = match preview {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                crate::report_error!(&error, "preview", "preview_message_file()");
-                return api_json(StatusCode::SERVICE_UNAVAILABLE, json!({"response":error}));
-            }
-        };
-        let preview_name = file_name
-            .rsplit_once('.')
-            .map(|(stem, _)| format!("{stem}.pdf"))
-            .unwrap_or_else(|| format!("{file_name}.pdf"));
-        return inline_attachment_response(pdf_bytes, "application/pdf", &preview_name);
-    }
-
-    inline_attachment_response(bytes, &mime_type, &file_name)
 }
 
 #[cfg(test)]
