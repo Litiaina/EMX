@@ -4,6 +4,7 @@ pub(crate) mod assets;
 pub(crate) mod audit;
 pub(crate) mod auth;
 pub(crate) mod books;
+pub(crate) mod calls;
 pub(crate) mod configuration;
 pub(crate) mod conversation_files;
 pub(crate) mod conversations;
@@ -116,6 +117,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 && ((parts.len() == 1
                     && ((parts[0] == "channels" && matches!(method, "GET" | "HEAD" | "POST"))
                         || (parts[0] == "people" && matches!(method, "GET" | "HEAD"))
+                        || (parts[0] == "calls" && matches!(method, "GET" | "HEAD"))
                         || (parts[0] == "direct" && method == "POST")))
                     || (parts.len() == 2 && parts[0] == "channels" && method == "PUT")
                     || (parts.len() == 3
@@ -125,6 +127,15 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                             || (matches!(parts[2], "search" | "files")
                                 && matches!(method, "GET" | "HEAD"))
                             || (parts[2] == "read" && method == "POST")))
+                    || (parts.len() == 3
+                        && parts[0] == "channels"
+                        && parts[2] == "call"
+                        && matches!(method, "GET" | "HEAD" | "POST" | "PATCH" | "DELETE"))
+                    || (parts.len() == 4
+                        && parts[0] == "channels"
+                        && parts[2] == "call"
+                        && parts[3] == "signal"
+                        && method == "POST")
                     || (parts.len() == 4
                         && parts[0] == "channels"
                         && parts[2] == "members"

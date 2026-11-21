@@ -26,7 +26,8 @@ pub(crate) struct LivePage {
 // user must not scan another department's entire public record stream in Rust.
 const PAGE_SCOPE: &str = r#"
  AND e.kind NOT IN ('message.notice','file.notice','notification.queued')
- AND (e.payload->>'channel_uid' IS NULL OR e.kind='channel.member_removed' OR EXISTS(
+ AND (e.payload->>'channel_uid' IS NULL OR e.kind='channel.member_removed'
+ OR (e.kind='call.participant.left' AND e.recipient_uid=$2 AND e.payload->>'user_uid'=$2) OR EXISTS(
  SELECT FROM mx_workspace.channel_members cm WHERE cm.channel_uid=e.payload->>'channel_uid' AND cm.user_uid=$2))
  AND (e.payload->>'module_uid' IS NULL OR EXISTS(
  SELECT FROM mx_workspace.modules m WHERE m.uid=e.payload->>'module_uid' AND m.active
@@ -62,6 +63,9 @@ async fn authorized(
     kind: &str,
     payload: &Value,
 ) -> Result<Option<Value>> {
+    if kind.starts_with("call.") {
+        return super::calls::live_payload(tx, claims, kind, payload).await;
+    }
     if kind == "file.sharing.changed" {
         return Ok(Some(json!({"channel_uid":payload["channel_uid"]})));
     }
@@ -409,6 +413,9 @@ impl Database {
             }
             let kind: String = row.try_get("kind")?;
             let payload: Value = row.try_get::<Json<Value>, _>("payload")?.0;
+            if kind.starts_with("call.") && recipient.as_deref() != Some(&claims.uid) {
+                continue;
+            }
             if matches!(
                 kind.as_str(),
                 "notification.created"

@@ -40,7 +40,8 @@ pub(crate) fn status() -> serde_json::Value {
             "profile_branding_and_personal_sound_native_assets",
             "read_only_files_workspace_source_isolation_and_bounded_exports",
             "conversations_messages_membership_and_native_shared_files",
-            "drive_native_resume_versions_transfers_quotas_and_scoped_sharing"
+            "drive_native_resume_versions_transfers_quotas_and_scoped_sharing",
+            "shared_call_sessions_private_expiring_signals_and_transactional_revocation"
         ],
         "postgres_workspace_integrated": false,
         "multi_instance_qualified": false,

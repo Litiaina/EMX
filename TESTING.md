@@ -58,6 +58,10 @@ The [shared live port](docs/origin-live-verification.md) records 100 real socket
 through two HTTP routers/independent PostgreSQL pools in one Rust process,
 including private delivery, replay and revocation. It is not separate-process,
 browser/OS or full-workspace qualification; failed attempts are retained.
+The subsequent [call-control port](docs/origin-calls-verification.md) separately
+checks cross-pool sessions, private signaling, rollback/revocation and a burst of
+joins at the configured room limit. It does not qualify WebRTC media or a complete
+workspace deployment.
 
 The [Origin Files workspace](docs/origin-files-workspace.md) has separate
 [feature evidence](docs/origin-files-workspace-verification.md): source-filtered

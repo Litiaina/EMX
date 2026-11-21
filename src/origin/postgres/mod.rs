@@ -7,6 +7,9 @@ pub(crate) mod accounts;
 mod asset_tests;
 pub(crate) mod assets;
 mod books;
+#[cfg(test)]
+mod call_tests;
+pub(crate) mod calls;
 pub(crate) mod configuration;
 #[cfg(test)]
 mod configuration_tests;
@@ -254,6 +257,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
         23,
         include_str!("migrations/0023_live_foreground_admission.sql"),
     ),
+    (24, include_str!("migrations/0024_calls.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

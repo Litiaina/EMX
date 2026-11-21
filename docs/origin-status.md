@@ -88,6 +88,10 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   PostgreSQL, with scoped wake-ups and current authorization. The
   [shared live verification](origin-live-verification.md) records 100 real sockets
   across two routers in one process, not a multi-process or browser/OS pass.
+- Existing WebRTC call control now uses shared PostgreSQL rooms/session leases
+  and private expiring signaling. Membership changes evict participation
+  transactionally; older browser sessions cannot alter a replacement. See
+  [call-control verification](origin-calls-verification.md), not media qualification.
 - A repository-local [compiler/push gate](origin-compiler-quality.md) rejects
   warning-heavy source. Retired SQLite HTTP duplicates are removed and tested
   oracles are test-only. Still-unconnected runtime components keep the gate

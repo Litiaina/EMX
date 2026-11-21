@@ -116,3 +116,7 @@ conservative reconciliation boundaries. SFTP and WebDAV are not implemented.
 Normal server startup and release remain held. The compiler/push gate allows a
 verified development checkpoint; it does not mark the migration complete or
 authorize a release, deployment, visibility change or production data conversion.
+
+The subsequent [shared call-control checkpoint](origin-calls-verification.md)
+ports the call-state/signaling boundary separately. The held list above records
+the scope of this earlier native-files checkpoint.

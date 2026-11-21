@@ -522,6 +522,15 @@ impl Database {
             .bind(target)
             .execute(&mut *tx)
             .await?;
+        super::calls::evict(
+            &mut tx,
+            channel,
+            target,
+            None,
+            Some(&claims.uid),
+            "access_revoked",
+        )
+        .await?;
         invalidations(
             &mut tx,
             claims,

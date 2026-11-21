@@ -1,3 +1,6 @@
+// The PostgreSQL asset/call routes replaced the last runtime SQLite consumer.
+// Retain this initializer only for the exercised inherited regression fixtures.
+#[cfg(test)]
 pub(crate) fn ensure_profile_photo_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {

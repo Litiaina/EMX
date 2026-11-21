@@ -133,6 +133,9 @@ async fn publish(db: Database) {
             if let Err(e) = db.reap_live_sessions().await {
                 tracing::error!(error=%e,"Origin expired presence cleanup deferred");
             }
+            if let Err(e) = db.reap_calls().await {
+                tracing::error!(error=%e,"Origin expired call cleanup deferred");
+            }
             next_reap = Instant::now() + Duration::from_secs(5);
         }
         match db.publish_live_batch().await {

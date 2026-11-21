@@ -6,6 +6,7 @@ use serde::Serialize;
 #[cfg(test)]
 use serde_json::Value;
 
+#[cfg(test)]
 use crate::api::{
     account::handler::ensure_profile_photo_schema, lifecycle::ensure_record_lifecycle_schema,
 };
@@ -224,6 +225,9 @@ pub struct ChannelFileQuery {
     pub offset: Option<usize>,
 }
 
+// Native conversation, Drive and call routes now own their PostgreSQL schemas.
+// These SQLite initializers serve the retained regression oracles only.
+#[cfg(test)]
 pub(crate) fn ensure_collaboration_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {
@@ -364,6 +368,7 @@ pub(crate) fn ensure_collaboration_schema(
 }
 
 /// Drive's space grants depend only on this directory, not message/record tables.
+#[cfg(test)]
 pub(crate) fn ensure_space_directory_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {

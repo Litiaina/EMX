@@ -24,6 +24,7 @@ workspace integration is incomplete.
 | How do I build/test without filling the source disk? | [Development](development.md) |
 | How are warning-heavy pushes prevented? | [Compiler and push quality gate](origin-compiler-quality.md) |
 | What is verified for notification delivery? | [Native inbox verification](origin-notifications-verification.md) and [shared live verification](origin-live-verification.md) — browser/OS and separate-process qualification still held |
+| Is call state shared across instances? | [Shared call control](origin-calls-verification.md) — PostgreSQL sessions and private expiring signaling; media qualification remains separate |
 | Are branding, photos and custom sounds native? | [Workspace asset verification](origin-assets-verification.md) — native metadata/transfer component checks, not complete migration |
 | What native file paths have been verified? | [Record file migration](origin-files-verification.md) — scoped evidence, not full migration |
 | Is Drive using PostgreSQL and native LINK? | [Drive verification](origin-drive-verification.md) — resumed uploads, Office versions, transfers and sharing; full-workspace capacity still held |

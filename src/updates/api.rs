@@ -47,7 +47,9 @@ fn managed(config: &UpdateConfig) -> bool {
     let expected = fs::canonicalize(config.root.join("current/frontend/dist"));
     matches!((current,running,frontend,expected),(Ok(a),Ok(b),Ok(c),Ok(d)) if a==b && c==d)
 }
-pub async fn health() -> Response {
+pub async fn health(
+    crate::origin::workspace::WorkspaceDatabase(db): crate::origin::workspace::WorkspaceDatabase,
+) -> Response {
     let config = configuration().ok().flatten();
     let maintenance = config
         .and_then(|c| store::read::<serde_json::Value>(&c.root.join("maintenance.json")).ok());
@@ -79,7 +81,10 @@ pub async fn health() -> Response {
     value["maintenance"] = json!(in_maintenance());
     value["scheduled_at"] = json!(announcement.and_then(|a| a["scheduled_at"].as_i64()));
     value["inflight"] = json!(INFLIGHT.load(Ordering::SeqCst));
-    value["active_call_participants"] = json!(crate::api::calls::active_participant_count());
+    // This health route remains held with the updater migration. Its call
+    // admission proof must already use shared state, never a local registry.
+    value["active_call_participants"] =
+        json!(db.active_call_participant_count().await.unwrap_or(i64::MAX));
     (
         if ready {
             StatusCode::OK
