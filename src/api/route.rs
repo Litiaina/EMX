@@ -115,6 +115,10 @@ pub fn api_route() -> Router {
 fn public_routes() -> Router {
     Router::new()
         .route("/ping", get(ping))
+        .route(
+            "/mx/v1/system/update-health",
+            get(crate::updates::api::health),
+        )
         .route("/mx/v1/auth/bootstrap/status", get(bootstrap_status))
         .route("/mx/v1/auth/authenticate", post(authorize))
         .route("/mx/v1/auth/refresh", post(refresh_access_token))

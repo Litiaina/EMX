@@ -1,7 +1,7 @@
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::uri::Authority;
 use axum::http::{StatusCode, Uri};
-use axum::response::{IntoResponse, Redirect};
+use axum::response::Redirect;
 use axum::{BoxError, Router};
 
 use axum_extra::extract::Host;
@@ -368,14 +368,6 @@ async fn server(preview: Option<origin::postgres::Database>) {
 
     let application = Router::new()
         .merge(api_route())
-        .route(
-            "/mx/v1/system/update-health",
-            axum::routing::get(move |db: origin::workspace::WorkspaceDatabase| async move {
-                if development_preview {
-                    (StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"response":"Updates are unavailable in this isolated Origin development preview.","production_qualified":false}))).into_response()
-                } else {updates::api::health(db).await}
-            }),
-        )
         .layer(axum::Extension(database))
         .fallback_service(serve_static_files().not_found_service(handler_404.into_service()))
         .layer(axum::middleware::from_fn(

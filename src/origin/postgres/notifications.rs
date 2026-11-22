@@ -13,8 +13,8 @@ use crate::{
     middleware::auth::Claims,
 };
 use serde_json::{Value, json};
-use sqlx_core::{row::Row, transaction::Transaction, types::Json};
-use sqlx_postgres::Postgres;
+use sqlx_core::{acquire::Acquire, row::Row, transaction::Transaction, types::Json};
+use sqlx_postgres::{PgRow, Postgres};
 use uuid::Uuid;
 
 // Arguments $1/$2 are the CURRENT account and role. Filtering happens before
@@ -134,127 +134,240 @@ pub(super) async fn live_notification(
     let row=query(&format!("SELECT n.*,u.name AS actor_name,{} AS effective_read_at FROM mx_workspace.notifications n LEFT JOIN mx_workspace.users u ON u.uid=n.actor_uid LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND n.uid=$3 AND {}",effective_read("n"),visible("n"))).bind(&claims.uid).bind(claims.access_level).bind(uid).fetch_optional(&mut **tx).await?;
     row.filter(|r|r.try_get::<Option<i64>,_>("effective_read_at").ok()==Some(None)).map(|r|->Result<Value>{Ok(json!({"uid":r.try_get::<String,_>("uid")?,"kind":r.try_get::<String,_>("kind")?,"title":r.try_get::<String,_>("title")?,"body":r.try_get::<String,_>("body")?,"actor_uid":r.try_get::<Option<String>,_>("actor_uid")?,"actor_name":r.try_get::<Option<String>,_>("actor_name")?,"target_type":r.try_get::<Option<String>,_>("target_type")?,"target_uid":r.try_get::<Option<String>,_>("target_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"data":r.try_get::<Json<Value>,_>("data")?.0,"created_at":r.try_get::<i64,_>("created_at")?,"read_at":null}))}).transpose()
 }
+async fn deliver_job(
+    tx: &mut Transaction<'_, Postgres>,
+    job: PgRow,
+    source: Uuid,
+    recipient_limit: usize,
+) -> Result<usize> {
+    let kind: String = job.try_get("kind")?;
+    let payload = job.try_get::<Json<Value>, _>("payload")?.0;
+    let direct = kind == "notification.queued";
+    let conversation = kind == "message.notice";
+    let shared_file = kind == "file.notice";
+    let recipient: Option<String> = job.try_get("recipient_uid")?;
+    let actor_uid: Option<String> = job.try_get("actor_uid")?;
+    let created_at: i64 = job.try_get("created_at")?;
+    let request = if direct {
+        let n: NewNotification = serde_json::from_value(payload)
+            .map_err(|_| Error::Configuration("invalid queued notification; work retained"))?;
+        if Some(&n.recipient_uid) != recipient.as_ref() {
+            return Err(Error::Configuration(
+                "queued notification recipient differs from its envelope",
+            ));
+        }
+        n
+    } else if shared_file {
+        let channel = payload["channel_uid"]
+            .as_str()
+            .ok_or(Error::Configuration("file notice lacks its channel"))?;
+        let uid = payload["file_uid"]
+            .as_str()
+            .ok_or(Error::Configuration("file notice lacks its file"))?;
+        NewNotification {
+            recipient_uid: String::new(),
+            kind: "file.shared".into(),
+            title: "A file was shared".into(),
+            body: payload["file_name"].as_str().unwrap_or("").into(),
+            actor_uid: actor_uid.clone(),
+            target_type: Some("channel".into()),
+            target_uid: Some(channel.into()),
+            module_uid: None,
+            data: payload.clone(),
+            dedup_key: Some(format!("file:{uid}")),
+            mandatory: false,
+        }
+    } else if conversation {
+        let channel = payload["channel_uid"]
+            .as_str()
+            .ok_or(Error::Configuration("message notice lacks its channel"))?;
+        let uid = payload["message_uid"]
+            .as_str()
+            .ok_or(Error::Configuration("message notice lacks its message"))?;
+        let sender = payload["sender_name"]
+            .as_str()
+            .ok_or(Error::Configuration("message notice lacks its sender"))?;
+        NewNotification {
+            recipient_uid: String::new(),
+            kind: "message.created".into(),
+            title: format!("New message from {sender}"),
+            body: payload["body"].as_str().unwrap_or("").into(),
+            actor_uid: actor_uid.clone(),
+            target_type: Some("channel".into()),
+            target_uid: Some(channel.into()),
+            module_uid: None,
+            data: payload.clone(),
+            dedup_key: Some(format!("message:{uid}:false")),
+            mandatory: false,
+        }
+    } else {
+        let created = kind == "record.created";
+        let attachment = kind == "attachment.created";
+        let record = payload["record_uid"].as_str().ok_or(Error::Configuration(
+            "record notification is missing its target; work retained",
+        ))?;
+        let module = payload["module_uid"].as_str().ok_or(Error::Configuration(
+            "record notification is missing its module; work retained",
+        ))?;
+        let dedup = if attachment {
+            format!(
+                "attachment-received:{module}:{record}:{}",
+                payload["attachment_uid"]
+                    .as_str()
+                    .ok_or(Error::Configuration("attachment notice has no identity"))?
+            )
+        } else if created {
+            format!("record-created:{module}:{record}")
+        } else {
+            format!(
+                "record-activity:{kind}:{module}:{record}::{}:{}",
+                actor_uid.as_deref().unwrap_or(""),
+                created_at / 300_000
+            )
+        };
+        NewNotification {
+            recipient_uid: String::new(),
+            kind: if attachment {
+                "attachment.received".into()
+            } else {
+                kind.clone()
+            },
+            title: if attachment {
+                "Attachment added"
+            } else if created {
+                "Record created"
+            } else {
+                "Record updated"
+            }
+            .into(),
+            body: if attachment {
+                "A file was attached to a record you can access."
+            } else if created {
+                "A record was added to a module you can access."
+            } else {
+                "Fields changed on a record in a module you can access."
+            }
+            .into(),
+            actor_uid,
+            target_type: Some("record".into()),
+            target_uid: Some(record.into()),
+            module_uid: Some(module.into()),
+            data: payload,
+            dedup_key: Some(dedup),
+            mandatory: false,
+        }
+    };
+    let cursor: String = job.try_get("recipient_cursor")?;
+    // Scope before paging, not one authorization round trip for every
+    // unrelated employee. Creator-only activity normally has one recipient.
+    let candidate_scope = visible("n")
+        .replace("$1", "u.uid")
+        .replace("$2", "u.access_level");
+    let users=query(&format!("SELECT u.uid,u.access_level,p.preferences FROM mx_workspace.users u LEFT JOIN mx_workspace.user_preferences p ON p.user_uid=u.uid CROSS JOIN (SELECT $5::text AS target_type,$6::text AS target_uid,$7::text AS module_uid,$8::jsonb AS data) n WHERE u.uid COLLATE \"C\">$1 COLLATE \"C\" AND (($2::boolean AND u.uid=$3) OR (NOT $2 AND u.uid IS DISTINCT FROM $4)) AND {candidate_scope} AND (NOT $9::boolean OR EXISTS(SELECT FROM mx_workspace.channel_members cm WHERE cm.channel_uid=n.target_uid AND cm.user_uid=u.uid AND cm.notification_level<>'muted' AND (NOT $10::boolean OR cm.notification_level<>'mentions' OR coalesce(n.data->'mention_uids','[]'::jsonb) ? u.uid))) ORDER BY u.uid COLLATE \"C\" LIMIT $11"))
+            .bind(cursor).bind(direct).bind(recipient).bind(&request.actor_uid).bind(&request.target_type).bind(&request.target_uid).bind(&request.module_uid).bind(Json(&request.data)).bind(conversation || shared_file).bind(conversation).bind(recipient_limit as i64).fetch_all(&mut **tx).await?;
+    for user in &users {
+        let mut individual = request.clone();
+        let recipient_uid: String = user.try_get("uid")?;
+        if conversation
+            && request.data["mention_uids"].as_array().is_some_and(|ids| {
+                ids.iter()
+                    .any(|v| v.as_str() == Some(recipient_uid.as_str()))
+            })
+        {
+            individual.kind = "mention.created".into();
+            individual.title = format!(
+                "{} mentioned you",
+                request.data["sender_name"]
+                    .as_str()
+                    .unwrap_or("A colleague")
+            );
+            individual.dedup_key = Some(format!(
+                "message:{}:true",
+                request.data["message_uid"]
+                    .as_str()
+                    .ok_or(Error::Identity)?
+            ));
+        }
+        insert(tx, source, user, &individual).await?;
+    }
+    if users.len() < recipient_limit || direct {
+        query("DELETE FROM mx_workspace.notification_jobs WHERE event_uid=$1")
+            .bind(source)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        query("UPDATE mx_workspace.notification_jobs SET recipient_cursor=$2 WHERE event_uid=$1")
+            .bind(source)
+            .bind(users.last().unwrap().try_get::<String, _>("uid")?)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(users.len())
+}
+
 impl Database {
-    /// At most 64 account candidates in one transaction. Independent instances
-    /// skip a claimed job; cancellation rolls back deliveries AND cursor progress.
+    /// Share the durable commit across small record jobs. Bound each
+    /// transaction to eight jobs and 64 candidate accounts in total.
     pub(crate) async fn deliver_notification_batch(&self) -> Result<bool> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        let Some(job)=query("SELECT j.event_uid,j.recipient_cursor,e.recipient_uid,e.actor_uid,e.kind,e.payload,e.created_at FROM mx_workspace.notification_jobs j JOIN mx_workspace.events e USING(event_uid) WHERE j.next_attempt<=clock_timestamp() ORDER BY j.next_attempt,j.created_at,j.event_uid LIMIT 1 FOR UPDATE OF j SKIP LOCKED").fetch_optional(&mut *tx).await? else {tx.commit().await?;return Ok(false)};
-        let source: Uuid = job.try_get("event_uid")?;
-        let result: Result<()> = async {
-        let kind: String = job.try_get("kind")?;
-        let payload = job.try_get::<Json<Value>, _>("payload")?.0;
-        let direct = kind == "notification.queued";
-        let conversation = kind == "message.notice";
-        let shared_file = kind == "file.notice";
-        let recipient: Option<String> = job.try_get("recipient_uid")?;
-        let actor_uid: Option<String> = job.try_get("actor_uid")?;
-        let created_at: i64 = job.try_get("created_at")?;
-        let request = if direct {
-            let n: NewNotification = serde_json::from_value(payload)
-                .map_err(|_| Error::Configuration("invalid queued notification; work retained"))?;
-            if Some(&n.recipient_uid) != recipient.as_ref() {
-                return Err(Error::Configuration(
-                    "queued notification recipient differs from its envelope",
-                ));
-            }
-            n
-        } else if shared_file {
-            let channel=payload["channel_uid"].as_str().ok_or(Error::Configuration("file notice lacks its channel"))?;
-            let uid=payload["file_uid"].as_str().ok_or(Error::Configuration("file notice lacks its file"))?;
-            NewNotification{recipient_uid:String::new(),kind:"file.shared".into(),title:"A file was shared".into(),body:payload["file_name"].as_str().unwrap_or("").into(),actor_uid:actor_uid.clone(),target_type:Some("channel".into()),target_uid:Some(channel.into()),module_uid:None,data:payload.clone(),dedup_key:Some(format!("file:{uid}")),mandatory:false}
-        } else if conversation {
-            let channel=payload["channel_uid"].as_str().ok_or(Error::Configuration("message notice lacks its channel"))?;
-            let uid=payload["message_uid"].as_str().ok_or(Error::Configuration("message notice lacks its message"))?;
-            let sender=payload["sender_name"].as_str().ok_or(Error::Configuration("message notice lacks its sender"))?;
-            NewNotification{recipient_uid:String::new(),kind:"message.created".into(),title:format!("New message from {sender}"),body:payload["body"].as_str().unwrap_or("").into(),actor_uid:actor_uid.clone(),target_type:Some("channel".into()),target_uid:Some(channel.into()),module_uid:None,data:payload.clone(),dedup_key:Some(format!("message:{uid}:false")),mandatory:false}
-        } else {
-            let created = kind == "record.created";
-            let attachment = kind == "attachment.created";
-            let record = payload["record_uid"].as_str().ok_or(Error::Configuration(
-                "record notification is missing its target; work retained",
-            ))?;
-            let module = payload["module_uid"].as_str().ok_or(Error::Configuration(
-                "record notification is missing its module; work retained",
-            ))?;
-            let dedup = if attachment {
-                format!("attachment-received:{module}:{record}:{}",payload["attachment_uid"].as_str().ok_or(Error::Configuration("attachment notice has no identity"))?)
-            } else if created {
-                format!("record-created:{module}:{record}")
-            } else {
-                format!(
-                    "record-activity:{kind}:{module}:{record}::{}:{}",
-                    actor_uid.as_deref().unwrap_or(""),
-                    created_at / 300_000
-                )
-            };
-            NewNotification {
-                recipient_uid: String::new(),
-                kind: if attachment {"attachment.received".into()} else {kind.clone()},
-                title: if attachment {"Attachment added"} else if created {
-                    "Record created"
-                } else {
-                    "Record updated"
-                }
-                .into(),
-                body: if attachment {"A file was attached to a record you can access."} else if created {
-                    "A record was added to a module you can access."
-                } else {
-                    "Fields changed on a record in a module you can access."
-                }
-                .into(),
-                actor_uid,
-                target_type: Some("record".into()),
-                target_uid: Some(record.into()),
-                module_uid: Some(module.into()),
-                data: payload,
-                dedup_key: Some(dedup),
-                mandatory: false,
-            }
-        };
-        let cursor: String = job.try_get("recipient_cursor")?;
-        // Scope before paging, not one authorization round trip for every
-        // unrelated employee. Creator-only activity normally has one recipient.
-        let candidate_scope=visible("n").replace("$1","u.uid").replace("$2","u.access_level");
-        let users=query(&format!("SELECT u.uid,u.access_level,p.preferences FROM mx_workspace.users u LEFT JOIN mx_workspace.user_preferences p ON p.user_uid=u.uid CROSS JOIN (SELECT $5::text AS target_type,$6::text AS target_uid,$7::text AS module_uid,$8::jsonb AS data) n WHERE u.uid COLLATE \"C\">$1 COLLATE \"C\" AND (($2::boolean AND u.uid=$3) OR (NOT $2 AND u.uid IS DISTINCT FROM $4)) AND {candidate_scope} AND (NOT $9::boolean OR EXISTS(SELECT FROM mx_workspace.channel_members cm WHERE cm.channel_uid=n.target_uid AND cm.user_uid=u.uid AND cm.notification_level<>'muted' AND (NOT $10::boolean OR cm.notification_level<>'mentions' OR coalesce(n.data->'mention_uids','[]'::jsonb) ? u.uid))) ORDER BY u.uid COLLATE \"C\" LIMIT 64"))
-            .bind(cursor).bind(direct).bind(recipient).bind(&request.actor_uid).bind(&request.target_type).bind(&request.target_uid).bind(&request.module_uid).bind(Json(&request.data)).bind(conversation || shared_file).bind(conversation).fetch_all(&mut *tx).await?;
-        for user in &users {
-            let mut individual=request.clone();
-            let recipient_uid:String=user.try_get("uid")?;
-            if conversation && request.data["mention_uids"].as_array().is_some_and(|ids|ids.iter().any(|v|v.as_str()==Some(recipient_uid.as_str()))) {
-                individual.kind="mention.created".into();
-                individual.title=format!("{} mentioned you",request.data["sender_name"].as_str().unwrap_or("A colleague"));
-                individual.dedup_key=Some(format!("message:{}:true",request.data["message_uid"].as_str().ok_or(Error::Identity)?));
-            }
-            insert(&mut tx, source, user, &individual).await?;
+        // A single short delivery transaction per database avoids lock
+        // inversions between batches that share recipients. Foreground
+        // record writes and the live publisher don't acquire this lock.
+        let owns_delivery: bool = query("SELECT pg_try_advisory_xact_lock(hashtextextended('mx-origin:notification-delivery',0))")
+            .fetch_one(&mut *tx).await?.try_get(0)?;
+        if !owns_delivery {
+            tx.commit().await?;
+            return Ok(false);
         }
-        if users.len() < 64 || direct {
-            query("DELETE FROM mx_workspace.notification_jobs WHERE event_uid=$1")
-                .bind(source)
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            query(
-                "UPDATE mx_workspace.notification_jobs SET recipient_cursor=$2 WHERE event_uid=$1",
-            )
-            .bind(source)
-            .bind(users.last().unwrap().try_get::<String, _>("uid")?)
-            .execute(&mut *tx)
-            .await?;
-        }
-        Ok(())
-        }.await;
-        if let Err(error) = result {
-            tx.rollback().await?;
-            // A poisoned/transiently failing job is retained but cannot starve
-            // unrelated accounts. Never retire it or log its private payload.
-            query("UPDATE mx_workspace.notification_jobs SET attempts=least(attempts,9223372036854775806)+1,next_attempt=clock_timestamp()+interval '5 seconds' WHERE event_uid=$1")
-                .bind(source).execute(&self.pool).await?;
-            return Err(error);
+        let mut remaining = 64;
+        let mut processed = false;
+        let mut failure = None;
+        for index in 0..8 {
+            let Some(job) = query("SELECT j.event_uid,j.recipient_cursor,e.recipient_uid,e.actor_uid,e.kind,e.payload,e.created_at FROM mx_workspace.notification_jobs j JOIN mx_workspace.events e USING(event_uid) WHERE j.next_attempt<=clock_timestamp() ORDER BY j.next_attempt,j.created_at,j.event_uid LIMIT 1 FOR UPDATE OF j SKIP LOCKED")
+                .fetch_optional(&mut *tx).await?
+            else { break };
+            let kind: String = job.try_get("kind")?;
+            let record_activity = matches!(
+                kind.as_str(),
+                "record.created"
+                    | "record.updated"
+                    | "record.restored"
+                    | "record.deleted"
+                    | "attachment.created"
+            );
+            // Channel and direct jobs may lock the current channel membership.
+            // Preserve their original single-slice lock order.
+            if index > 0 && !record_activity {
+                break;
+            }
+            let source: Uuid = job.try_get("event_uid")?;
+            let mut step = tx.begin().await?;
+            match deliver_job(&mut step, job, source, remaining).await {
+                Ok(recipients) => {
+                    step.commit().await?;
+                    processed = true;
+                    remaining -= recipients;
+                }
+                Err(error) => {
+                    step.rollback().await?;
+                    // Keep a failed job with its original cursor. Persist
+                    // backoff and the other completed jobs in the same commit.
+                    query("UPDATE mx_workspace.notification_jobs SET attempts=least(attempts,9223372036854775806)+1,next_attempt=clock_timestamp()+interval '5 seconds' WHERE event_uid=$1")
+                        .bind(source).execute(&mut *tx).await?;
+                    failure = Some(error);
+                    break;
+                }
+            }
+            if !record_activity || remaining == 0 {
+                break;
+            }
         }
         tx.commit().await?;
-        Ok(true)
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(processed),
+        }
     }
     pub(crate) async fn workspace_notifications(
         &self,

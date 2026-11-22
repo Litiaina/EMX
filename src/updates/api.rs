@@ -2,11 +2,9 @@ use super::{
     UpdateConfig, configuration, in_maintenance, package,
     store::{self, Policy},
 };
-use crate::{
-    config::load_config::CONFIG, db::connector::with_sql_connection, middleware::auth::Claims,
-};
+use crate::{config::load_config::CONFIG, middleware::auth::Claims};
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, Query, Request},
     http::{Method, StatusCode},
     middleware::Next,
@@ -18,6 +16,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
 };
 static INFLIGHT: AtomicUsize = AtomicUsize::new(0);
 struct Inflight;
@@ -47,44 +46,29 @@ fn managed(config: &UpdateConfig) -> bool {
     let expected = fs::canonicalize(config.root.join("current/frontend/dist"));
     matches!((current,running,frontend,expected),(Ok(a),Ok(b),Ok(c),Ok(d)) if a==b && c==d)
 }
-pub async fn health(
-    crate::origin::workspace::WorkspaceDatabase(db): crate::origin::workspace::WorkspaceDatabase,
-) -> Response {
-    let config = configuration().ok().flatten();
-    let maintenance = config
-        .and_then(|c| store::read::<serde_json::Value>(&c.root.join("maintenance.json")).ok());
-    let announcement = config
-        .and_then(|c| store::read::<serde_json::Value>(&c.root.join("announcement.json")).ok());
+pub async fn health(Extension(db): Extension<crate::origin::postgres::Database>) -> Response {
+    let participants =
+        tokio::time::timeout(Duration::from_secs(3), db.active_call_participant_count())
+            .await
+            .ok()
+            .and_then(Result::ok);
+    let ready = participants.is_some();
     let frontend = PathBuf::from(&CONFIG.static_hosting.static_web_path).join("mx-release.json");
     let marker = store::read::<package::FrontendIdentity>(&frontend).ok();
-    let ready =
-        with_sql_connection(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))).is_ok();
-    let identity = super::health::Identity {
-        version: env!("CARGO_PKG_VERSION").into(),
-        pid: std::process::id(),
-        database_id: super::health::database_id(std::path::Path::new(&CONFIG.database.db_path))
-            .unwrap_or_default(),
-        ready,
-        managed: config.is_some_and(managed),
-        frontend_version: marker.map(|m| m.version),
-        update_id: maintenance
-            .as_ref()
-            .and_then(|m| m["uid"].as_str().map(String::from)),
-    };
-    let proof = maintenance
-        .as_ref()
-        .and_then(|m| m["health_secret"].as_str())
-        .and_then(|secret| super::health::proof(secret, &identity).ok());
-    let mut value = serde_json::to_value(&identity).unwrap();
-    value["proof"] = json!(proof);
-    value["configured"] = json!(config.is_some());
-    value["maintenance"] = json!(in_maintenance());
-    value["scheduled_at"] = json!(announcement.and_then(|a| a["scheduled_at"].as_i64()));
-    value["inflight"] = json!(INFLIGHT.load(Ordering::SeqCst));
-    // This health route remains held with the updater migration. Its call
-    // admission proof must already use shared state, never a local registry.
-    value["active_call_participants"] =
-        json!(db.active_call_participant_count().await.unwrap_or(i64::MAX));
+    let value = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "pid": std::process::id(),
+        "ready": ready,
+        "frontend_version": marker.map(|m| m.version),
+        // This probe cannot authorize a worker that still snapshots SQLite.
+        "configured": false,
+        "managed": false,
+        "production_qualified": false,
+        "maintenance": false,
+        "scheduled_at": null,
+        "inflight": INFLIGHT.load(Ordering::SeqCst),
+        "active_call_participants": participants,
+    });
     (
         if ready {
             StatusCode::OK
@@ -96,6 +80,7 @@ pub async fn health(
     )
         .into_response()
 }
+
 fn failure(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({"response":message.into()}))).into_response()
 }

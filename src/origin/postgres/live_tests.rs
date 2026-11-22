@@ -37,6 +37,20 @@ async fn real_postgres_shared_live_order_replay_privacy_and_hundred_sockets() {
     let (a, close_a, task_a) = api(db.clone()).await;
     let (b, close_b, task_b) = api(other.clone()).await;
     let c = Client::new();
+    let health_url = "/mx/v1/system/update-health";
+    let ready = call(
+        &c,
+        &a,
+        Method::GET,
+        health_url,
+        None,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(ready["ready"], true);
+    assert_eq!(ready["configured"], false);
+    assert_eq!(ready["active_call_participants"], 0);
     let password = "Origin live fixture password 2026";
     call(
         &c,
@@ -244,11 +258,34 @@ async fn real_postgres_shared_live_order_replay_privacy_and_hundred_sockets() {
         "Origin shared live: {}. Commit-order replay, one-time ticket race and publication rollback also passed. Retained {name}. Not browser/OS or full-workspace qualification.",
         String::from_utf8_lossy(&result.stdout)
     );
+    db.close().await;
+    let unavailable = call(
+        &c,
+        &a,
+        Method::GET,
+        health_url,
+        None,
+        Value::Null,
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+    .await;
+    assert_eq!(unavailable["ready"], false);
+    assert!(unavailable["active_call_participants"].is_null());
+    let peer = call(
+        &c,
+        &b,
+        Method::GET,
+        health_url,
+        None,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(peer["ready"], true);
     close_a.send(()).unwrap();
     close_b.send(()).unwrap();
     task_a.await.unwrap();
     task_b.await.unwrap();
-    db.close().await;
     other.close().await;
     owner.close().await;
 }

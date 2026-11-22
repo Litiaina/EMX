@@ -33,10 +33,12 @@ file. With a fresh empty database, use the first-login setup form to create the
 super-administrator account and choose its password. The bootstrap key is not an
 N1 credential or an existing administrator password.
 
-Unported APIs continue to return HTTP 503 with no SQLite fallback. Updater
-health/activation is unavailable in the preview. Native file/notification/live
-workers run against only its prepared database and enrolled owners. This mode
-does not change the false production/migration/release qualification indicators.
+Unported APIs continue to return HTTP 503. The public
+`/mx/v1/system/update-health` endpoint returns HTTP 200 when PostgreSQL can
+serve the live call-participant query, and 503 when that query fails or times
+out. It reports the running version and updater availability separately.
+Updater activation is unavailable in the preview. Native file, notification and
+live workers use only the prepared database and enrolled storage owners.
 
 ## Local verification
 
@@ -50,16 +52,7 @@ The opt-in `real_postgres_isolated_preview_database_boundary` scenario passes
 while a prepared preview database with the DML-only role is accepted. Ordinary
 server startup still refuses to activate.
 
-Actual HTTPS requests to the workstation's LAN address return the application
-and `setup_required=true`; both HTTP and HTTPS listeners bind `0.0.0.0`. Chromium
-shows the first-administrator form with a secure context and zero page errors,
-without creating an account. A final startup check confirms held APIs and updater
-health return 503 and no SQLite file is created. This is local interface/browser
-verification, not proof that a particular other PC's network path is reachable.
-
-The first health check found a missing database extension on the newly added
-health route. Moving the application extension after route registration fixes
-it; the restarted preview passes the check. The first Chromium launch exceeded
-the OS socket-path limit in its long temporary path; a shorter directory on the
-same HDD fixes the harness. These do not count as successful first attempts.
-This work does not modify N1 or original MX source or qualify a release.
+The HTTPS preview listens on all interfaces with the certificate configured
+for the workstation. The bootstrap status reflects whether the preview
+database already has a super-administrator. PostgreSQL and native storage
+access remain scoped to this test deployment.

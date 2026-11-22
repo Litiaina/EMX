@@ -167,8 +167,8 @@ no production service is restarted and no original N1 roots are enrolled.
 For local browser review, `--origin-preview PRIVATE_RUNTIME_SETTINGS_JSON`
 explicitly starts an [isolated development preview](origin-local-preview.md).
 It requires a prepared, locally connected `origin_preview_<UUID hex>` database
-and unprivileged runtime role. Unsupported APIs and updater health remain held;
-this does not open ordinary production startup or complete the migration.
+and unprivileged runtime role. The preview exposes PostgreSQL readiness and live
+workspace updates. Updater activation and unsupported APIs remain held.
 
 ## Version, privacy and release
 

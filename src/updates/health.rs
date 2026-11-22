@@ -20,6 +20,7 @@ pub fn database_id(path: &std::path::Path) -> Result<String> {
         path.to_string_lossy().as_bytes(),
     )))
 }
+#[cfg(test)]
 pub fn proof(secret: &str, identity: &Identity) -> Result<String> {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
     Ok(package::hex(

@@ -260,6 +260,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         || matches!(
             path,
             "/ping"
+                | "/mx/v1/system/update-health"
                 | "/mx/v1/auth/bootstrap/status"
                 | "/mx/v1/auth/authenticate"
                 | "/mx/v1/auth/refresh"
