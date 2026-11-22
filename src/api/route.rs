@@ -55,7 +55,7 @@ use crate::origin::workspace::assets::{
 use crate::origin::workspace::assets::{get_deployment_logo, upload_deployment_logo};
 use crate::origin::workspace::audit::{audit_request, get_audit_log};
 use crate::origin::workspace::calls::{
-    get_call_state, join_call, leave_call, list_active_calls, relay_call_signal,
+    get_call_state, issue_seminar_token, join_call, leave_call, list_active_calls, relay_call_signal,
     update_call_participant,
 };
 use crate::origin::workspace::conversation_files::{
@@ -130,6 +130,10 @@ fn public_routes() -> Router {
         )
         .route("/mx/v1/records/media/{ticket}", get(stream_mx_attachment))
         .route("/mx/v1/live", any(live_socket))
+        .route("/mx/v1/seminar/rtc", any(crate::origin::workspace::seminar::signal))
+        .route("/mx/v1/seminar/rtc/validate", get(crate::origin::workspace::seminar::validate))
+        .route("/mx/v1/seminar/rtc/v1", any(crate::origin::workspace::seminar::signal))
+        .route("/mx/v1/seminar/rtc/v1/validate", get(crate::origin::workspace::seminar::validate))
 }
 
 fn bootstrap_routes() -> Router {
@@ -293,6 +297,10 @@ fn user_routes() -> Router {
         .route(
             "/mx/v1/collaboration/channels/{uid}/call/signal",
             post(relay_call_signal).layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route(
+            "/mx/v1/collaboration/channels/{uid}/call/seminar-token",
+            post(issue_seminar_token),
         )
         .route(
             "/mx/v1/collaboration/messages/{uid}",

@@ -20,7 +20,12 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+use tokio::time::{MissedTickBehavior, interval_at, timeout};
 use uuid::Uuid;
+
+const SEND_DEADLINE: Duration = Duration::from_secs(5);
+const HEARTBEAT: Duration = Duration::from_secs(20);
+const FALLBACK: Duration = Duration::from_secs(5);
 
 #[derive(Deserialize)]
 pub(crate) struct LiveQuery {
@@ -55,8 +60,9 @@ pub async fn live_socket(
     };
     match db.consume_live_ticket(ticket).await {
         Ok(identity) => ws
-            .max_message_size(65536)
-            .max_frame_size(65536)
+            .max_message_size(1024)
+            .max_frame_size(1024)
+            .max_write_buffer_size(256 * 1024)
             .on_upgrade(move |socket| run(socket, db, identity, q.after)),
         Err(Error::NotFound) => reply(
             StatusCode::UNAUTHORIZED,
@@ -65,13 +71,23 @@ pub async fn live_socket(
         Err(e) => failure(e),
     }
 }
-async fn send(socket: &mut WebSocket, message: Value) -> bool {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        socket.send(Message::Text(message.to_string().into())),
-    )
+async fn send_page(socket: &mut WebSocket, messages: impl IntoIterator<Item = Value>) -> bool {
+    timeout(SEND_DEADLINE, async {
+        for message in messages {
+            socket
+                .send(Message::Text(message.to_string().into()))
+                .await?;
+        }
+        Ok::<_, axum::Error>(())
+    })
     .await
     .is_ok_and(|r| r.is_ok())
+}
+fn staggered_interval(period: Duration, seed: u8) -> tokio::time::Interval {
+    let offset = FALLBACK * u32::from(seed) / 256;
+    let mut interval = interval_at(tokio::time::Instant::now() + period + offset, period);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    interval
 }
 async fn run(mut socket: WebSocket, db: Database, identity: LiveIdentity, after: Option<i64>) {
     let Ok((connection, initial)) = db.connect_live(&identity.claims).await else {
@@ -79,30 +95,35 @@ async fn run(mut socket: WebSocket, db: Database, identity: LiveIdentity, after:
     };
     let mut cursor = after.unwrap_or(initial);
     let (mut public, mut private) = db.watch_live(&identity.claims.uid);
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
-    let mut fallback = tokio::time::interval(Duration::from_secs(5));
-    heartbeat.tick().await;
-    fallback.tick().await;
+    let mut heartbeat = staggered_interval(HEARTBEAT, connection.as_bytes()[0]);
+    let mut fallback = staggered_interval(FALLBACK, connection.as_bytes()[1]);
     let mut pending = true;
-    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut activity = Instant::now();
     let mut grace = true;
-    let started=send(&mut socket,hello(&identity,initial)).await && (after.is_some() || send(&mut socket,json!({"type":"sync.required","sequence":initial,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{"reason":"shared_connection_snapshot"}})).await);
+    let snapshot = after.is_none().then(|| json!({"type":"sync.required","sequence":initial,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{"reason":"shared_connection_snapshot"}}));
+    let started = send_page(
+        &mut socket,
+        std::iter::once(hello(&identity, initial)).chain(snapshot),
+    )
+    .await;
     if started {
         loop {
             tokio::select! {
-                message=socket.recv()=>match message {Some(Ok(Message::Close(_)))=>{grace=false;break;},Some(Ok(_))=>activity=Instant::now(),_=>break},
+                message=socket.recv()=>match message {
+                    Some(Ok(Message::Pong(_) | Message::Ping(_)))=>activity=Instant::now(),
+                    Some(Ok(_))=>{grace=false;break;},
+                    _=>break,
+                },
                 _=async {if pending {return;}tokio::select!{_=public.changed()=>{},_=private.changed()=>{},_=fallback.tick()=>{}}}=>{
                     let page=match db.live_page(&identity.claims,cursor).await {Ok(p)=>p,Err(_)=>{grace=false;break;}};
-                    if page.resync && !send(&mut socket,json!({"type":"sync.required","sequence":page.latest,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{"reason":"bounded_shared_replay"}})).await {break;}
-                    let mut failed=false;for message in page.messages {if !send(&mut socket,message).await{failed=true;break;}}
-                    if failed {break;}cursor=page.through;pending=cursor<page.latest;
+                    let resync = page.resync.then(|| json!({"type":"sync.required","sequence":page.latest,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{"reason":"bounded_shared_replay"}}));
+                    if !send_page(&mut socket, resync.into_iter().chain(page.messages)).await {break;}
+                    cursor=page.through;pending=cursor<page.latest;
                 },
                 _=heartbeat.tick()=>{
                     if activity.elapsed()>Duration::from_secs(65) || db.heartbeat_live(&identity.claims,connection).await.is_err(){grace=false;break;}
-                    if !send(&mut socket,json!({"type":"live.heartbeat","sequence":cursor,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{}})).await {break;}
-                    if !tokio::time::timeout(Duration::from_secs(5),socket.send(Message::Ping(Vec::new().into()))).await.is_ok_and(|r|r.is_ok()){break;}
+                    if !send_page(&mut socket, [json!({"type":"live.heartbeat","sequence":cursor,"at":chrono::Utc::now().timestamp_millis(),"actor_uid":null,"payload":{}})]).await {break;}
+                    if !timeout(SEND_DEADLINE,socket.send(Message::Ping(Vec::new().into()))).await.is_ok_and(|r|r.is_ok()){break;}
                 }
             }
         }
@@ -116,7 +137,11 @@ async fn run(mut socket: WebSocket, db: Database, identity: LiveIdentity, after:
     }
 }
 pub(crate) async fn publication_worker(db: Database) {
-    tokio::join!(publish(db.clone()), listen(db));
+    tokio::join!(
+        publish(db.clone()),
+        listen(db.clone()),
+        super::seminar::disconnect_worker(db)
+    );
 }
 async fn listen(db: Database) {
     loop {

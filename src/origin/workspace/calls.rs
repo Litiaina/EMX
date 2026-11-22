@@ -12,7 +12,7 @@ use crate::{
 use axum::{
     Json,
     extract::{Path, Query},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
@@ -42,6 +42,18 @@ pub async fn join_call(
     Json(r): Json<JoinCallRequest>,
 ) -> Response {
     response(db.join_call(&claims, &channel, r).await)
+}
+pub async fn issue_seminar_token(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(channel): Path<String>,
+    Json(r): Json<LeaveCallRequest>,
+) -> Response {
+    let mut result = response(db.seminar_token(&claims, &channel, &r.session_uid).await);
+    result
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    result
 }
 pub async fn update_call_participant(
     WorkspaceDatabase(db): WorkspaceDatabase,

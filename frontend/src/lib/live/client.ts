@@ -21,7 +21,9 @@ export class MxLiveClient {
   #attempt = 0;
   #generation = 0;
   #connecting: AbortController | null = null;
+  #openingDeadline: number | null = null;
   #watchdog: number | null = null;
+  #sequence: number | undefined;
   #lastMessageAt = 0;
   #staleAfterMs = 65_000;
   #resume = () => {
@@ -55,7 +57,9 @@ export class MxLiveClient {
   stop(): void {
     this.#stopped = true;
     this.#generation += 1;
+    this.#sequence = undefined;
     this.#connecting?.abort(); this.#connecting = null;
+    this.#clearOpeningDeadline();
     window.removeEventListener('online', this.#resume);
     document.removeEventListener('visibilitychange', this.#resume);
     if (this.#watchdog !== null) window.clearInterval(this.#watchdog);
@@ -77,39 +81,54 @@ export class MxLiveClient {
     this.#connecting = connecting;
 
     try {
-      const ticket = await apiJson<LiveTicket>('/mx/v1/live/ticket', { method: 'POST', signal: connecting.signal, timeoutMs: 10_000 });
+      const ticket = await apiJson<LiveTicket>('/mx/v1/live/ticket', { method: 'POST', signal: connecting.signal, timeoutMs: 10_000, maxAttempts: 1 });
       if (this.#stopped || generation !== this.#generation) return;
       this.#staleAfterMs = Math.max(15_000, Math.min(120_000, Number(ticket.stale_after_ms) || 65_000));
 
       const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = new WebSocket(
-        `${scheme}//${location.host}/mx/v1/live?ticket=${encodeURIComponent(ticket.ticket)}`
-      );
+      const query = new URLSearchParams({ ticket: ticket.ticket });
+      if (this.#sequence !== undefined) query.set('after', String(this.#sequence));
+      const socket = new WebSocket(`${scheme}//${location.host}/mx/v1/live?${query}`);
       this.#socket = socket;
       this.#lastMessageAt = Date.now();
-      const openingDeadline = window.setTimeout(() => { if (this.#socket === socket && socket.readyState !== WebSocket.OPEN) this.#disconnect(); }, 10_000);
       const current = () => !this.#stopped && generation === this.#generation && this.#socket === socket;
-
-      socket.onopen = () => {
-        if (!current()) return;
-        window.clearTimeout(openingDeadline);
-        this.#attempt = 0;
-        this.#lastMessageAt = Date.now();
-        this.onConnectionChanged(true);
-      };
+      let ready = false;
+      this.#openingDeadline = window.setTimeout(() => { if (current()) this.#disconnect(); }, 10_000);
       socket.onmessage = (event) => {
         if (!current()) return;
-        this.#lastMessageAt = Date.now();
+        let message: LiveMessage;
         try {
-          this.onMessage(JSON.parse(String(event.data)) as LiveMessage);
-        } catch {
-          // Ignore malformed notifications; REST remains authoritative.
+          message = JSON.parse(String(event.data));
+        } catch { return; }
+        if (!message || typeof message.type !== 'string') return;
+        this.#lastMessageAt = Date.now();
+        if (!ready) {
+          if (message.type !== 'live.ready') return;
+          ready = true;
+          this.#clearOpeningDeadline();
+          this.#attempt = 0;
+          this.onConnectionChanged(true);
+          return;
         }
+        // The hello announces the server head, which may include several pages
+        // we have yet to receive. Only delivered frames advance our cursor.
+        const sequence = message.sequence;
+        const numbered = sequence !== undefined && Number.isSafeInteger(sequence) && sequence >= 0;
+        if (numbered && message.type !== 'sync.required' && this.#sequence !== undefined && sequence <= this.#sequence) return;
+        try {
+          if (message.type !== 'live.heartbeat') this.onMessage(message);
+        } catch {
+          // A failed consumer must recover authoritative state on reconnect.
+          this.#sequence = undefined;
+          this.#disconnect();
+          return;
+        }
+        if (numbered) this.#sequence = sequence;
       };
       socket.onerror = () => { if (current()) this.#disconnect(); };
       socket.onclose = () => {
-        window.clearTimeout(openingDeadline);
         if (!current()) return;
+        this.#clearOpeningDeadline();
         this.#socket = null;
         this.onConnectionChanged(false);
         this.#scheduleReconnect();
@@ -130,12 +149,18 @@ export class MxLiveClient {
   #disconnect(): void {
     const socket = this.#socket;
     this.#socket = null;
+    this.#clearOpeningDeadline();
     if (socket) {
       socket.onclose = null; socket.onerror = null; socket.onopen = null; socket.onmessage = null;
       socket.close(4000, 'connection stale');
     }
     this.onConnectionChanged(false);
     this.#scheduleReconnect();
+  }
+
+  #clearOpeningDeadline(): void {
+    if (this.#openingDeadline !== null) window.clearTimeout(this.#openingDeadline);
+    this.#openingDeadline = null;
   }
 
   #scheduleReconnect(): void {

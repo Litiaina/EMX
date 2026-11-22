@@ -298,9 +298,6 @@ impl Database {
         let mut tx = self.pool.begin().await?;
         actor(&mut tx, claims, false).await?;
         let uid = Uuid::new_v4();
-        query("DELETE FROM mx_workspace.live_tickets WHERE expires_at<=clock_timestamp()")
-            .execute(&mut *tx)
-            .await?;
         query("INSERT INTO mx_workspace.live_tickets VALUES($1,$2,$3,clock_timestamp()+interval '60 seconds')").bind(uid).bind(&claims.uid).bind(claims.auth_version).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(

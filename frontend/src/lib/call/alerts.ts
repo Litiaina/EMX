@@ -25,7 +25,7 @@ export function callAlertStrategy(call: ActiveCallSummary, callerName: string): 
   }
   return {
     kind: 'group',
-    title: `${callerName} started a ${video ? 'video' : 'voice'} call`,
+    title: `${callerName} started a ${call.mode === 'seminar' ? 'seminar' : (video ? 'video' : 'voice') + ' call'}`,
     body: `${call.channel_name} · Join when you are ready.`,
     requireInteraction: false,
     repeatMs: null,

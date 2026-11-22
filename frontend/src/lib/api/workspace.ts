@@ -201,6 +201,8 @@ export const getCallState = (channelUid: string) =>
 export const listActiveCalls = () => apiJson<{ calls: ActiveCallSummary[] }>('/mx/v1/collaboration/calls');
 export const joinCall = (channelUid: string, mode: CallMode, session_uid: string) =>
   apiJson<CallState>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/call`, jsonRequest('POST', { mode, session_uid }));
+export const seminarToken = (channelUid: string, session_uid: string) =>
+  apiJson<{ token: string; presenter: boolean }>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/call/seminar-token`, jsonRequest('POST', { session_uid }));
 export const updateCallParticipant = (channelUid: string, session_uid: string, update: Partial<Pick<CallParticipant, 'audio_enabled' | 'video_enabled' | 'screen_sharing'>>) =>
   apiJson<CallState>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/call`, jsonRequest('PATCH', { ...update, session_uid }));
 export const leaveCall = (channelUid: string, sessionUid: string) =>

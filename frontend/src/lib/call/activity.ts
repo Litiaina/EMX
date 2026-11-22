@@ -6,7 +6,7 @@ export function callFromStartedPayload(payload: Record<string, unknown>, eventAt
     channel_uid: payload.channel_uid,
     channel_name: String(payload.channel_name || 'Conversation'),
     channel_kind: String(payload.channel_kind || 'group'),
-    mode: payload.mode === 'video' ? 'video' : 'voice',
+    mode: payload.mode === 'seminar' ? 'seminar' : payload.mode === 'video' ? 'video' : 'voice',
     started_at: Number(payload.started_at || eventAt),
     participants: [payload.participant as CallParticipant]
   };

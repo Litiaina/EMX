@@ -301,7 +301,7 @@ export interface ChannelReadState {
   user_uid: string; user_name: string; last_read_at: number; last_read_message_id: number;
 }
 
-export type CallMode = 'voice' | 'video';
+export type CallMode = 'voice' | 'video' | 'seminar';
 export type CallSignalKind = 'offer' | 'answer' | 'ice';
 
 export interface CallParticipant {
@@ -330,6 +330,7 @@ export interface CallState {
   ice_servers: CallIceServer[];
   max_participants: number;
   heartbeat_seconds: number;
+  can_start_seminar?: boolean;
 }
 
 export interface ActiveCallSummary {

@@ -19,12 +19,13 @@ The browser reconnects indefinitely if the WebSocket is interrupted.
 
 Reconnect behavior uses bounded exponential backoff: the delay can increase during
 an outage, but MX Origin does not permanently give up after an arbitrary retry count.
-After a successful reconnect, the client resynchronizes authoritative state from
-the normal HTTP API so events missed during the outage do not leave the interface
-stale.
+After an authenticated reconnect, the browser resumes authorized events from
+the last delivered sequence. The server requests a fresh HTTP snapshot when
+the browser has no cursor or the replay window has been exceeded.
 
-MX Origin also uses heartbeat/liveness handling so long-running browser sessions can
-detect dead connections and recover.
+Heartbeats detect dead connections and advance the replay cursor through
+filtered events. Replay pages have a write deadline so a slow socket can
+reconnect without holding a database transaction open.
 
 ### Network failure and save recovery
 
@@ -197,10 +198,12 @@ glare during join or rejoin.
 Browser media APIs require a secure context. Use HTTPS for deployed MX Origin instances
 (`localhost` is the browser's development exception). Direct/LAN candidates can
 work without an ICE service, but reliable calls across NAT, VPN boundaries, or
-restrictive firewalls require deployment-owned STUN/TURN configuration. This
-release uses a bounded peer mesh rather than an SFU, so `max_participants` is
-limited to 12 and deployments should choose a lower limit when client upload
-bandwidth is constrained.
+restrictive firewalls require deployment-owned STUN/TURN configuration.
+Voice and video calls use a peer mesh. `max_participants` accepts 2 through
+12, and deployments can choose a lower limit for constrained client uplinks.
+An owner or administrator of a conversation space can also start a
+[seminar](origin-seminars.md) when the deployment has configured a media server.
+Seminars admit one presenter and up to 99 receive-only participants.
 
 ### Account presence
 

@@ -10,6 +10,7 @@ pub(crate) mod link;
 mod live_tests;
 pub(crate) mod postgres;
 pub(crate) mod reclamation;
+pub(crate) mod seminar;
 pub(crate) mod storage;
 pub(crate) mod workspace;
 

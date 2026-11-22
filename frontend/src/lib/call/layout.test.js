@@ -82,7 +82,8 @@ describe('call layout safeguards', () => {
     expect(workspace).toContain("callAlertStrategy(call, callerName)");
     expect(workspace).toContain("strategy.kind === 'direct' ? 'direct-call' : 'group-call'");
     expect(workspace).toContain("stopIncomingCallAlert(call.channel_uid)");
-    expect(workspace).toContain("privateCall ? 'Incoming private call' : 'Group call available'");
+    expect(workspace).toContain("privateCall ? 'Incoming private call'");
+    expect(workspace).toContain("'Seminar available' : 'Group call available'");
     expect(workspace).toContain("privateCall ? 'Decline' : 'Not now'");
     expect(css).toMatch(/\.incoming-call-card\s*>\s*footer\s*\{[^}]*grid-template-columns:\s*repeat\(3,/s);
   });

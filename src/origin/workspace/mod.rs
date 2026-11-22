@@ -21,6 +21,7 @@ pub(crate) mod notifications;
 pub(crate) mod records;
 pub(crate) mod relationships;
 pub(crate) mod schema;
+pub(crate) mod seminar;
 pub(crate) mod settings;
 pub(crate) mod storage_layout;
 pub(crate) mod workflows;
@@ -135,7 +136,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                     || (parts.len() == 4
                         && parts[0] == "channels"
                         && parts[2] == "call"
-                        && parts[3] == "signal"
+                        && matches!(parts[3], "signal" | "seminar-token")
                         && method == "POST")
                     || (parts.len() == 4
                         && parts[0] == "channels"
@@ -294,6 +295,10 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 | "/mx/v1/notifications"
                 | "/mx/v1/live"
                 | "/mx/v1/live/ticket"
+                | "/mx/v1/seminar/rtc"
+                | "/mx/v1/seminar/rtc/validate"
+                | "/mx/v1/seminar/rtc/v1"
+                | "/mx/v1/seminar/rtc/v1/validate"
                 | "/mx/v1/presence"
                 | "/mx/v1/notifications/read-all"
                 | "/mx/v1/uploads/limits"

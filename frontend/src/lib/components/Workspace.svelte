@@ -31,6 +31,7 @@
   import DriveUploadPanel from './DriveUploadPanel.svelte';
   import { createDriveUploads } from '../drive/uploads.svelte';
   import CollaborationCall from './CollaborationCall.svelte';
+  import SeminarCall from './SeminarCall.svelte';
   import DashboardView from './DashboardView.svelte';
   import DisplaySettingsDialog from './DisplaySettingsDialog.svelte';
   import NotificationKindIcon from './NotificationKindIcon.svelte';
@@ -132,10 +133,7 @@
     view = fromHash || defaultView();
     if (!fromHash) history.replaceState(null, '', `#${view}`);
     selectModuleFromHash();
-    const client = new MxLiveClient(handleLive, (connected) => {
-      live = connected;
-      if (connected) resynchronize();
-    });
+    const client = new MxLiveClient(handleLive, (connected) => live = connected);
     client.start();
     const handleHash = () => { const next = hashView(); if (next) { selectModuleFromHash(); if(linkedRecordUid)linkedRecordRequestRevision++;view = next; mobileOpen = false; } };
     const handleResize = () => { if (autoScale) applyScale(); };
@@ -329,7 +327,7 @@
       tone: 'primary'
     })) return;
     stopIncomingCallAlert(call.channel_uid);
-    activeCall = { channelUid: call.channel_uid, channelName: callDisplayName(call, session.uid), channelKind: call.channel_kind, mode, nonce: Date.now() };
+    activeCall = { channelUid: call.channel_uid, channelName: callDisplayName(call, session.uid), channelKind: call.channel_kind, mode: call.mode === 'seminar' ? 'seminar' : mode, nonce: Date.now() };
     dismissedCallUids = dismissedCallUids.filter((uid) => uid !== call.channel_uid);
   }
   function dismissIncomingCall(channelUid: string) {
@@ -697,13 +695,27 @@
   {@const caller = incomingCall.participants[0]}
   {@const privateCall = incomingCall.channel_kind === 'direct'}
   <div class:direct-call={privateCall} class:group-call={!privateCall} class="incoming-call-card" role="dialog" tabindex="-1" aria-live={privateCall ? 'assertive' : 'polite'} aria-label={privateCall ? `Incoming private call from ${caller?.user_name || incomingCall.channel_name}` : `Group call in ${incomingCall.channel_name}`}>
-    <header><span class="incoming-call-icon">{#if privateCall}<PhoneIncoming size={20} />{:else}<UsersRound size={20} />{/if}</span><span><small>{privateCall ? 'Incoming private call' : 'Group call available'}</small><strong>{privateCall ? (caller?.user_name || incomingCall.channel_name) : incomingCall.channel_name}</strong><em>{privateCall ? `${incomingCall.mode === 'video' ? 'Video' : 'Voice'} call` : `${caller?.user_name || 'A member'} started it · ${incomingCall.participants.length} connected`}</em></span><button type="button" onclick={() => dismissIncomingCall(incomingCall.channel_uid)} aria-label={privateCall ? 'Decline private call' : 'Dismiss group call notification'}><X size={16} /></button></header>
-    <footer><button class:danger={privateCall} class="button incoming-call-dismiss" type="button" onclick={() => dismissIncomingCall(incomingCall.channel_uid)}><PhoneOff size={15} /> {privateCall ? 'Decline' : 'Not now'}</button><button class="button" type="button" onclick={() => void answerOngoingCall(incomingCall, 'voice')}><Phone size={15} /> {privateCall ? 'Answer voice' : 'Join voice'}</button><button class="button primary" type="button" onclick={() => void answerOngoingCall(incomingCall, 'video')}><Video size={15} /> {privateCall ? 'Answer video' : 'Join video'}</button></footer>
+    <header><span class="incoming-call-icon">{#if privateCall}<PhoneIncoming size={20} />{:else}<UsersRound size={20} />{/if}</span><span><small>{privateCall ? 'Incoming private call' : incomingCall.mode === 'seminar' ? 'Seminar available' : 'Group call available'}</small><strong>{privateCall ? (caller?.user_name || incomingCall.channel_name) : incomingCall.channel_name}</strong><em>{privateCall ? `${incomingCall.mode === 'video' ? 'Video' : 'Voice'} call` : `${caller?.user_name || 'A member'} started it · ${incomingCall.participants.length} connected`}</em></span><button type="button" onclick={() => dismissIncomingCall(incomingCall.channel_uid)} aria-label={privateCall ? 'Decline private call' : 'Dismiss group call notification'}><X size={16} /></button></header>
+    <footer>
+      <button class:danger={privateCall} class="button incoming-call-dismiss" type="button" onclick={() => dismissIncomingCall(incomingCall.channel_uid)}><PhoneOff size={15} /> {privateCall ? 'Decline' : 'Not now'}</button>
+      {#if incomingCall.mode === 'seminar'}
+        <button class="button primary" type="button" onclick={() => void answerOngoingCall(incomingCall, 'seminar')}><UsersRound size={15} /> Join seminar</button>
+      {:else}
+        <button class="button" type="button" onclick={() => void answerOngoingCall(incomingCall, 'voice')}><Phone size={15} /> {privateCall ? 'Answer voice' : 'Join voice'}</button>
+        <button class="button primary" type="button" onclick={() => void answerOngoingCall(incomingCall, 'video')}><Video size={15} /> {privateCall ? 'Answer video' : 'Join video'}</button>
+      {/if}
+    </footer>
   </div>
 {/if}
 
 {#if activeCall}
-  {#key activeCall.nonce}<CollaborationCall {session} channelUid={activeCall.channelUid} channelName={activeCall.channelName} channelKind={activeCall.channelKind} initialMode={activeCall.mode} connected={live} {callEvents} onEnded={endLocalCall} />{/key}
+  {#key activeCall.nonce}
+    {#if activeCall.mode === 'seminar'}
+      <SeminarCall channelUid={activeCall.channelUid} channelName={activeCall.channelName} onEnded={endLocalCall} />
+    {:else}
+      <CollaborationCall {session} channelUid={activeCall.channelUid} channelName={activeCall.channelName} channelKind={activeCall.channelKind} initialMode={activeCall.mode} connected={live} {callEvents} onEnded={endLocalCall} />
+    {/if}
+  {/key}
 {/if}
 
 {#if callSessionNotice}<div class="call-session-notice" role="status"><span>{callSessionNotice}</span><button type="button" onclick={() => callSessionNotice = ''} aria-label="Dismiss call notice"><X size={15} /></button></div>{/if}

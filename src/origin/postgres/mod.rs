@@ -10,6 +10,8 @@ mod books;
 #[cfg(test)]
 mod call_tests;
 pub(crate) mod calls;
+#[cfg(test)]
+mod seminar_tests;
 pub(crate) mod configuration;
 #[cfg(test)]
 mod configuration_tests;
@@ -262,6 +264,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ),
     (24, include_str!("migrations/0024_calls.sql")),
     (25, include_str!("migrations/0025_dashboard.sql")),
+    (26, include_str!("migrations/0026_seminars.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an
