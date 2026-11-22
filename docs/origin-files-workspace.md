@@ -53,7 +53,9 @@ values are not exposed as discovery paths.
   Open folder or Preview.
 - Right-click an item or use its three-dot button for available actions. To edit
   or manage a file, open it in Records, Drive or Collaboration from Details.
-- Search within the current location or start from All files. In Drive, enable
+- Search filenames and paths without matching letter case. The search includes
+  subfolders in the current location. Start from **All files** to search across
+  sources. In Drive, enable
   **Include past Drive versions** to browse previous versions.
 - Select files using checkboxes, Ctrl/Cmd-click or Shift-click, then choose
   **Export ZIP**. Folder, search and page changes clear the selection.

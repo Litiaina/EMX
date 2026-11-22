@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx_core::{row::Row, transaction::Transaction};
 use sqlx_postgres::{PgRow, Postgres};
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -126,6 +127,51 @@ const SCOPE: &str = r#"
  WHEN 'assets' THEN (b.asset_kind='deployment_logo' OR b.asset_kind='profile_photo' OR b.owner_uid=$1)
  ELSE FALSE END
 "#;
+
+// Most deployments can use PostgreSQL's Unicode casing directly. Keep an
+// application-owned fallback for installations without ICU or a UTF-8 locale.
+static SEARCH_LOWERCASE: LazyLock<(String, String)> = LazyLock::new(|| {
+    (0..=0x10ffff)
+        .filter_map(char::from_u32)
+        .filter_map(|ch| {
+            let mut lowercase = ch.to_lowercase();
+            let first = lowercase.next()?;
+            (first != ch && lowercase.next().is_none()).then_some((ch, first))
+        })
+        .unzip()
+});
+
+async fn search_collation(tx: &mut Transaction<'_, Postgres>) -> Result<Option<&'static str>> {
+    let row = query(
+        r#"
+        SELECT collname FROM pg_catalog.pg_collation
+        WHERE collnamespace='pg_catalog'::regnamespace
+          AND collencoding IN (-1,pg_char_to_encoding(current_setting('server_encoding')))
+          AND ((collname='unicode' AND collprovider='i') OR collname IN ('C.utf8','C.UTF-8'))
+        ORDER BY (collname='unicode') DESC, collname LIMIT 1
+    "#,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(
+        match row.as_ref().map(|r| r.try_get::<&str, _>(0)).transpose()? {
+            Some("unicode") => Some(r#"pg_catalog."unicode""#),
+            Some("C.utf8") => Some(r#"pg_catalog."C.utf8""#),
+            Some("C.UTF-8") => Some(r#"pg_catalog."C.UTF-8""#),
+            _ => None,
+        },
+    )
+}
+
+fn search_key_sql(value: &str, collation: Option<&str>) -> String {
+    // Inputs here are only SQL expressions from browse_workspace_files. User
+    // search text and fallback casing data are always bound parameters.
+    let lowered = match collation {
+        Some(collation) => format!("lower(normalize({value}, NFC) COLLATE {collation})"),
+        None => format!("translate(replace(normalize({value}, NFC), 'İ', 'i̇'), $12, $13)"),
+    };
+    format!(r#"normalize(replace(replace({lowered}, 'ς', 'σ'), 'ß', 'ss'), NFC) COLLATE "C""#)
+}
 fn meta(r: &PgRow) -> Result<Value> {
     Ok(
         json!({"id":r.try_get::<String,_>("id")?,"source":r.try_get::<String,_>("source")?,"file_name":r.try_get::<String,_>("file_name")?,"folder":r.try_get::<String,_>("folder")?,"mime_type":r.try_get::<String,_>("mime_type")?,"size":r.try_get::<i64,_>("size")?,"created_at":r.try_get::<i64,_>("created_at")?,"current_version":r.try_get::<bool,_>("current_version")?,"record_uid":r.try_get::<Option<String>,_>("record_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"drive_uid":r.try_get::<Option<String>,_>("drive_uid")?,"channel_uid":r.try_get::<Option<String>,_>("channel_uid")?}),
@@ -366,9 +412,10 @@ impl Database {
     pub(crate) async fn browse_workspace_files(
         &self,
         claims: &Claims,
-        q: Listing,
+        mut q: Listing,
     ) -> Result<Value> {
         self.require_ready()?;
+        q.q = q.q.trim().to_owned();
         let limit = validate(&q)?;
         let mut tx = self.pool.begin().await?;
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -399,10 +446,24 @@ impl Database {
         } else {
             json!({"type":-1,"name":"","id":""})
         };
+        let collation = if q.q.is_empty() {
+            None
+        } else {
+            search_collation(&mut tx).await?
+        };
+        let fallback_case_map = !q.q.is_empty() && collation.is_none();
+        let matches_text = if q.q.is_empty() {
+            String::new()
+        } else {
+            let filename = search_key_sql("b.file_name", collation);
+            let folder = search_key_sql("b.folder", collation);
+            let needle = search_key_sql("$7", collation);
+            format!("AND (strpos({filename}, {needle})>0 OR strpos({folder}, {needle})>0)")
+        };
         let sql = format!(
             r#"WITH allowed AS (SELECT b.* FROM mx_workspace.browser_files b WHERE {SCOPE}
    AND ($4='' OR b.source=$4) AND ($5 OR b.current_version) AND starts_with(b.folder,$6)
-   AND ($7='' OR strpos(lower(b.file_name COLLATE "C"),lower($7 COLLATE "C"))>0 OR strpos(lower(b.folder COLLATE "C"),lower($7 COLLATE "C"))>0)),
+   {matches_text}),
   entries AS (
    SELECT DISTINCT 0 AS type,split_part(substr(folder,char_length($6)+1),'/',1) AS name,
     $6||split_part(substr(folder,char_length($6)+1),'/',1)||'/' AS id,NULL::jsonb AS file
@@ -413,7 +474,7 @@ impl Database {
   SELECT * FROM entries WHERE (type,lower(name COLLATE "C"),id COLLATE "C")>($8,lower($9 COLLATE "C"),$10 COLLATE "C")
   ORDER BY type,lower(name COLLATE "C"),id COLLATE "C" LIMIT $11"#
         );
-        let rows = query(&sql)
+        let mut statement = query(&sql)
             .bind(&claims.uid)
             .bind(claims.access_level)
             .bind(&a.scope)
@@ -437,9 +498,13 @@ impl Database {
                     .as_str()
                     .ok_or(Error::Validation("Invalid file page cursor.".into()))?,
             )
-            .bind((limit + 1) as i64)
-            .fetch_all(&mut *tx)
-            .await?;
+            .bind((limit + 1) as i64);
+        if fallback_case_map {
+            statement = statement
+                .bind(&SEARCH_LOWERCASE.0)
+                .bind(&SEARCH_LOWERCASE.1);
+        }
+        let rows = statement.fetch_all(&mut *tx).await?;
         let entries=rows.iter().take(limit).map(|r|->Result<Value>{let t:i32=r.try_get("type")?;Ok(if t==0 {json!({"kind":"folder","name":r.try_get::<String,_>("name")?,"prefix":r.try_get::<String,_>("id")?})}else{json!({"kind":"file","file":r.try_get::<sqlx_core::types::Json<Value>,_>("file")?.0})})}).collect::<Result<Vec<_>>>()?;
         // Resolve labels only from authorized entries already on this page.
         // Navigation and cursors continue to use the original stable prefixes.

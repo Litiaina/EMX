@@ -198,7 +198,7 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .as_str()
         .unwrap()
         .to_owned();
-    let field=call(&c,&a,Method::POST,&format!("/mx/v1/admin/modules/{module}/fields"),Some(admin),json!({"key":"documents","label":"Public documents","field_type":"attachments","config":{"multiple":true}}),StatusCode::CREATED).await["uid"].as_str().unwrap().to_owned();
+    let field=call(&c,&a,Method::POST,&format!("/mx/v1/admin/modules/{module}/fields"),Some(admin),json!({"key":"documents","label":"Public documents ÑANDÚ","field_type":"attachments","config":{"multiple":true}}),StatusCode::CREATED).await["uid"].as_str().unwrap().to_owned();
     let restricted=call(&c,&a,Method::POST,&format!("/mx/v1/admin/modules/{module}/fields"),Some(admin),json!({"key":"private_docs","label":"Hidden fixture folder","field_type":"attachments","config":{"multiple":true,"access_scope":"creator"}}),StatusCode::CREATED).await["uid"].as_str().unwrap().to_owned();
     for (claims, _) in &people {
         query("INSERT INTO mx_workspace.module_account_permissions(module_uid,user_uid,can_read,can_create,can_update,can_attachments,updated_at) VALUES($1,$2,true,true,true,true,0)").bind(&module).bind(&claims.uid).execute(&owner.pool).await.unwrap();
@@ -230,7 +230,7 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         admin,
         1,
         Uuid::new_v4(),
-        "fixture.bin",
+        "fixture-CAÑÓN-E\u{301}-100%_ok.bin",
         &bytes,
         StatusCode::CREATED,
     )
@@ -374,6 +374,35 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
     .await;
     assert!(!paths.to_string().contains("Hidden fixture folder"));
     assert_eq!(paths["entries"].as_array().unwrap().len(), 1);
+    for (token, prefix, term, expected) in [
+        (bt, "", "  caÑón-é-100%_OK  ", Some(id.as_str())),
+        (bt, "Records/", "ñandú", Some(id.as_str())),
+        (bt, "Records/", "100%_", Some(id.as_str())),
+        (bt, "Drive/", "cañón", None),
+        (bt, "Records/", "HIDDEN FIXTURE FOLDER", None),
+        (ct, "", "CAÑÓN", None),
+    ] {
+        let result = c
+            .get(format!("{b}/mx/v1/files"))
+            .bearer_auth(token)
+            .query(&[("prefix", prefix), ("q", term)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(result.status(), StatusCode::OK);
+        let result: Value = result.json().await.unwrap();
+        let entries = result["entries"].as_array().unwrap();
+        match expected {
+            Some(expected) => {
+                assert_eq!(entries.len(), 1, "search: {term}");
+                assert_eq!(entries[0]["file"]["id"], expected);
+            }
+            None => assert!(
+                entries.is_empty(),
+                "search: {term} returned an out-of-scope result"
+            ),
+        }
+    }
     let first = call(
         &c,
         &a,
