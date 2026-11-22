@@ -3,13 +3,14 @@ export interface AppearanceScale {
   fontRatio: number;
 }
 
-// Matches the product preview without overwriting an organization's saved brand.
+// Default Origin palette. Deployment and personal branding can override it.
 export const DEFAULT_APPEARANCE = {
-  preset: 'sage', primary_color: '#c94128', sidebar_color: '#253429',
+  preset: 'origin', primary_color: '#006bb8', sidebar_color: '#202020',
   radius: 'subtle', density: 'normal', default_theme: 'light', content_width: 'wide'
 };
 export const APPEARANCE_PRESETS: Record<string, [string, string]> = {
-  sage: ['#c94128', '#253429'], blue: ['#1d4ed8', '#0f172a'],
+  origin: [DEFAULT_APPEARANCE.primary_color, DEFAULT_APPEARANCE.sidebar_color],
+  blue: ['#1d4ed8', '#0f172a'],
   emerald: ['#047857', '#064e3b'], violet: ['#6d28d9', '#2e1065'],
   amber: ['#b45309', '#451a03'], rose: ['#be123c', '#4c0519'], slate: ['#475569', '#0f172a']
 };
@@ -42,7 +43,7 @@ export function applyPrimaryAccent(color: string, useThemeDefault: boolean) {
 }
 
 export function usesProductAccent(preset: string, color: string, personal?: string | null) {
-  return !validAccentColor(personal) && preset === 'sage' && color.toLowerCase() === '#c94128';
+  return !validAccentColor(personal) && preset === DEFAULT_APPEARANCE.preset && color.toLowerCase() === DEFAULT_APPEARANCE.primary_color;
 }
 
 export function primaryForeground(color: string): '#ffffff' | '#0f172a' {

@@ -21,11 +21,11 @@ function contrast(a: string, b: string) {
   return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
 }
 
-describe('MX product visual language', () => {
-  it('matches the reference accent, ink, rail and sage content surfaces', () => {
-    expect(token(light, 'primary')).toBe('#c94128');
-    expect(token(light, 'text')).toBe('#20221e');
-    expect(token(light, 'sidebar')).toBe('#f5f6f1');
+describe('MX Origin visual language', () => {
+  it('uses the Origin accent and neutral light surfaces', () => {
+    expect(token(light, 'primary')).toBe('#006bb8');
+    expect(token(light, 'text')).toBe('#202020');
+    expect(token(light, 'sidebar')).toBe('#f3f3f3');
     expect(token(light, 'surface')).toBe('#ffffff');
     expect(contrast('#ffffff', token(light, 'primary'))).toBeGreaterThanOrEqual(4.5);
   });
@@ -38,7 +38,7 @@ describe('MX product visual language', () => {
     });
     it(`${name}: readable text, secondary labels, status feedback and collaboration`, () => {
       for (const [fg, bg] of [
-        ['text', 'bg'], ['text', 'surface'], ['text-2', 'surface'],
+        ['on-primary', 'primary'], ['text', 'bg'], ['text', 'surface'], ['text-2', 'surface'],
         ['muted', 'surface'], ['muted', 'surface-2'],
         ['danger', 'danger-surface'], ['success', 'success-surface'],
         ['warning', 'warning-surface'], ['collab-text', 'collab-bg'],
@@ -50,9 +50,9 @@ describe('MX product visual language', () => {
   }
 
   it('keeps automatic dark mode identical to the explicit dark palette', () => {
-    expect(token(dark,'bg')).toBe('#090a0b');
-    expect(token(dark,'primary')).toBe('#2563eb');
-    for (const name of ['sidebar', 'bg', 'surface', 'surface-2', 'surface-3', 'text', 'text-2', 'muted', 'line', 'line-strong', 'chrome', 'collab-selected']) {
+    expect(token(dark,'bg')).toBe('#202020');
+    expect(token(dark,'primary')).toBe('#60cdff');
+    for (const name of ['primary', 'on-primary', 'sidebar', 'bg', 'surface', 'surface-2', 'surface-3', 'text', 'text-2', 'muted', 'line', 'line-strong', 'chrome', 'collab-selected']) {
       expect(token(system, name)).toBe(token(dark, name));
     }
   });

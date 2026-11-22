@@ -626,10 +626,10 @@ pub(crate) fn office_preview_supported(file_name: &str) -> bool {
 }
 
 pub(crate) async fn generate_office_pdf_preview(
-    attachment: FileAttachment,
+    file_name: &str,
     original_bytes: Vec<u8>,
 ) -> Result<Vec<u8>, String> {
-    super::office_previews::generate(attachment, original_bytes).await
+    super::office_previews::generate(file_name, original_bytes).await
 }
 pub(crate) fn check_office_preview_size(size: u64) -> Result<(), String> {
     super::office_previews::check_size(size)

@@ -14,13 +14,38 @@ for(const key of ['TMPDIR','MX_ORIGIN_BROWSER_ARTIFACTS']) {
  assert.ok(inside==='..'||inside.startsWith(`..${sep}`)||isAbsolute(inside),`${key} must be outside the source checkout`);
 }
 const artifacts=await mkdtemp(join(process.env.MX_ORIGIN_BROWSER_ARTIFACTS,'files-ui-'));
+const imageTicket = '5d568627-d7eb-40fc-8bbb-66cefa916afe';
+const pdfTicket = '5d568627-d7eb-40fc-8bbb-66cefa916aff';
+const revokedTicket = '5d568627-d7eb-40fc-8bbb-66cefa916afd';
 const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',port:0,strictPort:false},plugins:[{
  name:'origin-files-review-fixture',configureServer(vite){
  vite.middlewares.use('/mx',(req,res)=>{
   // Native browser download navigations do not all pass Playwright page routes.
   // Never let this controlled fixture fall through to the real backend proxy.
   if(req.url?.startsWith('/v1/files/media/')){
-   if(req.url.includes('preview=true')){res.setHeader('Content-Type','image/png');return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4xkAAAAASUVORK5CYII=','base64'));}
+   if(req.url.includes('preview=true')){
+    if(req.url.includes(revokedTicket)){
+     res.writeHead(404,{'Content-Type':'application/json'});
+     return res.end(JSON.stringify({response:'The selected file is no longer available.'}));
+    }
+    if(req.url.includes(pdfTicket)){
+     res.setHeader('Content-Type','application/pdf');
+     res.setHeader('Content-Disposition','inline; filename="Report.pdf"');
+     res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+     res.setHeader('X-Content-Type-Options','nosniff');
+     res.setHeader('Accept-Ranges','bytes');
+     if(req.headers.range==='bytes=0-0'){
+      res.statusCode=206;
+      res.setHeader('Content-Range',`bytes 0-0/${pdf.length}`);
+      res.setHeader('Content-Length',1);
+      return res.end(pdf.subarray(0,1));
+     }
+     res.setHeader('Content-Length',pdf.length);
+     return res.end(pdf);
+    }
+    res.setHeader('Content-Type','image/png');
+    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4xkAAAAASUVORK5CYII=','base64'));
+   }
    res.setHeader('Content-Type','application/zip');res.setHeader('Content-Disposition','attachment; filename="mx-origin-files.zip"');return res.end('PK Origin controlled browser download fixture');
   }res.statusCode=501;res.end('Unmocked controlled UI request');
  });
@@ -30,17 +55,34 @@ const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',
  });}
 }]});
 await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
-const file=(n)=>({id:`record:${n}`,source:'records',file_name:n===1?'Quarterly summary.png':'Meeting notes.txt',folder:'Records/Operations/record-fixture/Documents/',mime_type:n===1?'image/png':'text/plain',size:14000+n,created_at:1800000000000,current_version:true,record_uid:'record-fixture',module_uid:'module-fixture',drive_uid:null,channel_uid:null});
+const file=(n)=>({id:`record:${n}`,source:'records',file_name:n===1?'Quarterly summary.png':n===2?'Meeting notes.txt':'Report.pdf',folder:'Records/Operations/record-fixture/Documents/',mime_type:n===1?'image/png':n===2?'text/plain':'application/pdf',size:14000+n,created_at:1800000000000,current_version:true,record_uid:'record-fixture',module_uid:'module-fixture',drive_uid:null,channel_uid:null});
+// A real PDF with a visible, searchable line of text.
+function pdfFixture() {
+ const page = 'BT /F1 24 Tf 32 110 Td (Origin PDF preview fixture) Tj ET';
+ const objects = [
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+ ];
+ let pdf = '%PDF-1.4\n';
+ const offsets = objects.map((object, index) => { const offset = pdf.length; pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; return offset; });
+ const xref = pdf.length;
+ pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+ for (const offset of offsets) pdf += String(offset).padStart(10, '0') + ' 00000 n \n';
+ return Buffer.from(pdf + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+const pdf = pdfFixture();
 const outcomes=[];let browser;
 try {
  for(const engine of (process.env.MX_TEST_BROWSERS||'chromium,firefox').split(',')) {
   assert.ok(['chromium','firefox'].includes(engine),'Select chromium and/or firefox');
   const browserType=({chromium,firefox})[engine];
   const executablePath=process.env[`MX_ORIGIN_${engine.toUpperCase()}_EXECUTABLE`]||browserType.executablePath();
-  browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
+  browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{firefoxUserPrefs:{'pdfjs.disabled':false}}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  let enabled=true,scope='own',revision=1;let ticketCounter=0;const requests=[];
-  const uid='5d568627-d7eb-40fc-8bbb-66cefa916afe';
+  let enabled=true,scope='own',revision=1;let ticketCounter=0, previewDenied=false;const requests=[];
   await context.route('**/mx/**',async(route)=>{
    const req=route.request(),url=new URL(req.url());requests.push({path:url.pathname,method:req.method()});
    let body={},status=200;
@@ -50,13 +92,14 @@ try {
     if(req.method()==='PUT'){const p=req.postDataJSON();assert.equal(p.revision,revision);enabled=p.enabled;scope=p.scope;revision++;}
     body={policy:{enabled,scope,revision,browse_levels:[2],export_levels:[2]},grants:[]};
    }else if(url.pathname.startsWith('/mx/v1/files/grants/')) {revision++;body={ok:true};}
-   else if(url.pathname==='/mx/v1/files/tickets'){ticketCounter++;body={url:`/mx/v1/files/media/${uid}`,expires_in_seconds:900};status=201;}
-   else if(url.pathname===`/mx/v1/files/media/${uid}`){
-    if(url.searchParams.get('preview')==='true')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4xkAAAAASUVORK5CYII=','base64')});
-    return route.fulfill({contentType:'application/zip',headers:{'content-disposition':'attachment; filename="mx-origin-files.zip"'},body:Buffer.from('PK Origin controlled browser download fixture')});
-   }else if(url.pathname==='/mx/v1/files') {
+   else if(url.pathname==='/mx/v1/files/tickets'){
+    ticketCounter++;
+    const ticket = previewDenied ? revokedTicket : req.postDataJSON().ids[0]==='record:3' ? pdfTicket : imageTicket;
+    body={url:`/mx/v1/files/media/${ticket}`,expires_in_seconds:900};status=201;
+   }else if(url.pathname.startsWith('/mx/v1/files/media/'))return route.continue();
+   else if(url.pathname==='/mx/v1/files') {
     const prefix=url.searchParams.get('prefix')||'',q=url.searchParams.get('q')||'';
-    const entries=q||prefix==='Records/Operations/'?[{kind:'file',file:file(1)},{kind:'file',file:file(2)}]:prefix==='Records/'?[{kind:'folder',name:'Operations',prefix:'Records/Operations/'}]:[{kind:'folder',name:'Records',prefix:'Records/'}];
+    const entries=q||prefix==='Records/Operations/'?[{kind:'file',file:file(1)},{kind:'file',file:file(2)},{kind:'file',file:file(3)}]:prefix==='Records/'?[{kind:'folder',name:'Operations',prefix:'Records/Operations/'}]:[{kind:'folder',name:'Records',prefix:'Records/'}];
     body={entries,next_cursor:null,can_export:true,scope,prefix,labels:{'record-fixture':'Record #42'}};
    }else return route.fulfill({status:404,json:{response:'Not part of this controlled UI fixture'}});
    return route.fulfill({status,json:body});
@@ -64,6 +107,8 @@ try {
   await page.goto(base+'/__origin-files-review');await page.getByRole('heading',{name:'Files',exact:true}).waitFor();
   const table=page.locator('.files-table');
   await table.getByRole('button',{name:'Record attachments',exact:true}).click();
+  assert.equal(await page.getByRole('complementary',{name:'Selection details'}).count(),0,'selecting a tile preserves the explorer width');
+  await page.getByRole('button',{name:'Details pane',exact:true}).click();
   await page.getByRole('complementary',{name:'Selection details'}).getByRole('heading',{name:'Record attachments'}).waitFor();
   await table.getByRole('button',{name:'Record attachments',exact:true}).dblclick();
   await table.getByRole('button',{name:'Operations',exact:true}).press('Enter');
@@ -83,7 +128,31 @@ try {
   assert.ok(await table.getByRole('button',{name:'Actions for Quarterly summary.png',exact:true}).evaluate(e=>document.activeElement===e));
   await fileButton.dblclick();const preview=page.getByRole('dialog',{name:'Quarterly summary.png',exact:true});await preview.waitFor();await preview.getByRole('img').waitFor();await page.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
   await fileButton.click({button:'right'});await page.locator('.context-menu').getByRole('button',{name:'Preview',exact:true}).click();
-  await preview.waitFor();await page.mouse.click(3,3);await preview.waitFor({state:'hidden'});
+  await preview.waitFor();await preview.getByRole('img').waitFor();await page.mouse.click(3,3);await preview.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Close details pane'}).click();
+  await page.getByRole('button',{name:'List',exact:true}).click();
+  await table.getByRole('table').waitFor();
+  const pdfButton=table.getByRole('button',{name:'Report.pdf',exact:true});
+  const pdfLoad=page.waitForResponse(response=>response.url().includes('preview=true')&&response.request().isNavigationRequest());
+  await pdfButton.press('Enter');
+  const pdfDialog=page.getByRole('dialog',{name:'Report.pdf',exact:true});
+  const frame=pdfDialog.locator('iframe[title="Preview of Report.pdf"]');
+  await frame.waitFor();
+  assert.equal(await frame.getAttribute('sandbox'),null);
+  assert.equal((await pdfLoad).headers()['content-type'],'application/pdf');
+  if(engine==='firefox') await frame.contentFrame().locator('.textLayer').filter({hasText:'Origin PDF preview fixture'}).waitFor();
+  else if(!page.frames().some(child=>child.url().startsWith('chrome-extension://'))) {
+   await page.waitForEvent('framenavigated', {predicate: child=>child.url().startsWith('chrome-extension://'), timeout: 5000});
+  }
+  await page.screenshot({path:join(artifacts,`${engine}-pdf.png`)});
+  await pdfDialog.getByRole('button',{name:'Close preview',exact:true}).click();
+  await pdfDialog.waitFor({state:'hidden'});
+  previewDenied=true;
+  await pdfButton.press('Enter');
+  await pdfDialog.getByText('The selected file is no longer available.').waitFor();
+  assert.equal(await pdfDialog.locator('iframe').count(),0);
+  await pdfDialog.getByRole('button',{name:'Close preview',exact:true}).click();
+  previewDenied=false;
   await page.getByRole('button',{name:'Up one folder'}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back',exact:true}).click();await fileButton.waitFor();
   await page.getByRole('button',{name:'Forward',exact:true}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
@@ -96,6 +165,7 @@ try {
   assert.ok(await access.evaluate(e=>document.activeElement===e),'native dialog returns focus to its opener');
   await page.getByRole('searchbox',{name:'Search files in this location'}).fill('summary');await page.getByRole('button',{name:'Search',exact:true}).click();await fileButton.waitFor();
   assert.ok(!(await page.getByRole('checkbox',{name:'Select all files on this page'}).isChecked()),'navigation clears selection');
+  await page.getByRole('button',{name:'Tiles',exact:true}).click();
   await fileButton.click();
   for(const theme of ['light','dark']) {await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.screenshot({path:join(artifacts,`${engine}-${theme}.png`),fullPage:true});}
   await page.evaluate(()=>document.documentElement.style.fontSize='24px');await page.setViewportSize({width:390,height:850});await page.screenshot({path:join(artifacts,`${engine}-mobile-large-text.png`),fullPage:true});

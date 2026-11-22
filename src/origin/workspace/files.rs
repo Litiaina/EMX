@@ -556,11 +556,7 @@ pub(super) async fn preview_pinned(
         Ok(Err(e)) => return delivery_error(e),
         Err(_) => return delivery_error(Error::Storage(503)),
     };
-    let attachment = match serde_json::from_value(meta) {
-        Ok(v) => v,
-        Err(_) => return failure(Error::Identity),
-    };
-    match generate_office_pdf_preview(attachment, original).await {
+    match generate_office_pdf_preview(&name, original).await {
         Ok(pdf) => {
             let filename = format!(
                 "{}.pdf",

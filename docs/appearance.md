@@ -7,32 +7,22 @@
 This design is an **unreleased development preview**. Committing or pushing its
 source does not announce RC.11 or change the version of any deployed MX Origin server.
 
-## Product theme
+## Origin theme
 
-MX Origin Sage uses the same visual language as the MX Origin product preview: warm white
-content, muted sage navigation and board surfaces, dark readable text, and a
-terracotta action/selection accent. Green, amber and red retain their status
-meanings. The MX Origin logo itself is unchanged.
+Origin uses neutral gray surfaces and a blue action accent drawn from the Console
+palette. Light mode keeps file and record surfaces white. Dark mode uses charcoal
+surfaces with a light blue accent. Green, amber and red retain their status meanings.
 
-Dark mode deliberately uses a different, console-inspired palette: neutral
-near-black/charcoal surfaces, clear gray separators and a blue action accent.
-It does not tint the entire workspace green. The default accent adapts with
-Light/Dark/System; an explicit personal or organization color is preserved.
+The default accent adapts to Light, Dark and System. The previous default Sage
+palette adopts the Origin palette on load. Saved custom colors and personal
+overrides keep their settings.
 
-For a new deployment this is the default appearance. Existing saved organization
-colors, density, corner style and personal overrides are not silently reset.
+To select the theme, open **Administration → Deployment**, choose **Origin · default
+theme** under **Appearance → Preset**, and select **Save identity**.
 
-An administrator can explicitly choose the product theme:
-
-1. Open **Administration → Deployment**.
-2. Under **Deployment identity → Appearance → Preset**, select
-   **MX Origin Sage · product theme**.
-3. Choose the required corner style, density and default light/dark/system mode.
-4. Choose **Save identity**. Upload limits and the existing logo are preserved.
-
-Existing Blue, Emerald, Violet, Amber, Rose, Slate and Custom choices remain
-available. Saving an appearance does not create modules, alter records, change
-permissions or post accounting/inventory operations.
+Files opens in tiles. Use **List** to show sizes and dates in columns or **Details
+pane** to inspect the selection. The toolbar and each item's actions menu provide
+preview, download and ZIP export according to account permissions.
 
 ## Module workspace
 
@@ -40,7 +30,7 @@ permissions or post accounting/inventory operations.
 - Slim view tabs retain the organization's configured names and order.
 - The **Info** button beside the module name expands the full module and current
   view descriptions. Click again to collapse them. Instructions are not deleted.
-- Pipeline stages use quiet sage surfaces and white record cards. **Open & review**
+- Pipeline stages use subtle stage backgrounds and raised record cards. **Open & review**
   still opens the saved record and its permitted process actions; moving a card
   is not an approval.
 - Directories put identity and title on one row. Full field values remain readable.

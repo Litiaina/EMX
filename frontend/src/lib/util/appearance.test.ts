@@ -25,15 +25,15 @@ describe('appearanceScale', () => {
 
 describe('personal accent colors', () => {
   it('adapts only the default product accent, never explicit saved colors', () => {
-    expect(usesProductAccent('sage','#c94128',null)).toBe(true);
-    expect(usesProductAccent('sage','#c94128','#c94128')).toBe(false);
+    expect(usesProductAccent('origin','#006bb8',null)).toBe(true);
+    expect(usesProductAccent('origin','#006bb8','#c94128')).toBe(false);
     expect(usesProductAccent('blue','#1d4ed8',null)).toBe(false);
-    expect(usesProductAccent('sage','#663399',null)).toBe(false);
+    expect(usesProductAccent('origin','#663399',null)).toBe(false);
   });
   it('shares the product theme while retaining every existing organization preset', () => {
-    expect(DEFAULT_APPEARANCE.primary_color).toBe('#c94128');
-    expect(DEFAULT_APPEARANCE.sidebar_color).toBe('#253429');
-    expect(APPEARANCE_PRESETS.sage).toEqual(['#c94128', '#253429']);
+    expect(DEFAULT_APPEARANCE.primary_color).toBe('#006bb8');
+    expect(DEFAULT_APPEARANCE.sidebar_color).toBe('#202020');
+    expect(APPEARANCE_PRESETS.origin).toEqual(['#006bb8', '#202020']);
     expect(APPEARANCE_PRESETS.blue).toEqual(['#1d4ed8', '#0f172a']);
     expect(primaryForeground(DEFAULT_APPEARANCE.primary_color)).toBe('#ffffff');
   });

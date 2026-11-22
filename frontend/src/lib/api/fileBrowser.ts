@@ -1,4 +1,4 @@
-import { apiJson, jsonRequest } from './client';
+import { apiFile, apiJson, jsonRequest } from './client';
 export type FileScope = 'own' | 'accessible';
 export interface BrowserAccess { can_browse: boolean; can_export: boolean; scope: FileScope; revision?: number }
 export interface BrowserFile {
@@ -20,12 +20,49 @@ export function browseFiles(query: {prefix: string; q: string; source: string; h
   if (query.cursor) params.set('cursor', query.cursor);
   return apiJson<BrowserPage>('/mx/v1/files?' + params, { signal });
 }
-export async function browserFileTicket(ids: string[], archive = false) {
-  const result = await apiJson<{url: string; expires_in_seconds: number}>('/mx/v1/files/tickets', jsonRequest('POST', {ids, archive}));
+export async function browserFileTicket(ids: string[], archive = false, signal?: AbortSignal) {
+  const result = await apiJson<{url: string; expires_in_seconds: number}>('/mx/v1/files/tickets', { ...jsonRequest('POST', {ids, archive}), signal });
   // Never navigate to an untrusted/cross-origin URL supplied by an API proxy.
   if (!/^\/mx\/v1\/files\/media\/[a-f0-9-]{36}$/.test(result.url)) throw new Error('Origin returned an invalid download link.');
   return result;
 }
+export async function loadBrowserFilePreview(file: BrowserFile, signal?: AbortSignal) {
+  if (/\.(docx?|docm|rtf|odt|xlsx?|xlsm|ods|pptx?|pptm|odp)$/i.test(file.file_name)) {
+    const params = new URLSearchParams({ id: file.id, preview: 'true' });
+    const { blob } = await apiFile('/mx/v1/files/content?' + params, { signal, maxAttempts: 1 });
+    if (blob.type !== 'application/pdf' || await blob.slice(0, 5).text() !== '%PDF-') {
+      throw new Error('The document converter did not return a PDF preview.');
+    }
+    return { blob, mimeType: 'application/pdf', fileName: file.file_name.replace(/\.[^.]+$/, '.pdf') };
+  }
+
+  // Confirm media admission before navigating the native viewer. Keep the
+  // viewer on the range-capable URL so large originals stay streamed.
+  const ticket = await browserFileTicket([file.id], false, signal);
+  const url = ticket.url + '?preview=true';
+  const response = await fetch(url, {
+    signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]),
+    headers: file.size > 0 ? { Range: 'bytes=0-0' } : {},
+    cache: 'no-store',
+    referrerPolicy: 'no-referrer',
+    redirect: 'error',
+  });
+  const mimeType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+    || 'application/octet-stream';
+  if (!response.ok) {
+    const problem = mimeType === 'application/json' ? await response.json().catch(() => null) : null;
+    if (mimeType !== 'application/json') await response.body?.cancel();
+    throw new Error(typeof problem?.response === 'string'
+      ? problem.response
+      : `The file preview could not be loaded (HTTP ${response.status}).`);
+  }
+  await response.body?.cancel();
+  if (/\.pdf$/i.test(file.file_name) && mimeType !== 'application/pdf') {
+    throw new Error('The server did not return a PDF. Download the original to inspect it.');
+  }
+  return { url, fileName: file.file_name, mimeType };
+}
+
 export function fileSourceLink(file: BrowserFile): string {
   if (file.source === 'records' && file.module_uid && file.record_uid) return `#module/${encodeURIComponent(file.module_uid)}?record=${encodeURIComponent(file.record_uid)}`;
   if (file.source === 'drive' && file.drive_uid) return `#drive?item=${encodeURIComponent(file.drive_uid)}`;

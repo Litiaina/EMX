@@ -1,7 +1,6 @@
 //! Optional server-side PDF previews, isolated from browser Office editing.
 //! One bounded converter; identical immutable inputs share a result. A failed
 //! conversion is cooled down so browser retries cannot start a process storm.
-use super::model::FileAttachment;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -276,12 +275,8 @@ fn convert(extension: &str, bytes: Vec<u8>, cache: &Path) -> Result<Vec<u8>, Str
     fs::rename(staging, cache).map_err(|e| e.to_string())?;
     Ok(pdf)
 }
-pub(crate) async fn generate(
-    attachment: FileAttachment,
-    bytes: Vec<u8>,
-) -> Result<Vec<u8>, String> {
-    let extension = attachment
-        .file_name
+pub(crate) async fn generate(file_name: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let extension = file_name
         .rsplit('.')
         .next()
         .unwrap_or("")

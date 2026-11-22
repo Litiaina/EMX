@@ -12,7 +12,7 @@
 
   let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal }: {
     fileName: string;
-    load: () => Promise<{ blob?: Blob; url?: string; fileName: string; mimeType: string }>;
+    load: (signal?: AbortSignal) => Promise<{ blob?: Blob; url?: string; fileName: string; mimeType: string }>;
     navigationItems?: { key: string; name: string; detail?: string }[];
     activeIndex?: number;
     onNavigate?: (index: number) => void;
@@ -121,7 +121,7 @@
   }
   async function loadPreview() {
     try {
-      const result = await load();
+      const result = await load(previewController.signal);
       if(disposed)return;
       previewName = result.fileName || fileName;
       previewMime = result.mimeType || result.blob?.type || 'application/octet-stream';
@@ -263,10 +263,14 @@
         <div class="inline-actions preview-file-actions">
           <button class="button small" type="button" onclick={openPreview}>Open in new tab</button>
           <button class="button small" type="button" onclick={downloadPreview}>{previewName !== fileName ? 'Download preview' : 'Download'}</button>
+          {#if onDownloadOriginal && previewName !== fileName}
+            <button class="button small" type="button" disabled={downloadingOriginal} onclick={() => void downloadOriginal()}>{downloadingOriginal ? 'Preparing download…' : 'Download original'}</button>
+          {/if}
         </div>
       {/if}
       <button class="icon-button preview-close" type="button" aria-label="Close preview" onclick={onClose}><X size={18} /></button>
       {#if externalNavigation?.error}<p role="alert" class="preview-navigation-error" style="grid-column:1/-1">{externalNavigation.error}</p>{/if}
+      {#if stage === 'ready' && error}<p class="preview-navigation-error" role="alert">{error}</p>{/if}
       {#if textTruncated}<p role="status" class="preview-navigation-error" style="grid-column:1/-1">Showing the first 256 KiB. Download or open the file separately to read the rest.</p>{/if}
       {#if mediaState.message}<div class="preview-media-notice" role={mediaState.phase==='failed'?'alert':'status'}><span>{mediaState.message}</span>{#if mediaState.retryable}<button class="button small" type="button" disabled={mediaState.phase==='loading'} onclick={()=>mediaRecovery?.retry()}>Retry playback</button>{/if}</div>{/if}
     </header>
@@ -278,7 +282,7 @@
         </aside>
       {/if}
       <div class:media-preview={stage === 'ready' && ['image', 'pdf', 'video'].includes(previewKind)} class:image-preview={previewKind === 'image'} class="preview-content">
-      {#if stage === 'loading'}<div class="ghost-document" aria-live="polite"><aside><i></i><i></i><i></i><i></i></aside><main><div class="ghost-page"><b></b><span></span><span></span><span></span><em></em><span></span><span></span></div><p><strong>{status}</strong><small>MX is preparing the shared file inside this preview. You can close it without interrupting the conversation.</small></p></main></div>
+      {#if stage === 'loading'}<div class="ghost-document" aria-live="polite"><aside><i></i><i></i><i></i><i></i></aside><main><div class="ghost-page"><b></b><span></span><span></span><span></span><em></em><span></span><span></span></div><p><strong>{status}</strong><small>You can close this preview while the file is opening.</small></p></main></div>
       {:else if stage === 'office' && officeActions}
         <div class="preview-fallback preview-office-prompt">
           <FileText size={38}/>
@@ -299,7 +303,7 @@
           </div>
           <p class="preview-image-hint">Ctrl/⌘ + wheel to zoom · Drag to pan</p>
         </div>
-      {:else if previewKind === 'pdf'}<iframe title={`Preview of ${fileName}`} src={pdfSource}></iframe>
+      {:else if previewKind === 'pdf'}<iframe title={`Preview of ${fileName}`} src={pdfSource} referrerpolicy="no-referrer"></iframe>
       {:else if previewKind === 'video'}<video src={previewUrl} controls use:recoverMedia><track kind="captions" /></video>
       {:else if previewKind === 'audio'}<audio src={previewUrl} controls use:recoverMedia><track kind="captions" /></audio>
       {:else if previewKind === 'text'}<pre style={`font-size:${.76 * textZoom}rem`}>{previewText}</pre>

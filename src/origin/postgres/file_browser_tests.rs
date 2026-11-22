@@ -403,6 +403,46 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
             ),
         }
     }
+    // Office preview should use the same source authorization and native bytes
+    // even though the browse projection has no legacy attachment UID.
+    let office = upload(
+        &c,
+        &a,
+        &format!("/mx/v1/records/{record}/attachments/fields/{field}"),
+        admin,
+        3,
+        Uuid::new_v4(),
+        "damaged.docx",
+        b"Not an Office archive",
+        StatusCode::CREATED,
+    )
+    .await;
+    let office_id = format!(
+        "record:{}",
+        office["attachments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["file_name"] == "damaged.docx")
+            .unwrap()["uid"]
+            .as_str()
+            .unwrap()
+    );
+    let r = c
+        .get(format!("{b}/mx/v1/files/content"))
+        .query(&[("id", office_id.as_str()), ("preview", "true")])
+        .bearer_auth(bt)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        r.json::<Value>().await.unwrap()["response"]
+            .as_str()
+            .unwrap()
+            .contains("Office archive is damaged")
+    );
+
     let first = call(
         &c,
         &a,
@@ -683,7 +723,10 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .unwrap()
         .try_get(0)
         .unwrap();
-    assert_eq!(count, 2, "browsing/export never creates storage objects");
+    assert_eq!(
+        count, 3,
+        "only the three explicit uploads create storage objects"
+    );
     eprintln!(
         "Origin Files correctness passed: ordered checksummed migrations, two DML-only pools/routers, native range download and complete ZIP bytes, own/access-granted isolation, restricted-field folder secrecy, history, cursor binding, source/account revocation, expiry, asset revision binding, private conversations/sounds, one-use archive tickets, owner-outage error and pin rollback/release. Retained {name}. Not complete Origin migration, SFTP/WebDAV or load qualification."
     );

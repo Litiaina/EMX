@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, Folder, HardDrive, Home, Image, Info, MessageSquare, MoreHorizontal, RefreshCw, Search, Settings, X } from '@lucide/svelte';
-  import { browseFiles, fileBrowserAccess, browserFileTicket, fileSourceLink, type BrowserFile, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, Settings, X } from '@lucide/svelte';
+  import { browseFiles, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
+  import FilePreview from './FilePreview.svelte';
   import FilesAccessDialog from './FilesAccessDialog.svelte';
 
   let { isAdmin = false, revision = 0, onAccessChanged = () => {} }: {
@@ -33,7 +34,8 @@
   let next = $state<string | null>(null);
   let selectedIds = $state<string[]>([]);
   let anchor = $state('');
-  let detailsOpen = $state(true);
+  let detailsOpen = $state(false);
+  let layout = $state<'tiles' | 'list'>('tiles');
   let busy = $state(true);
   let transfer = $state(false);
   let error = $state('');
@@ -41,15 +43,11 @@
   let notice = $state('');
   let settings = $state(false);
   let preview = $state<BrowserFile | null>(null);
-  let previewUrl = $state('');
-  let previewError = $state('');
-  let previewDialog = $state<HTMLDialogElement>(null!);
   let menu = $state<HTMLDivElement>(null!);
   let context = $state<{ entry: BrowserEntry; x: number; y: number } | null>(null);
   let menuTrigger: HTMLElement | null = null;
   let controller: AbortController | undefined;
   let generation = 0;
-  let previewGeneration = 0;
   let disposed = false;
 
   const pathParts = $derived(location.prefix.split('/').filter(Boolean));
@@ -63,11 +61,15 @@
   const canArchive = $derived(!!access?.can_export && selectedFiles.length > 0 && selectedFiles.length === selected.length);
   const archiveTooLarge = $derived(totalBytes > 8 * 1024 ** 3);
 
-  onMount(() => { void load(); });
+  onMount(() => {
+    try {
+      if (localStorage.getItem('mx-origin-files-layout') === 'list') layout = 'list';
+    } catch { /* storage can be disabled */ }
+    void load();
+  });
   onDestroy(() => {
     disposed = true;
     controller?.abort();
-    previewGeneration++;
   });
   let observedRevision = untrack(() => revision);
   $effect(() => {
@@ -199,25 +201,22 @@
       if (start >= 0 && end >= 0) {
         selectedIds = entries.slice(Math.min(start, end), Math.max(start, end) + 1)
           .filter(item => item.kind === 'file').map(entryKey);
-        detailsOpen = true;
         return;
       }
     }
     if ((event.ctrlKey || event.metaKey) && entry.kind === 'file') toggleFile(key, !selectedIds.includes(key));
     else selectedIds = [key];
     anchor = key;
-    detailsOpen = true;
   }
   function toggleFile(key: string, checked: boolean) {
     const ids = selectedFiles.map(file => file.id).filter(id => id !== key);
     selectedIds = checked ? [...ids, key] : ids;
     anchor = key;
-    detailsOpen = true;
   }
   function open(entry: BrowserEntry) {
     context = null;
     if (entry.kind === 'folder') navigate(entry.prefix);
-    else void openPreview(entry.file);
+    else preview = entry.file;
   }
   function onNameKey(event: KeyboardEvent, entry: BrowserEntry) {
     if (event.key === 'Enter') {
@@ -234,7 +233,6 @@
     // Keep the current range if a selected file is right-clicked.
     if (!selectedIds.includes(entryKey(entry))) selectedIds = [entryKey(entry)];
     anchor = entryKey(entry);
-    detailsOpen = true;
     menuTrigger = trigger;
     const box = trigger.getBoundingClientRect();
     context = { entry, x: event?.clientX ?? box.left, y: event?.clientY ?? box.bottom };
@@ -253,7 +251,7 @@
     context = null;
     if (restoreFocus) menuTrigger?.focus();
   }
-  async function download(ids: string[], archive = false) {
+  async function download(ids: string[], archive = false, fromPreview = false) {
     if (transfer) return;
     transfer = true;
     context = null;
@@ -272,30 +270,35 @@
         : 'Download sent to your browser. Check Downloads for progress.';
     } catch (reason) {
       notice = '';
+      if (fromPreview) throw reason;
       transferError = reason instanceof Error ? reason.message : 'The download could not be started.';
     } finally {
       if (!disposed) transfer = false;
     }
   }
-  async function openPreview(file: BrowserFile) {
-    const id = ++previewGeneration;
-    preview = file;
-    previewUrl = '';
-    previewError = '';
-    await tick();
-    if (!previewDialog.open) previewDialog.showModal();
-    try {
-      const ticket = await browserFileTicket([file.id]);
-      if (!disposed && id === previewGeneration) previewUrl = ticket.url + '?preview=true';
-    } catch (reason) {
-      if (!disposed && id === previewGeneration) previewError = reason instanceof Error ? reason.message : 'Preview unavailable.';
-    }
+  function tileIcon(entry: BrowserEntry) {
+    if (entry.kind === 'folder') return Folder;
+    const { mime_type: mime, file_name: name } = entry.file;
+    if (mime.startsWith('image/')) return Image;
+    if (mime.startsWith('video/')) return Film;
+    if (mime.startsWith('audio/')) return Music;
+    if (/\.(xlsx?|xlsm|ods|csv)$/i.test(name)) return FileSpreadsheet;
+    if (/\.(pdf|docx?|odt|rtf|txt)$/i.test(name)) return FileText;
+    return File;
   }
-  function closePreview() {
-    previewGeneration++;
-    preview = null;
-    previewUrl = '';
-    previewError = '';
+  function chooseLayout(nextLayout: 'tiles' | 'list') {
+    layout = nextLayout;
+    closeMenu();
+    try { localStorage.setItem('mx-origin-files-layout', layout); } catch { /* storage can be disabled */ }
+  }
+  function toggleMenu(entry: BrowserEntry, event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    event.stopPropagation();
+    if (context?.entry === entry) closeMenu();
+    else void showMenu(entry, event.currentTarget);
+  }
+  function selectPage(event: Event & { currentTarget: HTMLInputElement }) {
+    selectedIds = event.currentTarget.checked ? filesOnPage.map(entryKey) : [];
+    anchor = '';
   }
 </script>
 
@@ -303,7 +306,7 @@
 
 <section class="files-workspace" aria-labelledby="workspace-files-title">
   <header class="heading">
-    <div><h1 id="workspace-files-title">Files</h1><p>Browse and export files from across your workspace.</p></div>
+    <h1 id="workspace-files-title">Files</h1>
     {#if isAdmin}<button class="button" onclick={() => settings = true}><Settings size={16}/> Access settings</button>{/if}
   </header>
 
@@ -361,24 +364,33 @@
 
         <div class="listing">
           <header class="listing-heading">
-            <div>
-              <h2>{location.query ? 'Search results' : pathParts.length ? label(pathParts[pathParts.length - 1]) : 'All files'}</h2>
-              {#if location.query}<p>“{location.query}” in {pathLabel(location.prefix)}</p>{/if}
-            </div>
-            <div class="actions">
-              {#if location.query}<button class="button" onclick={() => navigate(location.prefix)}>Clear search</button>{/if}
-              {#if single}<button class="button" onclick={() => open(single!)} disabled={busy}>{single.kind === 'folder' ? 'Open folder' : 'Preview'}</button>{/if}
-              {#if canArchive}
-                <button class="button primary" disabled={busy || transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}>
-                  <Archive size={16}/> Export ZIP
-                </button>
+            <div class="actions" aria-label="File commands">
+              <button class="tool" onclick={() => single && open(single)} disabled={busy || !single}>
+                {#if single?.kind === 'folder'}<Folder size={17}/> Open folder{:else}<Eye size={17}/> Preview{/if}
+              </button>
+              <button class="tool" disabled={busy || transfer || single?.kind !== 'file'} onclick={() => single?.kind === 'file' && void download([single.file.id])}><ArrowDownToLine size={17}/> Download</button>
+              {#if access.can_export}
+                <button class="tool" disabled={busy || transfer || !canArchive || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={17}/> Export ZIP</button>
               {/if}
+            </div>
+            <div class="actions" aria-label="View controls">
+              <div class="layout-toggle" role="group" aria-label="File layout">
+                <button class="tool" aria-label="Tiles" title="Tiles" aria-pressed={layout === 'tiles'} onclick={() => chooseLayout('tiles')}><LayoutGrid size={18}/></button>
+                <button class="tool" aria-label="List" title="List" aria-pressed={layout === 'list'} onclick={() => chooseLayout('list')}><List size={18}/></button>
+              </div>
               <button class="tool" aria-label="Details pane" title="Details pane" aria-pressed={detailsOpen} onclick={() => detailsOpen = !detailsOpen}><Info size={18}/></button>
             </div>
           </header>
-
-          {#if location.prefix.startsWith('Drive/') || location.query && !location.prefix}
-            <label class="versions"><input type="checkbox" bind:checked={includeVersions} onchange={resetPage}/> Include past Drive versions</label>
+          {#if location.query || location.prefix.startsWith('Drive/')}
+            <div class="listing-options">
+              {#if location.query}
+                <p>Results for “{location.query}” in {pathLabel(location.prefix)}</p>
+                <button class="tool" onclick={() => navigate(location.prefix)}>Clear search</button>
+              {/if}
+              {#if location.prefix.startsWith('Drive/') || !location.prefix}
+                <label><input type="checkbox" bind:checked={includeVersions} onchange={resetPage}/> Include past Drive versions</label>
+              {/if}
+            </div>
           {/if}
           {#if archiveTooLarge && canArchive}<p class="selection-note">ZIP exports are limited to 8 GiB. Select fewer files.</p>{/if}
 
@@ -394,10 +406,30 @@
                 <p>{location.query ? 'Try a different name or search from All files.' : 'Files appear here when they’re added in a source workspace you can access.'}</p>
                 {#if location.query}<button class="button" onclick={() => navigate(location.prefix)}>Clear search</button>{/if}
               </div>
+            {:else if layout === 'tiles'}
+              <ul class="tiles" aria-label="Files and folders">
+                {#each entries as entry (entryKey(entry))}
+                  {@const name = entryLabel(entry)}
+                  {@const marked = selectedIds.includes(entryKey(entry))}
+                  {@const Icon = tileIcon(entry)}
+                  <li class:marked class:folder-tile={entry.kind === 'folder'} oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
+                    {#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}
+                    <button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={18}/></button>
+                    <button class="entry tile-entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} title={name}>
+                      <span class="tile-icon"><Icon size={34} strokeWidth={1.5}/></span>
+                      <span class="tile-name">{name}</span>
+                    </button>
+                    {#if entry.kind === 'file'}
+                      <small class="tile-meta">{size(entry.file.size)}{!entry.file.current_version ? ' · Past version' : ''}</small>
+                      {#if location.query}<small class="tile-meta">{pathLabel(entry.file.folder)}</small>{/if}
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
             {:else}
               <table aria-label="Files and folders">
                 <thead><tr>
-                  <th class="select-column"><input type="checkbox" aria-label="Select all files on this page" checked={fullySelected} disabled={!filesOnPage.length || busy} onchange={event => { selectedIds = event.currentTarget.checked ? filesOnPage.map(entryKey) : []; anchor = ''; detailsOpen = true; }}/></th>
+                  <th class="select-column"><input type="checkbox" aria-label="Select all files on this page" checked={fullySelected} disabled={!filesOnPage.length || busy} onchange={selectPage}/></th>
                   <th>Name</th><th class="size-column">Size</th><th class="date-column">Added</th><th class="menu-column"><span class="sr-only">Actions</span></th>
                 </tr></thead>
                 <tbody>
@@ -416,7 +448,7 @@
                       </td>
                       <td class="size-column">{entry.kind === 'file' ? size(entry.file.size) : '—'}</td>
                       <td class="date-column">{entry.kind === 'file' ? new Date(entry.file.created_at).toLocaleDateString() : '—'}</td>
-                      <td><button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => { event.stopPropagation(); if (context?.entry === entry) closeMenu(); else void showMenu(entry, event.currentTarget); }}><MoreHorizontal size={19}/></button></td>
+                      <td><button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={19}/></button></td>
                     </tr>
                   {/each}
                 </tbody>
@@ -483,63 +515,70 @@
 {/if}
 
 {#if preview}
-  <dialog class="file-preview" bind:this={previewDialog} onclose={closePreview} onclick={event => { if (event.target === previewDialog) { const rect = previewDialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) previewDialog.close(); } }} aria-labelledby="browser-preview-title">
-    <header><div><h2 id="browser-preview-title">{preview.file_name}</h2><p>{size(preview.size)} · {preview.mime_type}</p></div><div class="actions"><button class="button" disabled={transfer} onclick={() => preview && void download([preview.id])}><ArrowDownToLine size={16}/> Download file</button><button class="tool" aria-label="Close file preview" onclick={() => previewDialog.close()}><X size={20}/></button></div></header>
-    {#if transferError}<p class="feedback error" role="alert">{transferError}</p>{/if}
-    {#if previewError}<p class="feedback error" role="alert">{previewError}</p>
-    {:else if !previewUrl}<p role="status">Preparing preview…</p>
-    {:else if preview.mime_type.startsWith('image/')}<img src={previewUrl} alt={preview.file_name} onerror={() => previewError = 'The image could not be opened. Download the original.'}/>
-    {:else if preview.mime_type.startsWith('video/')}<video controls src={previewUrl} onerror={() => previewError = 'The video could not be opened. Download the original.'}><track kind="captions"/></video>
-    {:else if preview.mime_type.startsWith('audio/')}<audio controls src={previewUrl} onerror={() => previewError = 'The audio could not be opened. Download the original.'}></audio>
-    {:else if /\.(pdf|docx?|odt|rtf|xlsx?|ods|pptx?|odp|txt|csv)$/i.test(preview.file_name)}<iframe title={`Preview of ${preview.file_name}`} sandbox="" src={previewUrl}></iframe>
-    {:else}<p>Preview is unavailable for this format. Download the file to open it.</p>{/if}
-  </dialog>
+  {@const file = preview}
+  {#key file.id}
+    <FilePreview fileName={file.file_name} load={signal => loadBrowserFilePreview(file, signal)}
+      onClose={() => preview = null} onDownloadOriginal={() => download([file.id], false, true)}/>
+  {/key}
 {/if}
 
 <style>
   .files-workspace { padding: clamp(.75rem, 2vw, 1.4rem); min-width: 0; }
   h1, h2, h3, p { margin: 0; }
-  .heading, .listing-heading, .inspector header, .file-preview header, .status-bar, .feedback { display: flex; justify-content: space-between; align-items: center; gap: .65rem; }
-  .heading { margin-bottom: 1rem; flex-wrap: wrap; }
-  .heading h1 { font-size: 1.45rem; }
-  .heading p, .listing-heading p, .locations p, .inspector p, .file-preview p, .empty p { color: var(--muted); line-height: 1.5; margin-top: .3rem; }
+  .heading, .listing-heading, .inspector header, .status-bar, .feedback { display: flex; justify-content: space-between; align-items: center; gap: .65rem; }
+  .heading { margin-bottom: .65rem; flex-wrap: wrap; }
+  .heading h1 { font-size: 1.3rem; }
+  .locations p, .inspector p, .empty p { color: var(--muted); line-height: 1.5; margin-top: .3rem; }
   .explorer { --highlight: color-mix(in srgb, var(--primary) 11%, var(--surface)); border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); min-width: 0; }
   .address-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(11rem, 18rem); gap: .55rem; align-items: center; padding: .55rem; border-bottom: 1px solid var(--line); }
   .navigation-buttons, .breadcrumbs, .search, .actions, .pages { display: flex; align-items: center; gap: .25rem; min-width: 0; }
   .tool, .entry, .locations button, .breadcrumbs button { border: 1px solid transparent; border-radius: .35rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .tool { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .4rem; min-height: 2rem; text-decoration: none; }
-  .tool:hover:enabled, .tool[aria-pressed="true"], .breadcrumbs button:hover, .locations button:hover, .locations .current { background: var(--highlight, var(--surface-soft)); }
+  .tool:hover:enabled, .tool[aria-pressed="true"], .breadcrumbs button:hover, .locations button:hover, .locations .current { background: var(--highlight, var(--surface-2)); }
   .tool:disabled { opacity: .45; cursor: default; }
-  .breadcrumbs { overflow-x: auto; background: var(--surface-soft); border: 1px solid var(--line); border-radius: .4rem; padding: .15rem; }
+  .breadcrumbs { overflow-x: auto; background: var(--surface-2); border: 1px solid var(--line); border-radius: .4rem; padding: .15rem; }
   .breadcrumbs button { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem; white-space: nowrap; }
   .breadcrumbs :global(svg) { flex-shrink: 0; }
   .breadcrumbs [aria-current] { font-weight: 650; }
   .search { border: 1px solid var(--line); border-radius: .4rem; padding: 0 .2rem 0 .5rem; color: var(--muted); }
   .search input { flex: 1; width: 0; min-width: 0; border: 0; padding: .45rem .2rem; background: transparent; font: inherit; color: var(--text); }
-  .browser { display: grid; grid-template-columns: 12rem minmax(0, 1fr); min-height: min(66dvh, 40rem); }
-  .browser.with-inspector { grid-template-columns: 12rem minmax(0, 1fr) minmax(12rem, 17rem); }
-  .locations, .inspector { min-width: 0; background: var(--surface-soft); padding: .7rem; }
+  .browser { display: grid; grid-template-columns: 13.25rem minmax(0, 1fr); min-height: min(66dvh, 40rem); }
+  .browser.with-inspector { grid-template-columns: 13.25rem minmax(0, 1fr) minmax(12rem, 17rem); }
+  .locations, .inspector { min-width: 0; background: var(--surface-2); padding: .7rem; }
   .locations { border-right: 1px solid var(--line); }
   .locations h2, .inspector h2 { font-size: .88rem; margin: .35rem .45rem .6rem; }
   .locations button { display: flex; align-items: center; text-align: left; gap: .58rem; padding: .55rem .45rem; width: 100%; overflow-wrap: anywhere; }
   .locations :global(svg), .entry :global(svg) { flex-shrink: 0; }
-  .locations .current { color: var(--primary); font-weight: 650; }
+  .locations .current { color: var(--primary-text); font-weight: 650; }
   .locations p { font-size: .8rem; margin: 1rem .45rem; }
   .listing { min-width: 0; display: flex; flex-direction: column; }
-  .listing-heading { flex-wrap: wrap; padding: .65rem .85rem; min-height: 3rem; }
-  .listing-heading h2 { font-size: 1.07rem; overflow-wrap: anywhere; }
-  .listing-heading p, .selection-note, .versions { font-size: .86rem; }
-  .actions { flex-wrap: wrap; gap: .4rem; }
-  .versions, .selection-note { display: flex; align-items: center; gap: .4rem; padding: 0 .85rem .6rem; }
+  .listing-heading { flex-wrap: wrap; padding: .35rem .55rem; background: var(--surface-2); }
+  .actions { flex-wrap: wrap; gap: .25rem; font-size: .9rem; }
+  .layout-toggle { display: flex; gap: .1rem; padding-right: .45rem; border-right: 1px solid var(--line); }
+  .listing-options, .selection-note { font-size: .86rem; padding: .3rem .85rem; }
+  .listing-options, .listing-options label { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+  .listing-options p { overflow-wrap: anywhere; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); gap: .65rem; padding: .7rem; margin: 0; list-style: none; }
+  .tiles li { position: relative; min-width: 0; padding: .3rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
+  .tiles li:hover { border-color: var(--line-strong); background: var(--surface-2); }
+  .tiles li.marked { background: var(--highlight); border-color: var(--primary); }
+  .tiles input, .tiles .more { position: absolute; top: .3rem; z-index: 1; }
+  .tiles input { left: .35rem; margin: .4rem; }
+  .tiles .more { right: .3rem; }
+  .tile-icon { display: grid; place-items: center; width: 3rem; height: 3rem; flex-shrink: 0; border-radius: .45rem; background: var(--surface-3); color: var(--text-2); }
+  .folder-tile .tile-icon { background: var(--highlight); color: var(--primary-text); }
+  .tile-name { font-size: .91rem; line-height: 1.3; font-weight: 600; }
+  .tile-meta { display: block; padding: 0 .35rem .2rem; text-align: center; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
   .files-table { flex: 1; max-height: 64dvh; overflow: auto; border-top: 1px solid var(--line); }
   table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .93rem; }
-  th { position: sticky; z-index: 1; top: 0; background: var(--surface-soft); color: var(--muted); text-align: left; font-weight: 600; }
+  th { position: sticky; z-index: 1; top: 0; background: var(--surface-2); color: var(--muted); text-align: left; font-weight: 600; }
   td, th { padding: .44rem .55rem; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: normal; }
-  tr:hover td { background: var(--surface-soft); }
+  tr:hover td { background: var(--surface-2); }
   tr.marked td { background: var(--highlight); }
   .select-column, .menu-column { width: 2.4rem; }
   .size-column, .date-column { white-space: nowrap; }
   .entry { display: flex; width: 100%; align-items: center; gap: .6rem; text-align: left; padding: .35rem .1rem; }
+  .entry.tile-entry { flex-direction: column; min-height: 6.5rem; text-align: center; padding: 1.3rem .35rem .35rem; }
   .entry span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
   .entry :global(.folder-icon) { color: var(--primary); fill: color-mix(in srgb, var(--primary) 14%, transparent); }
   .entry :global(.document-icon) { color: var(--muted); }
@@ -565,13 +604,6 @@
   .feedback.error { border-color: var(--danger, #b54345); }
   .context-menu { position: fixed; z-index: 100; display: grid; min-width: 11rem; max-width: calc(100vw - 1rem); padding: .3rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); color: var(--text); box-shadow: var(--shadow-popover); }
   .context-menu .tool { justify-content: flex-start; }
-  .file-preview { width: min(70rem, calc(100vw - 1.5rem)); max-height: 90dvh; overflow: auto; box-sizing: border-box; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; padding: 1rem; }
-  .file-preview::backdrop { background: #0009; }
-  .file-preview h2 { font-size: 1.11rem; overflow-wrap: anywhere; }
-  .file-preview header { align-items: start; flex-wrap: wrap; padding-bottom: .65rem; border-bottom: 1px solid var(--line); }
-  .file-preview iframe { width: 100%; height: 65dvh; border: 0; background: white; margin-top: .6rem; }
-  .file-preview img, .file-preview video { display: block; max-width: 100%; max-height: 65dvh; margin: .6rem auto; object-fit: contain; }
-  .file-preview audio { width: 100%; margin-top: 1rem; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   @media (max-width: 1080px) {
     .browser.with-inspector { grid-template-columns: 10rem minmax(0, 1fr); }

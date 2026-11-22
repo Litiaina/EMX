@@ -3,8 +3,8 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const DEFAULT_PRIMARY: &str = "#c94128";
-const DEFAULT_SIDEBAR: &str = "#253429";
+const DEFAULT_PRIMARY: &str = "#006bb8";
+const DEFAULT_SIDEBAR: &str = "#202020";
 const DEFAULT_DISPLAY_NAME: &str = "MX Origin";
 const DEFAULT_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
 const DEFAULT_LOGO_URL: &str = "images/system-icon.png";
@@ -48,7 +48,7 @@ pub struct AppearanceConfig {
 impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
-            preset: "sage".to_string(),
+            preset: "origin".to_string(),
             primary_color: DEFAULT_PRIMARY.to_string(),
             sidebar_color: DEFAULT_SIDEBAR.to_string(),
             radius: "subtle".to_string(),
@@ -328,16 +328,24 @@ pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig
     config.branding.logo_url = clean_logo_url(config.branding.logo_url);
 
     config.appearance.preset = match config.appearance.preset.as_str() {
-        "sage" | "blue" | "emerald" | "violet" | "amber" | "rose" | "slate" | "custom" => {
-            config.appearance.preset
-        }
-        _ => "sage".to_string(),
+        "origin" | "sage" | "blue" | "emerald" | "violet" | "amber" | "rose" | "slate"
+        | "custom" => config.appearance.preset,
+        _ => "origin".to_string(),
     };
 
     config.appearance.primary_color =
         clean_hex_color(config.appearance.primary_color, DEFAULT_PRIMARY);
     config.appearance.sidebar_color =
         clean_hex_color(config.appearance.sidebar_color, DEFAULT_SIDEBAR);
+
+    if config.appearance.preset == "sage"
+        && config.appearance.primary_color == "#c94128"
+        && config.appearance.sidebar_color == "#253429"
+    {
+        config.appearance.preset = "origin".into();
+        config.appearance.primary_color = DEFAULT_PRIMARY.into();
+        config.appearance.sidebar_color = DEFAULT_SIDEBAR.into();
+    }
 
     config.appearance.radius = match config.appearance.radius.as_str() {
         "square" | "subtle" | "rounded" | "soft" => config.appearance.radius,
@@ -415,15 +423,24 @@ mod tests {
     #[test]
     fn product_theme_defaults_do_not_replace_saved_organization_appearance() {
         let defaults = DeploymentConfig::default();
-        assert_eq!(defaults.appearance.preset, "sage");
-        assert_eq!(defaults.appearance.primary_color, "#c94128");
-        assert_eq!(defaults.appearance.sidebar_color, "#253429");
+        assert_eq!(defaults.appearance.preset, "origin");
+        assert_eq!(defaults.appearance.primary_color, "#006bb8");
+        assert_eq!(defaults.appearance.sidebar_color, "#202020");
+        let mut legacy = defaults.clone();
+        legacy.appearance.preset = "sage".into();
+        legacy.appearance.primary_color = "#c94128".into();
+        legacy.appearance.sidebar_color = "#253429".into();
+        let upgraded = normalize_config(legacy);
+        assert_eq!(upgraded.appearance.preset, "origin");
+        assert_eq!(upgraded.appearance.primary_color, "#006bb8");
+        assert_eq!(upgraded.appearance.sidebar_color, "#202020");
         let connection = Connection::open_in_memory().unwrap();
         ensure_deployment_schema(&connection).unwrap();
         for (preset, primary, sidebar) in [
             ("blue", "#1d4ed8", "#0f172a"),
             ("custom", "#123456", "#654321"),
-            ("sage", "#c94128", "#253429"),
+            ("sage", "#bd422b", "#263629"),
+            ("origin", "#006bb8", "#202020"),
         ] {
             let mut saved = DeploymentConfig::default();
             saved.appearance.preset = preset.into();
