@@ -443,6 +443,58 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
             .contains("Office archive is damaged")
     );
 
+    let pdf_prefix = b"%PDF-1.4\n";
+    let saved = upload(
+        &c,
+        &a,
+        &format!("/mx/v1/records/{record}/attachments/fields/{field}"),
+        admin,
+        4,
+        Uuid::new_v4(),
+        "Report.pdf",
+        pdf_prefix,
+        StatusCode::CREATED,
+    )
+    .await;
+    let pdf = saved["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|file| file["file_name"] == "Report.pdf")
+        .unwrap();
+    let pdf_ticket = call(
+        &c,
+        &a,
+        Method::POST,
+        "/mx/v1/files/tickets",
+        Some(at),
+        json!({"ids":[format!("record:{}",pdf["uid"].as_str().unwrap())]}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let pdf_url = pdf_ticket["url"].as_str().unwrap();
+    let inline = c
+        .get(format!("{b}{pdf_url}?preview=true"))
+        .header("range", "bytes=0-4")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(inline.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(inline.headers()["content-type"], "application/pdf");
+    assert_eq!(inline.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(
+        inline.headers()["content-security-policy"],
+        "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    );
+    assert_eq!(inline.bytes().await.unwrap().as_ref(), b"%PDF-");
+    let original = c.get(format!("{b}{pdf_url}")).send().await.unwrap();
+    assert_eq!(original.status(), StatusCode::OK);
+    assert_eq!(
+        original.headers()["content-security-policy"],
+        "sandbox; default-src 'none'"
+    );
+    assert_eq!(original.bytes().await.unwrap().as_ref(), pdf_prefix);
+
     let first = call(
         &c,
         &a,
@@ -724,8 +776,8 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .try_get(0)
         .unwrap();
     assert_eq!(
-        count, 3,
-        "only the three explicit uploads create storage objects"
+        count, 4,
+        "only the four explicit uploads create storage objects"
     );
     eprintln!(
         "Origin Files correctness passed: ordered checksummed migrations, two DML-only pools/routers, native range download and complete ZIP bytes, own/access-granted isolation, restricted-field folder secrecy, history, cursor binding, source/account revocation, expiry, asset revision binding, private conversations/sounds, one-use archive tickets, owner-outage error and pin rollback/release. Retained {name}. Not complete Origin migration, SFTP/WebDAV or load qualification."

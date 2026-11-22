@@ -292,7 +292,12 @@ pub(super) async fn upload(
     bytes: &[u8],
     expected: StatusCode,
 ) -> Value {
-    let mut body=format!("--file-boundary\r\nContent-Disposition: form-data; name=\"base_revision\"\r\n\r\n{revision}\r\n--file-boundary\r\nContent-Disposition: form-data; name=\"operation_uid\"\r\n\r\n{operation}\r\n--file-boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+    let mime = if name.ends_with(".pdf") {
+        "application/pdf"
+    } else {
+        "application/octet-stream"
+    };
+    let mut body=format!("--file-boundary\r\nContent-Disposition: form-data; name=\"base_revision\"\r\n\r\n{revision}\r\n--file-boundary\r\nContent-Disposition: form-data; name=\"operation_uid\"\r\n\r\n{operation}\r\n--file-boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
     body.extend_from_slice(bytes);
     body.extend_from_slice(b"\r\n--file-boundary--\r\n");
     let response = c

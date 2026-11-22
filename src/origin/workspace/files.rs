@@ -451,18 +451,24 @@ pub(super) async fn stream_pinned(
             }
         })
         .collect();
+    let mime_type = meta["mime_type"]
+        .as_str()
+        .unwrap_or("application/octet-stream");
+    // Chromium's native PDF viewer cannot paint inside a CSP sandbox.
+    // Keep downloads and other MIME types sandboxed. Inline PDF responses
+    // still prohibit script, external resources and third-party framing.
+    let content_policy = if inline && mime_type.eq_ignore_ascii_case("application/pdf") {
+        "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    } else {
+        "sandbox; default-src 'none'"
+    };
     let mut response = Response::builder()
         .status(if partial {
             StatusCode::PARTIAL_CONTENT
         } else {
             StatusCode::OK
         })
-        .header(
-            header::CONTENT_TYPE,
-            meta["mime_type"]
-                .as_str()
-                .unwrap_or("application/octet-stream"),
-        )
+        .header(header::CONTENT_TYPE, mime_type)
         .header(header::CONTENT_LENGTH, length.to_string())
         .header(header::ACCEPT_RANGES, "bytes")
         .header(
@@ -474,7 +480,7 @@ pub(super) async fn stream_pinned(
         )
         .header(header::CACHE_CONTROL, "private, no-store")
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "sandbox; default-src 'none'");
+        .header("content-security-policy", content_policy);
     if partial {
         response = response.header(
             header::CONTENT_RANGE,

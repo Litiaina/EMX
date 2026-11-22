@@ -31,7 +31,7 @@ const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',
     if(req.url.includes(pdfTicket)){
      res.setHeader('Content-Type','application/pdf');
      res.setHeader('Content-Disposition','inline; filename="Report.pdf"');
-     res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");
+     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
      res.setHeader('X-Content-Type-Options','nosniff');
      res.setHeader('Accept-Ranges','bytes');
      if(req.headers.range==='bytes=0-0'){
@@ -140,9 +140,14 @@ try {
   await frame.waitFor();
   assert.equal(await frame.getAttribute('sandbox'),null);
   assert.equal((await pdfLoad).headers()['content-type'],'application/pdf');
-  if(engine==='firefox') await frame.contentFrame().locator('.textLayer').filter({hasText:'Origin PDF preview fixture'}).waitFor();
-  else if(!page.frames().some(child=>child.url().startsWith('chrome-extension://'))) {
-   await page.waitForEvent('framenavigated', {predicate: child=>child.url().startsWith('chrome-extension://'), timeout: 5000});
+  if(engine==='firefox') {
+   await frame.contentFrame().locator('.textLayer').filter({hasText:'Origin PDF preview fixture'}).waitFor();
+  } else {
+   const viewer = page.frames().find(child=>child.url().startsWith('chrome-extension://')) ??
+    await page.waitForEvent('framenavigated', {predicate: child=>child.url().startsWith('chrome-extension://'), timeout: 5000});
+   // Navigation alone also succeeds when the plugin is blocked. The page
+   // count is populated only after the PDF bytes reach the native viewer.
+   await viewer.waitForFunction(() => document.querySelector('pdf-viewer')?.documentDimensions?.pageDimensions?.length === 1);
   }
   await page.screenshot({path:join(artifacts,`${engine}-pdf.png`)});
   await pdfDialog.getByRole('button',{name:'Close preview',exact:true}).click();
