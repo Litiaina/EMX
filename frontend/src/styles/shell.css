@@ -22,7 +22,8 @@
     border-right: 1px solid var(--line);
     color: var(--text-2);
     background: color-mix(in srgb, var(--brand-sidebar) 1.6%, var(--sidebar));
-    transition: width var(--motion-enter) var(--ease-out), transform var(--motion-enter) var(--ease-out);
+    transform: none;
+    transition: transform var(--motion-enter) var(--ease-out);
   }
   .sidebar.open { box-shadow: none; }
   .sidebar-account { display: flex; align-items: center; gap: .3rem; min-width: 0; }
@@ -92,11 +93,14 @@
   .sidebar-status { flex: none; width: .45rem; height: .45rem; margin-left: auto; border-radius: 50%; background: var(--muted); }
   .sidebar-status.online { background: var(--success); }
 
+  .sidebar:not(.open) { gap: .42rem; padding: .6rem .43rem; }
   .sidebar:not(.open) :is(.sidebar-toggle, .profile-button div, .sidebar-search-field, .main-nav b, .utility-nav b, .quick-actions, .sidebar-brand strong, .sidebar-status) { display: none; }
+  .sidebar:not(.open) .profile-button { min-height: 2.35rem; }
   .sidebar:not(.open) .sidebar-search-trigger { display: flex; }
   .sidebar:not(.open) :is(.main-nav button, .utility-nav button) { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
   .sidebar:not(.open) .profile-button, .sidebar:not(.open) .sidebar-brand { justify-content: center; padding-inline: 0; }
   .sidebar:not(.open) .sidebar-links { scrollbar-width: none; }
+  .sidebar:not(.open) .main-nav { margin-top: 0; }
 
   .main-stage { width: calc(100% - var(--navigation-width)); min-width: 0; min-height: 100dvh; margin-inline-start: var(--navigation-width); background: var(--bg); }
   .main-stage:has(> .collaboration-page) { height: 100dvh; display: grid; grid-template-rows: var(--topbar-height) minmax(0, 1fr); overflow: hidden; }

@@ -684,8 +684,8 @@
     </section>
     {:else if view === 'collaboration'}<CollaborationView {session} openChannelUid={linkedChannelUid} revision={collaborationRevision} connected={live} liveEvent={lastCollaborationEvent} {callEvents} activeCalls={ongoingCalls} activeCallChannelUid={activeCall?.channelUid || ''} onStartCall={startCollaborationCall} onChannelChanged={setActiveCollaborationChannel} />
     {:else if view === 'drive'}<DriveView accountUid={session.uid} revision={dashboardRevision} uploads={driveUploads} itemUid={linkedDriveItemUid} onDismissLinkedItem={dismissLinkedDriveItem} />
-    {:else if view === 'files'}<WorkspaceFiles isAdmin={session.access_level===0} revision={filesRevision} onAccessChanged={()=>void refreshFilesAccess()}/>
-    {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
+    {:else if view === 'files'}<WorkspaceFiles isAdmin={session.access_level===0} revision={filesRevision}/>
+    {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} onFilesAccessChanged={() => { filesRevision++; void refreshFilesAccess(); }} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
     {:else}<AccountSecurity {session} {onSessionChanged} {onSessionEnded} />{/if}
   </main>
   {#if mobileOpen && !desktop}<button class="sidebar-scrim" aria-label="Close menu" onclick={() => mobileOpen = false}></button>{/if}

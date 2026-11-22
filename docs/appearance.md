@@ -21,7 +21,8 @@ Collaboration and Administration share the same page headings and controls.
 Files opens in a list with location shortcuts and up to three recently added
 files. File-type filters apply to the current location and search. Use **Filters**
 to switch to tiles or include past Drive versions. Select a row for preview,
-download, details or ZIP export, depending on your access.
+download, details or ZIP export, depending on your access. Administrators manage
+workspace policy and account overrides under **Administration → Files access**.
 
 ## Module workspace
 

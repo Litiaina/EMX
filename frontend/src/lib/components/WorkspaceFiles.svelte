@@ -1,14 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, Settings, SlidersHorizontal, X } from '@lucide/svelte';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
   import { browseFiles, recentBrowserFiles, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
-  import FilesAccessDialog from './FilesAccessDialog.svelte';
 
-  let { isAdmin = false, revision = 0, onAccessChanged = () => {} }: {
+  let { isAdmin = false, revision = 0 }: {
     isAdmin?: boolean;
     revision?: number;
-    onAccessChanged?: () => void;
   } = $props();
 
   const sources = [
@@ -49,7 +47,6 @@
   let error = $state('');
   let transferError = $state('');
   let notice = $state('');
-  let settings = $state(false);
   let preview = $state<BrowserFile | null>(null);
   let menu = $state<HTMLDivElement>(null!);
   let context = $state<{ entry: BrowserEntry; x: number; y: number } | null>(null);
@@ -332,7 +329,6 @@
 <section class="files-workspace" aria-labelledby="workspace-files-title">
   <header class="heading">
     <h1 id="workspace-files-title">Files</h1>
-    {#if isAdmin}<button class="button" onclick={() => settings = true}><Settings size={16}/> Access settings</button>{/if}
   </header>
 
   {#if transferError}<div class="feedback error" role="alert">{transferError}</div>{/if}
@@ -347,8 +343,7 @@
       <Folder size={34}/>
       <h2>Files access is not enabled for this account</h2>
       {#if isAdmin}
-        <p>Choose who can browse files and download ZIP archives.</p>
-        <button class="button primary" onclick={() => settings = true}>Set up file access</button>
+        <a class="button primary" href="#admin?section=files-access">Open Files access in Administration</a>
       {:else}
         <p>Ask an administrator for access to Files.</p>
       {/if}
@@ -572,10 +567,6 @@
       {#if source}<a class="tool" href={source}>Open source</a>{/if}
     {/if}
   </div>
-{/if}
-
-{#if settings}
-  <FilesAccessDialog onClose={() => settings = false} onChanged={() => { onAccessChanged(); applyLocation(root); }}/>
 {/if}
 
 {#if preview}

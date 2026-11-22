@@ -88,12 +88,12 @@ try {
   const executablePath=process.env[`MX_ORIGIN_${engine.toUpperCase()}_EXECUTABLE`]||browserType.executablePath();
   browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{firefoxUserPrefs:{'pdfjs.disabled':false}}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  let enabled=true,scope='own',revision=1;let ticketCounter=0, previewDenied=false;const requests=[];
+  let enabled=true,scope='own',revision=1,accessLevel=0;let ticketCounter=0, previewDenied=false;const requests=[];
   await context.route('**/mx/**',async(route)=>{
    const req=route.request(),url=new URL(req.url());requests.push({path:url.pathname,method:req.method()});
    let body={},status=200;
    if(url.pathname==='/mx/v1/files/access')body={can_browse:enabled,can_export:enabled,scope,revision};
-   else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:0,access_name:'Administrator',totp_enabled:false};
+   else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:accessLevel,access_name:accessLevel===0?'Administrator':'Editor',totp_enabled:false};
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
    else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
    else if(url.pathname==='/mx/v1/modules')body={modules:[]};
@@ -192,22 +192,17 @@ try {
   await page.getByRole('button',{name:'Up one folder'}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back',exact:true}).click();await fileButton.waitFor();
   await page.getByRole('button',{name:'Forward',exact:true}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
-  const access=page.getByRole('button',{name:'Access settings',exact:true});await access.click();const settings=page.getByRole('dialog',{name:'Files access',exact:true});await settings.waitFor();await settings.getByRole('combobox',{name:'Default visibility for permitted users'}).selectOption('accessible');
-  assert.ok(await settings.getByRole('combobox',{name:'Account',exact:true}).isDisabled(),'unsaved workspace policy cannot be discarded by saving an account override');
-  await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await settings.getByRole('status').filter({hasText:'Workspace policy saved.'}).waitFor();
-  await page.waitForFunction(()=>document.querySelector('.library-heading span')?.textContent==='Files you can access');
-  await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).uncheck();await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await page.getByRole('heading',{name:'Files access is not enabled for this account'}).waitFor();
-  await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).check();await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await page.keyboard.press('Escape');await settings.waitFor({state:'hidden'});
-  assert.ok(await access.evaluate(e=>document.activeElement===e),'native dialog returns focus to its opener');
+  assert.equal(await page.getByRole('button',{name:'Access settings',exact:true}).count(),0);
   await page.getByRole('searchbox',{name:'Search files in this location'}).fill('summary');await page.getByRole('button',{name:'Search',exact:true}).click();await fileButton.waitFor();
   assert.ok(!(await page.getByRole('checkbox',{name:'Select all files on this page'}).isChecked()),'navigation clears selection');
   await page.getByRole('button',{name:'Clear search',exact:true}).click();
+  await page.getByRole('navigation',{name:'Folder path'}).getByRole('button',{name:'All files',exact:true}).click();
   await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
   for(const theme of ['light','dark']) {await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.screenshot({path:join(artifacts,`${engine}-${theme}.png`),fullPage:true});}
   await page.evaluate(()=>document.documentElement.style.fontSize='24px');await page.setViewportSize({width:390,height:850});await page.screenshot({path:join(artifacts,`${engine}-mobile-large-text.png`),fullPage:true});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'table scroll remains contained with large text on narrow screens');
   assert.ok(await table.evaluate(e=>e.scrollWidth<=e.clientWidth+2),'filename and the action button fit at enlarged text size');
-  if (engine==='chromium') {
+  {
    await page.setViewportSize({width:1440,height:950});
    await context.addInitScript(() => {
     if (location.pathname==='/__origin-workspace-review') sessionStorage.setItem('mx_origin_access_token','synthetic-review-session');
@@ -219,9 +214,19 @@ try {
    await sidebar.getByText('Alex Chen').waitFor();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
    assert.ok(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')));
-   await page.screenshot({path:join(artifacts,'origin-desktop.png'),fullPage:true});
+   await page.screenshot({path:join(artifacts,`${engine}-origin-desktop.png`),fullPage:true});
    await sidebar.getByRole('button',{name:'Collapse navigation',exact:true}).click();
    assert.equal(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')),false);
+   const rail = await sidebar.boundingBox();
+   const stage = await page.locator('.main-stage').boundingBox();
+   assert.ok(rail && stage && Math.abs(rail.x)<1 && Math.abs(rail.x+rail.width-stage.x)<1,
+    'the collapsed desktop rail occupies the space reserved by the content');
+   const searchRegion = await sidebar.locator('.sidebar-search-region').boundingBox();
+   const nav = await navigation.boundingBox();
+   assert.ok(searchRegion && nav && nav.y-searchRegion.y-searchRegion.height<12,
+    'the icon rail uses consistent spacing above the main navigation');
+   await navigation.getByRole('button',{name:'Files',exact:true}).click();
+   await page.screenshot({path:join(artifacts,`${engine}-origin-collapsed.png`),fullPage:true});
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
    await navigation.getByRole('button',{name:'Dashboard',exact:true}).click();
    await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
@@ -230,6 +235,19 @@ try {
    await page.getByRole('navigation',{name:'Drive views',exact:true}).waitFor();
    await navigation.getByRole('button',{name:'Administration',exact:true}).click();
    await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();
+   await page.getByRole('navigation',{name:'Administration sections'}).getByRole('button',{name:'Files access',exact:true}).click();
+   const settings=page.getByRole('region',{name:'Files access',exact:true});
+   await settings.getByRole('combobox',{name:'Default visibility for permitted users'}).selectOption('accessible');
+   assert.ok(await settings.getByRole('combobox',{name:'Account',exact:true}).isDisabled(),'save the workspace policy before editing overrides');
+   await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).uncheck();
+   await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();
+   await settings.getByRole('status').filter({hasText:'Workspace policy saved.'}).waitFor();
+   await navigation.getByRole('button',{name:'Files',exact:true}).click();
+   const setup=page.getByRole('link',{name:'Open Files access in Administration'});
+   await setup.click();
+   await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).check();
+   await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();
+   await settings.getByRole('status').filter({hasText:'Workspace policy saved.'}).waitFor();
    await navigation.getByRole('button',{name:'Collaboration',exact:true}).click();
    await page.getByRole('heading',{name:'Messages',exact:true}).waitFor();
    await navigation.getByRole('button',{name:'Files',exact:true}).click();
@@ -241,7 +259,7 @@ try {
     return document.documentElement.dataset.theme==='dark' &&
       card && getComputedStyle(card).backgroundColor === 'rgb(26, 30, 41)';
    });
-   await page.screenshot({path:join(artifacts,'origin-desktop-dark.png'),fullPage:true});
+   await page.screenshot({path:join(artifacts,`${engine}-origin-desktop-dark.png`),fullPage:true});
    await page.setViewportSize({width:390,height:850});
    await sidebar.waitFor({state:'hidden'});
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
@@ -249,7 +267,13 @@ try {
    await page.keyboard.press('Escape');
    await sidebar.waitFor({state:'hidden'});
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'full workspace fits on mobile');
-   await page.screenshot({path:join(artifacts,'origin-mobile.png'),fullPage:true});
+   await page.screenshot({path:join(artifacts,`${engine}-origin-mobile.png`),fullPage:true});
+   accessLevel=2;
+   const policyRequests=requests.filter(request=>request.path==='/mx/v1/files/policy').length;
+   await page.goto(base+'/__origin-workspace-review?role=editor#admin?section=files-access');
+   await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+   assert.equal(await page.getByRole('region',{name:'Files access',exact:true}).count(),0);
+   assert.equal(requests.filter(request=>request.path==='/mx/v1/files/policy').length,policyRequests);
   }
   assert.ok(ticketCounter>=3);assert.deepEqual(errors,[]);outcomes.push({engine,passed:true,requests:requests.length});await context.close();await browser.close();browser=null;
  }
