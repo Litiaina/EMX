@@ -22,6 +22,7 @@ workspace integration is incomplete.
 | Will first installation configure PostgreSQL and N1 automatically? | [All-three-component setup](origin-first-deployment.md) — contract and development preparation |
 | How are prepared native owners registered? | [Native storage configuration](origin-storage-configuration.md) — explicit private-file enrollment, activation and verified endpoint changes |
 | How do I build/test without filling the source disk? | [Development](development.md) |
+| Can I inspect implemented features from another local PC? | [Isolated local preview](origin-local-preview.md) — explicit test database; normal startup and unported APIs remain held |
 | How are warning-heavy pushes prevented? | [Compiler and push quality gate](origin-compiler-quality.md) |
 | What is verified for notification delivery? | [Native inbox verification](origin-notifications-verification.md) and [shared live verification](origin-live-verification.md) — browser/OS and separate-process qualification still held |
 | Is call state shared across instances? | [Shared call control](origin-calls-verification.md) — PostgreSQL sessions and private expiring signaling; media qualification remains separate |

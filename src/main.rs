@@ -1,7 +1,7 @@
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::uri::Authority;
 use axum::http::{StatusCode, Uri};
-use axum::response::Redirect;
+use axum::response::{IntoResponse, Redirect};
 use axum::{BoxError, Router};
 
 use axum_extra::extract::Host;
@@ -72,7 +72,12 @@ async fn main() {
         println!(
             "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
         );
-        println!("\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server.");
+        println!(
+            "\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server."
+        );
+        println!(
+            "\nExplicit isolated development preview:\n  litiaina-mx-origin --origin-preview PRIVATE_RUNTIME_JSON\n\nRequires a prepared local origin_preview_<UUID hex> database and unprivileged runtime role. Unported APIs and ordinary production startup remain held."
+        );
         return;
     }
     if arguments.as_slice() == ["--origin-status"] {
@@ -166,21 +171,36 @@ async fn main() {
         }
         return;
     }
-    if let Err(message) = origin::server_gate() {
-        eprintln!("{message}");
-        std::process::exit(2);
-    }
-    if let Some(result) = updates::cli(arguments.clone()).await {
-        if let Err(error) = result {
-            eprintln!("MX updater: {error}");
-            std::process::exit(1);
+    let preview = if arguments.first().is_some_and(|a| a == "--origin-preview") {
+        if arguments.len() != 2 {
+            eprintln!("Use --origin-preview PRIVATE_RUNTIME_JSON");
+            std::process::exit(2);
         }
-        return;
-    }
-    if !arguments.is_empty() {
-        eprintln!("Unknown MX command. Use --help; the server was not started.");
-        std::process::exit(2);
-    }
+        match origin::postgres::runtime::open_preview(Path::new(&arguments[1])).await {
+            Ok(db) => Some(db),
+            Err(error) => {
+                eprintln!("Origin development preview refused: {error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        if let Err(message) = origin::server_gate() {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+        if let Some(result) = updates::cli(arguments.clone()).await {
+            if let Err(error) = result {
+                eprintln!("MX updater: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if !arguments.is_empty() {
+            eprintln!("Unknown MX command. Use --help; the server was not started.");
+            std::process::exit(2);
+        }
+        None
+    };
 
     rustls::crypto::ring::default_provider()
         .install_default()
@@ -264,11 +284,12 @@ async fn main() {
         tracing::info!("Configuration file '{}' exists.", CONFIG_FILE);
     }
 
-    server().await;
+    server(preview).await;
 }
 
-async fn server() {
-    if let Err(error) = updates::validate_startup() {
+async fn server(preview: Option<origin::postgres::Database>) {
+    let development_preview = preview.is_some();
+    if !development_preview && let Err(error) = updates::validate_startup() {
         eprintln!("MX updater configuration: {error}");
         std::process::exit(1);
     }
@@ -285,12 +306,20 @@ async fn server() {
     let database_settings = std::env::var_os("MX_ORIGIN_DATABASE_CONFIG")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| "config/database-runtime.json".into());
-    let database = origin::postgres::runtime::open(&database_settings)
-        .await
-        .unwrap_or_else(|error| {
-            eprintln!("MX Origin database startup refused: {error}");
-            std::process::exit(1);
-        });
+    let database = match preview {
+        Some(db) => db,
+        None => origin::postgres::runtime::open(&database_settings)
+            .await
+            .unwrap_or_else(|error| {
+                eprintln!("MX Origin database startup refused: {error}");
+                std::process::exit(1);
+            }),
+    };
+    if development_preview {
+        tracing::warn!(
+            "Isolated MX Origin development preview: unported APIs, updates and production qualification remain held"
+        );
+    }
     // Legacy SQLite checkpoint/outbox/Drive cleanup workers MUST NOT be started.
     // Their PostgreSQL/durable-worker ports remain required release gates.
     tracing::info!("Origin PostgreSQL schema verified; legacy workers remain disabled");
@@ -339,11 +368,15 @@ async fn server() {
 
     let application = Router::new()
         .merge(api_route())
-        .layer(axum::Extension(database))
         .route(
             "/mx/v1/system/update-health",
-            axum::routing::get(updates::api::health),
+            axum::routing::get(move |db: origin::workspace::WorkspaceDatabase| async move {
+                if development_preview {
+                    (StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"response":"Updates are unavailable in this isolated Origin development preview.","production_qualified":false}))).into_response()
+                } else {updates::api::health(db).await}
+            }),
         )
+        .layer(axum::Extension(database))
         .fallback_service(serve_static_files().not_found_service(handler_404.into_service()))
         .layer(axum::middleware::from_fn(
             crate::api::hosting::handler::office_isolation,

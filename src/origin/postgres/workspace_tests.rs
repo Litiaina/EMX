@@ -12,6 +12,67 @@ const PASSWORD: &str = "Origin test password 2026";
 
 #[tokio::test]
 #[ignore = "requires explicitly isolated PostgreSQL cluster"]
+async fn real_postgres_isolated_preview_database_boundary() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fixture_root();
+    let (owner, name) = fresh(&root, "preview").await;
+    owner.migrate_empty().await.unwrap();
+    let role = format!("origin_preview_app_{}", uuid::Uuid::new_v4().simple());
+    query(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+    ))
+    .execute(&owner.pool)
+    .await
+    .unwrap();
+    setup::grant_runtime(&owner, &role).await.unwrap();
+    let folder = root.join(format!(
+        "preview-boundary-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = folder.join("runtime.json");
+    let write = |url: String| {
+        std::fs::write(&path,serde_json::to_vec(&json!({"url":url,"local_plaintext":true,"ca_file":null,"max_connections":4,"min_connections":0})).unwrap()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    write(config(&root, &name).url);
+    assert!(
+        matches!(
+            runtime::open_preview(&path).await,
+            Err(Error::Configuration(_))
+        ),
+        "superuser preview must be refused"
+    );
+    write(
+        config(&root, &name)
+            .url
+            .replace("user=origin_test", &format!("user={role}")),
+    );
+    let preview = runtime::open_preview(&path).await.unwrap();
+    preview.close().await;
+    let (unmarked, unmarked_name) = fresh(&root, "not_preview").await;
+    unmarked.migrate_empty().await.unwrap();
+    setup::grant_runtime(&unmarked, &role).await.unwrap();
+    write(
+        config(&root, &unmarked_name)
+            .url
+            .replace("user=origin_test", &format!("user={role}")),
+    );
+    assert!(
+        matches!(
+            runtime::open_preview(&path).await,
+            Err(Error::Configuration(_))
+        ),
+        "a normally named database cannot be adopted as a preview"
+    );
+    assert!(crate::origin::server_gate().is_err());
+    owner.close().await;
+    unmarked.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicitly isolated PostgreSQL cluster"]
 async fn real_postgres_workspace_migration_and_read_only_startup() {
     let root = fixture_root();
     let (owner, name) = fresh(&root, "schema_upgrade").await;

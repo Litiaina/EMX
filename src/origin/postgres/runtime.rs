@@ -92,3 +92,26 @@ pub(crate) async fn open(path: &Path) -> Result<Database> {
     }
     Ok(db)
 }
+
+/// Explicit development preview only. This never opens the ordinary server
+/// gate, runs migrations, or adopts an original MX/production database.
+pub(crate) async fn open_preview(path: &Path) -> Result<Database> {
+    use sqlx_core::row::Row;
+    let db = open(path).await?;
+    let result=async {
+        let r=super::query("SELECT current_database() AS name, inet_server_addr() IS NULL AS local_socket, rolsuper,rolcreatedb,rolcreaterole,rolbypassrls FROM pg_roles WHERE rolname=current_user")
+            .fetch_one(&db.pool).await?;
+        let name:String=r.try_get("name")?;
+        let suffix=name.strip_prefix("origin_preview_").unwrap_or("");
+        let isolated=suffix.len()==32 && suffix.bytes().all(|b|b.is_ascii_hexdigit()) && r.try_get::<bool,_>("local_socket")?
+            && !r.try_get::<bool,_>("rolsuper")? && !r.try_get::<bool,_>("rolcreatedb")?
+            && !r.try_get::<bool,_>("rolcreaterole")? && !r.try_get::<bool,_>("rolbypassrls")?;
+        if !isolated {return Err(Error::Configuration("preview requires an explicitly prepared origin_preview_<UUID hex> database on a local Unix socket with an unprivileged runtime role"));}
+        Ok(())
+    }.await;
+    if let Err(error) = result {
+        db.close().await;
+        return Err(error);
+    }
+    Ok(db)
+}
