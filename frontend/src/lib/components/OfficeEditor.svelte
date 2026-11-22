@@ -27,11 +27,8 @@
   import { officeIdleDelay } from '../office/idle';
 
   let canvas: HTMLCanvasElement;
-  let viewport: HTMLDivElement; let viewportWidth = $state(innerWidth);
-  // The bundled native toolbar is desktop-sized. Keep its initialized width
-  // and scroll the viewport rather than squeezing a 1280px framebuffer into a
-  // phone-sized canvas (which distorts text and native hit targets).
-  const canvasWidth = Math.max(960, innerWidth);
+  let viewport: HTMLDivElement;
+  let viewportWidth = $state(0), canvasWidth = $state(0);
   let item = $state<DriveItem | null>(null);
   let accountUid = $state(''); let extension = $state('');
   let ready = $state(false); let working = $state(false); let status = $state('Preparing MX Office…');
@@ -346,7 +343,7 @@
     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
     // Establish native focus after layout, not before another resize which can
     // steal Calc's input focus while the first characters are being delivered.
-    canvas.focus(); await focusDocument(true);
+    canvas.focus({ preventScroll: true }); await focusDocument(true);
     if(!nativeFocused && !openingCancelled && !disposed)throw new Error('The document opened, but the editor could not establish input focus. No changes were saved. Retry opening or download the loaded copy.');
     // Opening a large file is not user idle time. Give the newly ready editor
     // its own interaction window, including when restoring an unsaved draft.
@@ -508,7 +505,6 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={viewportWidth}/>
 <main>
   <UpdateNotice compact isAdmin={false} onOpenUpdates={()=>{}}/>
   <header class="toolbar">
@@ -551,11 +547,22 @@
   </div>
   {#if offered}<section class="recovery"><h1>Continue your local copy?</h1><p>{offered.item.name} · saved on this device {new Date(offered.updatedAt).toLocaleString()}</p><p>It may contain changes that were not saved to MX. Interrupted saves reuse their original operation to check whether MX already committed them. Your access and the original revision are checked.</p><button class="primary" onclick={()=>void openLocal(offered!)}>Open local copy</button><button disabled={offline} onclick={()=>{if(offered&&confirm('Discard this local draft and open the current MX version?')){const uid=offered.item.uid;void removeDraft(offered.key).then(()=>openCurrent(uid));}}}>Discard local draft and open MX version</button></section>
   {:else if !requestedUid && !ready && !working && !item}<section class="recovery"><h1>Offline documents</h1><p>Only documents you explicitly kept on this device appear here. Open other files from MX Drive while connected.</p>{#each drafts as draft}<div class="draft-row"><button onclick={()=>void openLocal(draft)}>{draft.item.name}<small>{new Date(draft.updatedAt).toLocaleString()}</small></button><button onclick={()=>void deleteLocal(draft)}>Remove local copy</button></div>{:else}<p>No offline copies have been saved in this browser profile.</p>{/each}<a href="/">Open MX</a></section>{/if}
-  <div class="editor-stage" bind:this={viewport} class:inactive={!ready} role="region" aria-label="Scrollable Office editor"><canvas id="qtcanvas" bind:this={canvas} style:width={`${canvasWidth}px`} contenteditable="true" aria-label="Office document" data-native-focused={nativeFocused} onfocus={()=>void focusDocument()} oncontextmenu={event=>event.preventDefault()} onkeydown={event=>event.preventDefault()} onwheel={event=>event.preventDefault()}></canvas>{#if (!ready || openingFocus) && !offered}{#if requestedUid || item}<OfficeLoading progress={loading} fileName={item?.name || ''} failed={loadingFailed} onCancel={cancelOpening} onRetry={()=>location.reload()} onDownload={snapshot?()=>void downloadCopy():item?()=>void driveDownload(item!).catch(reason=>error=message(reason)):undefined} downloadLabel={snapshot?'Download loaded copy':'Download original'} onReturn={()=>location.assign('/#drive')} />{:else}<div class="loading" role="status">{status}</div>{/if}{/if}</div>
+  <div class="editor-stage office-stage">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus the overflow region so arrow keys can scroll beyond the document canvas.) -->
+    <div class="office-scrollport" bind:this={viewport} bind:clientWidth={viewportWidth} class:inactive={!ready} role="region" aria-label="Scrollable Office editor" tabindex={ready && canvasWidth > viewportWidth ? 0 : undefined}>
+      <canvas id="qtcanvas" bind:this={canvas} bind:clientWidth={canvasWidth} contenteditable="true" aria-label="Office document" data-native-focused={nativeFocused} onfocus={()=>void focusDocument()} oncontextmenu={event=>event.preventDefault()} onkeydown={event=>event.preventDefault()} onwheel={event=>event.preventDefault()}></canvas>
+    </div>
+    {#if (!ready || openingFocus) && !offered}
+      {#if requestedUid || item}
+        <OfficeLoading progress={loading} fileName={item?.name || ''} failed={loadingFailed} onCancel={cancelOpening} onRetry={()=>location.reload()} onDownload={snapshot?()=>void downloadCopy():item?()=>void driveDownload(item!).catch(reason=>error=message(reason)):undefined} downloadLabel={snapshot?'Download loaded copy':'Download original'} onReturn={()=>location.assign('/#drive')} />
+      {:else}
+        <div class="loading" role="status">{status}</div>
+      {/if}
+    {/if}
+  </div>
 </main>
 
 <style>
-  :global(html),:global(body){margin:0;height:100%;font-size:100%;background:var(--bg);color:var(--text);}
   main{--office-toolbar-height:max(38px,2.375rem);font-size:.875rem;display:flex;flex-direction:column;height:100dvh;min-width:0;position:relative;}
   .toolbar{display:flex;align-items:center;gap:10px;height:var(--office-toolbar-height);flex:0 0 var(--office-toolbar-height);box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--line);background:var(--surface);font-size:0.75rem;z-index:20;}
   .identity{display:flex;gap:7px;align-items:center;min-width:0;flex:1;}.identity strong{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}strong{overflow-wrap:anywhere;}.identity :global(svg){flex-shrink:0;color:var(--muted);}
@@ -572,8 +579,8 @@
   .messages>*{pointer-events:auto;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 18px #0002;margin-top:8px;}
   .alert,.notice,.conflict{padding:10px 12px;background:var(--danger-surface);color:var(--danger);overflow-wrap:anywhere;}.alert,.notice{display:flex;align-items:start;gap:12px;}.alert>span,.notice>span{flex:1;}.conflict{background:var(--warning-surface);color:var(--warning);}.notice{background:var(--success-surface);color:var(--success);}.conflict p{margin:6px 0 10px;}.conflict>div{display:flex;gap:8px;flex-wrap:wrap;}
   .inline-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:12px;background:var(--surface);}.inline-form label{display:flex;flex-direction:column;gap:4px;max-width:100%;}input:not([type=checkbox]){min-width:0;background:transparent;color:inherit;border:1px solid var(--line-strong);border-radius:5px;padding:8px;font:inherit;}
-  .editor-stage{flex:1;min-height:180px;min-width:0;position:relative;overflow-x:auto;overflow-y:hidden;background:#e7e7e7;}.editor-stage.inactive{min-height:0;}canvas{display:block;box-sizing:border-box;height:100%;border:0;padding:0;outline:0;}canvas:focus{outline:0;}.inactive canvas{visibility:hidden;}.loading{position:absolute;inset:0;display:grid;place-items:center;padding:20px;color:var(--muted);pointer-events:none;text-align:center;}
+  .loading{position:absolute;inset:0;display:grid;place-items:center;padding:20px;color:var(--muted);pointer-events:none;text-align:center;}
   .recovery{padding:24px;max-width:800px;margin:auto;}.recovery h1{font-size:1.375rem;}.recovery p{line-height:1.6;}.recovery button{margin-right:6px;}.draft-row{display:flex;gap:8px;margin:10px 0;}.draft-row>button:first-child{flex:1;flex-direction:column;align-items:start;}.draft-row small{font-size:0.6875rem;opacity:.7;}
   @media(max-width:700px){.toolbar{gap:6px;}.identity{gap:5px;}button{padding:7px 9px;font-size:0.75rem;}.recovery{padding:16px;}.inline-form{padding:10px;}}
-  @media(max-width:430px){.save-button span{display:none;}.toolbar .save-button{width:28px;padding:0;}.identity :global(svg){display:none;}.sign-in-button{font-size:0.625rem;}}
+  @media(max-width:430px){.save-button span,.save-feedback span[aria-hidden="true"]{display:none;}.toolbar .save-button{width:28px;padding:0;}.identity :global(svg){display:none;}.sign-in-button{font-size:0.625rem;}}
 </style>

@@ -21,7 +21,7 @@
   const returnLabel = recordSource ? 'Return to record' : 'Return to Collaboration';
   const sourceName = recordSource ? 'record' : 'chat';
   let canvas: HTMLCanvasElement;
-  const canvasWidth = Math.max(960, innerWidth);
+  let viewportWidth = $state(0), canvasWidth = $state(0);
   let fileName = $state('Shared Office document');
   let ready = $state(false), failed = $state(false), nativeFocused = $state(false);
   let error = $state(''), notice = $state(''), downloading = $state(false);
@@ -76,7 +76,7 @@
       ready = true;
       await tick(); window.dispatchEvent(new Event('resize'));
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      canvas.focus(); await focusDocument(true);
+      canvas.focus({ preventScroll: true }); await focusDocument(true);
     } catch (reason) {
       if (disposed) return;
       error = reason instanceof Error ? reason.message : String(reason);
@@ -107,23 +107,24 @@
     <a href={returnHref} title={returnLabel} aria-label={returnLabel}><ArrowLeft size={17}/></a>
     <strong title={fileName}>{fileName}</strong>
     <span class="read-only" role="status">Read-only attachment</span>
-    <button disabled={downloading} onclick={() => void downloadOriginal()}><Download size={16}/><span>{downloading ? 'Downloading…' : 'Download original'}</span></button>
+    <button disabled={downloading} aria-label={downloading ? 'Downloading…' : 'Download original'} onclick={() => void downloadOriginal()}><Download size={16}/><span>{downloading ? 'Downloading…' : 'Download original'}</span></button>
   </header>
   {#if error && ready}<p class="notice error" role="alert">{error}</p>{:else if notice}<p class="notice" role="status">{notice}<button aria-label="Dismiss document notice" onclick={() => notice = ''}>×</button></p>{/if}
-  <div class="viewer" class:inactive={!ready} role="region" aria-label="Scrollable Office document">
-    <canvas id="qtcanvas" bind:this={canvas} style:width={`${canvasWidth}px`} contenteditable="true" aria-label="Office document (read-only)" data-native-focused={nativeFocused} onfocus={() => void focusDocument()} oncontextmenu={event => event.preventDefault()} onkeydown={event => event.preventDefault()} onwheel={event => event.preventDefault()}></canvas>
+  <div class="office-stage">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus the overflow region so arrow keys can scroll beyond the document canvas.) -->
+    <div class="office-scrollport" bind:clientWidth={viewportWidth} class:inactive={!ready} role="region" aria-label="Scrollable Office document" tabindex={ready && canvasWidth > viewportWidth ? 0 : undefined}>
+      <canvas id="qtcanvas" bind:this={canvas} bind:clientWidth={canvasWidth} contenteditable="true" aria-label="Office document (read-only)" data-native-focused={nativeFocused} onfocus={() => void focusDocument()} oncontextmenu={event => event.preventDefault()} onkeydown={event => event.preventDefault()} onwheel={event => event.preventDefault()}></canvas>
+    </div>
     {#if !ready}<OfficeLoading {progress} {fileName} {failed} failureDetail={error} onCancel={cancelOpening} onRetry={() => location.reload()} onDownload={() => void downloadOriginal()} downloadLabel="Download original" {returnLabel} onReturn={() => location.assign(returnHref)}/>{/if}
   </div>
 </main>
 
 <style>
-  :global(html),:global(body),:global(#office-app){height:100%;margin:0;overflow:hidden;}
   main{height:100dvh;display:flex;flex-direction:column;color:var(--text);background:var(--surface);}
-  header{height:max(40px,2.5rem);box-sizing:border-box;padding:5px 8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line-strong);font-size:0.8125rem;}
+  header{flex:0 0 max(40px,2.5rem);box-sizing:border-box;padding:5px 8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line-strong);font-size:0.8125rem;}
   header strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}header a{display:inline-flex;color:inherit;}header button{flex:none;}
   .read-only{font-size:0.6875rem;color:var(--muted);}button{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line-strong);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer;}button:disabled{opacity:.5;cursor:default;}
   a:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px;}
-  .viewer{position:relative;flex:1;min-height:0;overflow-x:auto;overflow-y:hidden;background:#e7e7e7;}canvas{display:block;height:100%;box-sizing:border-box;border:0;padding:0;outline:0;}.inactive canvas{visibility:hidden;}
   .notice{position:absolute;z-index:30;bottom:20px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(760px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--success-surface);font-size:0.8125rem;overflow-wrap:anywhere;}.notice button{margin-left:auto;}.error{background:var(--danger-surface);color:var(--danger);}
   @media(max-width:600px){header{gap:7px;}.read-only{font-size:0.625rem;}header button span{display:none;}}
 </style>

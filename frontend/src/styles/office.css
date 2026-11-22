@@ -1,4 +1,36 @@
-/* Isolated Office chrome: share MX tokens, never the workspace's canvas rules. */
+/* Office tabs share appearance tokens with the workspace. */
 html, body, #office-app { margin:0; height:100%; overflow:hidden; }
 body { font-family:inherit; color:var(--text); background:var(--bg); }
 button, input { font-family:inherit; }
+
+.office-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--surface-2);
+}
+.office-scrollport {
+  position: absolute;
+  inset: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+}
+.office-scrollport:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.office-scrollport > canvas {
+  /* Qt reads the CSS size to size its framebuffer and map pointer input. */
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 960px;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  outline: 0;
+}
+.office-scrollport.inactive {
+  visibility: hidden;
+}
