@@ -10,8 +10,8 @@ or enable ordinary server startup. Original MX and N1 source are unchanged.
 
 ## Administrator setup
 
-1. Open **Files → Access settings**. Files is disabled initially; administrators
-   can see the entry to configure it.
+1. Open **Administration → Files access**. Enable Files there to expose the web
+   file manager to permitted accounts.
 2. Enable it and choose which roles may browse/download.
 3. Set non-administrator visibility:
    - **Own files only** (default): record creator, Drive owner, message sender or
@@ -101,17 +101,18 @@ interrupts preparation; request another export. A disconnected caller may finish
 bounded admitted preparation before its unused result/spools close. Process-crash
 read pins retain Origin’s existing conservative reconciliation limitation.
 
-## SFTP and WebDAV
+## SFTP and WebDAV availability
 
-Neither is implemented or advertised by this change. Files provides the requested
-non-console interface first.
+Drive and Files are available in the web workspace. MX Origin currently has no
+SFTP or WebDAV endpoint.
 
-A future adapter must authenticate Origin accounts and use the same catalogue,
-business authorization and virtual paths. Pointing operating-system SFTP or a
-WebDAV service at N1 pool roots would bypass permissions and expose encoded
-internal storage; it is not supported. Writable adapters also require the native
-Drive upload/version/CAS migration to be complete. They need separate protocol
-and authentication testing, not a new N1 engine feature.
+A future adapter would map each login to an Origin account and recheck business
+permissions for each listing and download. Files would use the administrator’s
+Files policy and original source access rules. Drive would use its existing
+sharing grants. A username-and-password challenge requires HTTPS. A client with
+no second-factor prompt can use a separately revocable app password if support
+is added for MFA accounts. The adapter would route through Origin's catalogue,
+with N1 serving authorized objects through Origin.
 
 See [verification](origin-files-workspace-verification.md) for the tested scope
 and remaining holds. This feature is not whole-product enterprise certification.

@@ -40,8 +40,9 @@
   import {orderedRecordFields,sectionHeading} from '../util/moduleViews';
   import {focusDialog} from '../util/focusDialog';
 
-  let { schema, moduleUid = '', record, canWrite, canDelete, canAttachments = true, allowEdit = false, liveMessage = null, focusAttachments = false, recordLabel = 'Record', initialChanges = null, submitCreate, draftScope = '', recordSections=[], onEdit = () => undefined, onClose, onSaved }:
-    { schema: SchemaResponse; moduleUid?: string; record: MxRecord | null; canWrite: boolean; canDelete: boolean; canAttachments?: boolean; allowEdit?: boolean; liveMessage?: LiveMessage | null; focusAttachments?: boolean; recordLabel?: string; initialChanges?:Record<string,JsonValue>|null; submitCreate?: (values: Record<string, JsonValue>) => Promise<MxRecord>; draftScope?: string; recordSections?:RecordSection[]; onEdit?: () => void; onClose: () => void; onSaved: () => Promise<void> } = $props();
+  let { schema, moduleUid = '', record, canWrite, canDelete, canAttachments = true, allowEdit = false, liveMessage = null, focusAttachments = false, recordLabel = 'Record', initialChanges = null, submitCreate, draftScope = '', recordSections=[], formTitle, formDescription, onEdit = () => undefined, onClose, onSaved }:
+    { schema: SchemaResponse; moduleUid?: string; record: MxRecord | null; canWrite: boolean; canDelete: boolean; canAttachments?: boolean; allowEdit?: boolean; liveMessage?: LiveMessage | null; focusAttachments?: boolean; recordLabel?: string; initialChanges?:Record<string,JsonValue>|null; submitCreate?: (values: Record<string, JsonValue>) => Promise<MxRecord>; draftScope?: string; recordSections?:RecordSection[]; formTitle?:string; formDescription?:string; onEdit?: () => void; onClose: () => void; onSaved: (uid?:string) => Promise<void> } = $props();
+  const titleId=$props.id();
 
   type PreviewEntry = { key: string; name: string; mimeType: string; detail: string; storedUid?: string; pendingFile?: File };
 
@@ -82,7 +83,7 @@
   let historyError = $state('');
   let versions = $state<RecordVersionSummary[]>([]);
   let selectedVersion = $state<RecordVersionDetail | null>(null);
-  let dialogElement: HTMLDivElement;
+  let dialogElement = $state<HTMLElement>();
   let historyDialogElement = $state<HTMLDivElement>();
   let historyButtonElement = $state<HTMLButtonElement>();
   let focusedAttachments = false;
@@ -498,7 +499,7 @@
         }
       }
       clearDraft();
-      await onSaved();
+      await onSaved(saved.uid);
       onClose();
     } catch (reason) {
       error = reason instanceof Error ? reason.message : 'The record could not be saved.';
@@ -645,13 +646,28 @@
 
 <svelte:window onkeydown={handleDialogKeydown} />
 
-<div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendOpen} role="presentation" aria-hidden={historyOpen || previewOpen || sendOpen ? 'true' : undefined} inert={historyOpen || previewOpen || sendOpen} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
-  <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby="record-title" tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendOpen&&!driveAttachmentField){event.preventDefault();event.stopPropagation();attemptClose();}}}>
+{#if formTitle}
+  <section bind:this={dialogElement} class="inline-record-form" aria-labelledby={titleId} inert={previewOpen || Boolean(driveAttachmentField)}>
+    {@render editorContent()}
+  </section>
+{:else}
+  <div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendOpen} role="presentation" aria-hidden={historyOpen || previewOpen || sendOpen ? 'true' : undefined} inert={historyOpen || previewOpen || sendOpen} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
+    <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendOpen&&!driveAttachmentField){event.preventDefault();event.stopPropagation();attemptClose();}}}>
+      {@render editorContent()}
+    </div>
+  </div>
+{/if}
+
+{#snippet editorContent()}
+  {#if formTitle}
+    <header class="inline-form-heading"><h2 id={titleId}>{formTitle}</h2>{#if formDescription}<p>{formDescription}</p>{/if}</header>
+  {:else}
     <header class="dialog-head">
-      <div><p class="eyebrow">{current ? (canWrite ? 'Edit existing' : 'View existing') : 'Create new'}</p><h2 id="record-title">{current ? `${canWrite ? 'Edit' : 'View'} ${recordLabel}` : `New ${recordLabel}`}</h2>{#if current}<p class="muted record-dialog-context">{canWrite ? 'Editing' : 'Viewing'} {recordIdentity(current)}</p>{/if}</div>
+      <div><p class="eyebrow">{current ? (canWrite ? 'Edit existing' : 'View existing') : 'Create new'}</p><h2 id={titleId}>{current ? `${canWrite ? 'Edit' : 'View'} ${recordLabel}` : `New ${recordLabel}`}</h2>{#if current}<p class="muted record-dialog-context">{canWrite ? 'Editing' : 'Viewing'} {recordIdentity(current)}</p>{/if}</div>
       <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if fields.some((field) => field.field_type === 'attachments') || unassignedFiles.length}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
     </header>
-    {#if error}<div class="notice error">{error}</div>{/if}
+  {/if}
+    {#if error}<div class="notice error" role="alert">{error}</div>{/if}
     {#if liveNotice}<div class="notice live-notice">{liveNotice}</div>{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<RecordWorkflow {moduleUid} recordUid={current.uid} recordRevision={workingRevision} liveRevision={workflowSignal} onReload={()=>refreshOpenRecord('Latest record values loaded. Review them before taking action.')} onChanged={onSaved} onSnapshot={async uid=>{await openHistory();try{selectedVersion=await getRecordVersion(current!.uid,uid,moduleUid);}catch(reason){historyError=reason instanceof Error?reason.message:String(reason);}}}/>{/key}{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<ModuleBooks {moduleUid} moduleName={recordLabel} revision={workflowSignal} source={{record_uid:current.uid,record_revision:workingRevision}}/>{/key}{/if}
@@ -669,9 +685,9 @@
           <fieldset class="field-block full attachment-drop attachment-section"><legend>{field.label}{#if field.required}<b class="required-mark"> *</b>{/if}</legend>
             {#if canWrite && attachmentProblem}<div class="notice error" role="alert">{attachmentProblem}<button class="button small" type="button" onclick={() => { attachmentProblem = ''; void refreshAttachmentLimit().catch(reason => attachmentProblem = reason instanceof Error ? reason.message : 'Could not refresh the upload limit.'); }}>Refresh upload limit</button></div>{/if}
             {#if field.config.description}<p class="muted small">{String(field.config.description)}</p>{/if}
-            <p class="muted attachment-field-meta">N1: <code>records/&lt;configured folders&gt;/{String(field.config.storage_name || field.label)}/file.ext</code>{#if attachmentLimit(field) > 0} · maximum {attachmentLimit(field)} file{attachmentLimit(field) === 1 ? '' : 's'}{/if}</p>
+            {#if !formTitle}<p class="muted attachment-field-meta">N1: <code>records/&lt;configured folders&gt;/{String(field.config.storage_name || field.label)}/file.ext</code>{#if attachmentLimit(field) > 0} · maximum {attachmentLimit(field)} file{attachmentLimit(field) === 1 ? '' : 's'}{/if}</p>{/if}
             {#if canWrite}<button class="button small icon-label" type="button" disabled={busy || driveCopying} onclick={() => driveAttachmentField = field}><HardDrive size={15} />{driveCopying ? 'Copying Drive file…' : 'Choose from MX Drive'}</button>{/if}
-            {#if !filesFor(field).length && !(pending[field.uid]?.length)}<p class="muted attachment-empty">No stored files in this attachment field.</p>{/if}
+            {#if !formTitle && !filesFor(field).length && !(pending[field.uid]?.length)}<p class="muted attachment-empty">No stored files in this attachment field.</p>{/if}
             {#each filesFor(field) as file}
               <div class="file-row record-file-row"><RecordAttachmentThumbnail recordUid={current!.uid} {file} onOpen={() => showPreview(file.uid)} /><span class="record-file-copy"><strong>{file.file_name}</strong><small>{file.mime_type || 'application/octet-stream'} · {bytes(file.size)}</small></span><div class="inline-actions">
                 <button class="file-action-icon" type="button" onclick={() => showPreview(file.uid)} aria-label={`Preview ${file.file_name}`} title="Preview"><Eye size={15} /></button>
@@ -711,12 +727,11 @@
       {#if uploadLabel}<section class="upload-progress-panel full" aria-live="polite"><div><strong>{uploadLabel}</strong><span>{uploadProgress}%</span></div><div class="upload-progress-track"><i style={`width:${uploadProgress}%`}></i></div><small>Keep this window open until every queued file finishes.</small></section>{/if}
       <footer class="dialog-actions">
         {#if current && canDelete}<button class="button danger" type="button" onclick={removeRecord} disabled={busy || driveCopying}>Delete {recordLabel.toLowerCase()}</button>{/if}
-        <span class="spacer"></span><button class="button" type="button" onclick={resetForm} disabled={busy || driveCopying}>{current ? 'Reset changes' : 'Clear form'}</button><button class="button" type="button" onclick={attemptClose} disabled={busy || driveCopying}>Cancel</button>
+        <span class="spacer"></span><button class="button" type="button" onclick={resetForm} disabled={busy || driveCopying}>{current ? 'Reset changes' : 'Clear form'}</button>{#if !formTitle}<button class="button" type="button" onclick={attemptClose} disabled={busy || driveCopying}>Cancel</button>{/if}
         {#if canWrite}<button class="button primary" type="submit" disabled={busy || driveCopying || deletedRemotely || relationshipPending || relationshipFailed}>{relationshipPending ? 'Loading linked fields…' : driveCopying ? 'Copying Drive file…' : busy ? 'Saving and uploading…' : current ? `Update ${recordLabel}` : `Save ${recordLabel}`}</button>{/if}
       </footer>
     </form>
-  </div>
-</div>
+{/snippet}
 
 {#if driveAttachmentField}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => driveAttachmentField = null} />{/if}
 {#if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
@@ -753,6 +768,9 @@
 {/if}
 
 <style>
+  .inline-record-form{width:min(100%,64rem);margin-inline:auto;padding:clamp(1rem,3vw,1.75rem);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface)}
+  .inline-form-heading{margin-bottom:1.15rem}.inline-form-heading h2{margin:0;font-size:1.25rem}.inline-form-heading p{margin:.4rem 0 0;color:var(--muted);white-space:pre-wrap}
+  .inline-record-form .dialog-actions{flex-wrap:wrap}
   .record-section-heading{grid-column:1/-1;margin:1rem 0 .2rem;padding:.65rem 0;border-bottom:1px solid var(--line);font-size:1.05rem;color:var(--text)}
   .personal-record-field{display:contents;}
   .personal-field-bold{font-weight:750;}

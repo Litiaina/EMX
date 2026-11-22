@@ -41,6 +41,7 @@ try {
     await page.addInitScript(tokens=>{sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},owner);
     await page.goto(`https://127.0.0.1:${mx.port}/#admin`);await page.getByRole('button',{name:'Modules & fields',exact:true}).click();
     await page.getByRole('button',{name:'Configure Employees',exact:true}).click();
+    await page.getByRole('button',{name:'Open Fields',exact:true}).click();
     const form=page.getByRole('form',{name:'Add field',exact:true});
     const full=`full_${engine}`,used=`used_${engine}`,remaining=`remaining_${engine}`;
     await form.getByLabel('Label',{exact:true}).fill(`Full name ${engine}`);await form.getByLabel('Field key (optional)',{exact:true}).fill(full);
@@ -49,6 +50,7 @@ try {
     await form.getByRole('button',{name:'Add field to Employees',exact:true}).click();
     await until(async()=>(await call(`/mx/v1/modules/${employees.uid}/records/${employee.uid}`,owner)).values[full]==='José Dela Cruz','Combined name saved and existing record recalculated');
     await page.getByRole('button',{name:'All modules',exact:true}).click();await page.getByRole('button',{name:'Configure Requests',exact:true}).click();
+    await page.getByRole('button',{name:'Open Fields',exact:true}).click();
     const relationCard=page.locator(`[data-schema-field="${relation.uid}"]`);
     await until(async()=>await relationCard.getByRole('combobox',{name:'Display field',exact:true}).locator('option').count()>3,'Linked field choices loaded');
     await relationCard.getByRole('combobox',{name:'Display field',exact:true}).selectOption(full);
@@ -64,6 +66,7 @@ try {
     await rules.getByLabel('Numeric value for SL',{exact:true}).fill('5');await rules.getByLabel('Display label',{exact:true}).fill('Sick leave');
     await rules.getByRole('button',{name:'Save form rules',exact:true}).click();await rules.waitFor({state:'hidden'});
     await page.getByRole('button',{name:'All modules',exact:true}).click();await page.getByRole('button',{name:'Configure Employees',exact:true}).click();
+    await page.getByRole('button',{name:'Open Fields',exact:true}).click();
     await form.getByLabel('Label',{exact:true}).fill(`Used ${engine}`);await form.getByLabel('Field key (optional)',{exact:true}).fill(used);await form.getByRole('combobox',{name:'Type',exact:true}).selectOption('rollup');
     await form.getByLabel('Aggregate direction',{exact:true}).selectOption('incoming');await form.getByLabel('Aggregate source module',{exact:true}).selectOption(requests.uid);
     await until(async()=>await form.getByLabel('Incoming relationship',{exact:true}).locator('option').count()>1,'Incoming relationship choices');

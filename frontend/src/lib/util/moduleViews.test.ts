@@ -5,6 +5,11 @@ const field=(key:string)=>({uid:key,key,label:key,active:true,field_type:'text',
 describe('Configurable module presentation',()=>{
  for(const [kind,opening]of [['crm','board'],['erp','overview'],['accounting','ledger'],['inventory','inventory'],['dms','documents'],['information','records']]as const)it(`${kind} starts with a distinct useful workspace`,()=>{const layout=presetLayout(kind);expect(layout.views.find(v=>v.id===layout.default_view)?.kind).toBe(opening);expect(new Set(layout.views.map(v=>v.id)).size).toBe(layout.views.length);expect(layout.views.some(v=>v.kind==='records')).toBe(true);});
  it('presets are separate editable drafts, not application names or business records',()=>{const a=presetLayout('crm');a.views[0].name='My pipeline';expect(presetLayout('crm').views[0].name).toBe('Pipeline');expect(a.sections).toEqual([]);});
+ it('opens Leave & time off directly in the request form and keeps approval and history separate',()=>{
+  const layout=presetLayout('leave');
+  expect(layout.views.map(view=>[view.kind,view.name])).toEqual([['form','New request'],['queue','Approvals'],['records','Request history']]);
+  expect(layout.default_view).toBe(layout.views[0].id);
+ });
  it('groups fields while preserving every unassigned field',()=>{const fields=['a','b','c','d'].map(field);const sections=[{name:'Contact',fields:['c','a']},{name:'Details',fields:['b']}];const ordered=orderedRecordFields(fields,sections);expect(ordered.map(f=>f.key)).toEqual(['c','a','b','d']);expect(sectionHeading(ordered[0],ordered,sections)).toBe('Contact');expect(sectionHeading(ordered[1],ordered,sections)).toBe('');expect(sectionHeading(ordered[3],ordered,sections)).toBe('Other information');});
  it('hidden first fields cannot leave visible sections without headings',()=>{const fields=[field('b')];expect(sectionHeading(fields[0],fields,[{name:'Group',fields:['a','b']}])).toBe('Group');});
  it('never formats restricted data as a card title',()=>{const r={uid:'x',revision:1,values:{private:'Secret'},attached_files:[],restricted_fields:['private']}as MxRecord;expect(recordFieldText(r,'private',[field('private')])).toBe('Restricted');});

@@ -23,11 +23,23 @@ Existing modules keep their Records interface until a layout is explicitly saved
 | Pipeline board | One column per process stage, cards and review actions | Enabled process |
 | Cards / directory | Searchable cards with configured title and information | Fields configured for useful titles |
 | Operations overview | Whole-module totals, stage counts, action inbox and quick-access register | Optional process; summary tiles require configured Column totals |
+| Request form | A full-page form using the module’s fields, sections, attachments and form rules | Permission to create records |
+| Approval queue | A register with title search, stage filters and review actions | Enabled process |
 | Document library | File-bearing records with previews and Office opening | File Attachment field and attachment permission |
 | Accounting workspace | Full-page journals, balances and posting tools | Accounting enabled and whole-book access |
 | Inventory workspace | Full-page stock balances, reservations and movements | Inventory enabled and whole-book access |
 
 Starting layouts are editable arrangements of these views. CRM opens a pipeline; ERP / operations opens an overview; Accounting opens the journal; Inventory opens stock; DMS opens documents; an information system opens Records. A preset does not create a chart of accounts, configure approval policy or certify a complete ERP/accounting product.
+
+## Leave and time off example
+
+1. Under **Administration → Modules & fields**, configure a **Staff** module. Add a searchable **Full name**, **Employee ID** and **Employment type**. In **Views & layout**, choose **Cards / directory**, set Full name as the title, and select the employment and balance fields people should see. The directory opens a staff record with its authorized linked records.
+2. Configure a **Time off requests** module. In **Fields**, add a relationship to Staff and point its display field at Full name. Add a request category with **Leave** and **Time off**, a leave type, start date, end date, requested days, reason and attachments. Use **Form rules** to show the leave type only for Leave. Use a Decimal field for entered days if the organization accepts half-days.
+3. Under **Process & actions**, load the **Leave & time off** draft. Choose a searchable text or auto-number field for the queue title. Set the fields required by **Submit request**, review the permitted roles, then enable and save the process. The draft gives team managers and administrators the first two review actions and administrators the final decision. A creator cannot review their own request. The two review stages can be taken by the same eligible reviewer under these defaults.
+4. Open **Permissions** and give requesters and reviewers the module access they need. A reviewer needs access to the specific record and Update permission. Creator-only records are accessible to their creator and administrators, so a non-admin reviewer cannot review another user’s creator-only record. Check access under separate requester and reviewer accounts.
+5. In **Views & layout**, select **Leave & time off** as the starting layout and save. Use **New request** to file a record, **Open saved record → Submit request** to send it for review, and **Approvals** to filter by stage and open records to review. Each saved decision appears in the record’s history. **Request history** keeps the searchable register available.
+
+The draft configures presentation and staged review. Requested days are entered as a field. Date-based duration, employment-specific allocations, accrual and posting approved deductions to balances require their own rules. Existing relationship rollups filter on saved fields, so a process decision alone does not change a balance.
 
 ## Pipeline decisions and scalability
 

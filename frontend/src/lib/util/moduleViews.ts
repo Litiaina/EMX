@@ -1,16 +1,18 @@
 import type {FieldDefinition,JsonValue,MxRecord} from '../api/domain';
 import type {ModuleLayout,ModuleView,ModuleViewKind,RecordSection} from '../api/moduleViews';
 import {optionLabel} from './formRules';
-export const viewNames:Record<ModuleViewKind,string>={records:'Records',board:'Pipeline board',cards:'Cards / directory',overview:'Operations overview',documents:'Document library',ledger:'Accounting workspace',inventory:'Inventory workspace'};
+export const viewNames:Record<ModuleViewKind,string>={records:'Records',board:'Pipeline board',cards:'Cards / directory',overview:'Operations overview',documents:'Document library',ledger:'Accounting workspace',inventory:'Inventory workspace',form:'Request form',queue:'Approval queue'};
 export function moduleView(id:string,kind:ModuleViewKind,name=viewNames[kind]):ModuleView{return{id,kind,name,title_field:'',fields:[],summary_fields:[],description:''};}
-export function presetLayout(kind:'crm'|'erp'|'accounting'|'inventory'|'dms'|'information'):ModuleLayout{
+export type LayoutPreset='crm'|'erp'|'accounting'|'inventory'|'dms'|'information'|'leave';
+export function presetLayout(kind:LayoutPreset):ModuleLayout{
  const kinds:Record<typeof kind,[ModuleViewKind,string][]>= {
   crm:[['board','Pipeline'],['cards','Directory'],['records','All records']],
   erp:[['overview','Operations'],['board','Approvals'],['records','Requests']],
   accounting:[['ledger','Accounting'],['overview','Overview'],['records','Source records']],
   inventory:[['inventory','Stock'],['overview','Operations'],['records','Requests']],
   dms:[['documents','Documents'],['cards','Register'],['records','All records']],
-  information:[['records','Records'],['cards','Directory'],['overview','Overview']]
+  information:[['records','Records'],['cards','Directory'],['overview','Overview']],
+  leave:[['form','New request'],['queue','Approvals'],['records','Request history']]
  };
  const views=kinds[kind].map(([type,name],i)=>moduleView(`view-${i+1}`,type,name));
  return{default_view:views[0].id,views,sections:[]};

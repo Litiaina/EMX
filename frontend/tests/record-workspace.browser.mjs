@@ -163,6 +163,7 @@ try {
     await page.locator('.module-workbench-scope').getByRole('heading',{name:`Separate ${engine}`,exact:true}).waitFor();
     assert.equal((await call('/mx/v1/modules',owner)).modules.find(item=>item.uid===module.uid).name,'Requests','Creating did not edit the original');
     await page.getByRole('button',{name:'All modules',exact:true}).click();await page.getByRole('button',{name:'Configure Requests',exact:true}).click();
+    await page.getByRole('button',{name:'Open Fields',exact:true}).click();
     const add=page.getByRole('form',{name:'Add field',exact:true});await add.getByLabel('Label',{exact:true}).fill('Unfinished field');
     await page.getByRole('button',{name:'All modules',exact:true}).click();
     const confirmation=page.getByRole('alertdialog');await confirmation.waitFor();await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();

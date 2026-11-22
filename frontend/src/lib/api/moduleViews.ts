@@ -1,5 +1,5 @@
 import {apiJson,jsonRequest} from './client';
-export type ModuleViewKind='records'|'board'|'cards'|'overview'|'documents'|'ledger'|'inventory';
+export type ModuleViewKind='records'|'board'|'cards'|'overview'|'documents'|'ledger'|'inventory'|'form'|'queue';
 export interface ModuleView {id:string;name:string;kind:ModuleViewKind;title_field:string;fields:string[];summary_fields:string[];description:string}
 export interface RecordSection {name:string;fields:string[]}
 export interface ModuleLayout {default_view:string;views:ModuleView[];sections:RecordSection[]}

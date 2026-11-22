@@ -1,5 +1,5 @@
 <script lang="ts">
- import {onDestroy,untrack} from 'svelte';
+ import {onDestroy,tick,untrack} from 'svelte';
  import type {ModuleDefinition,ModulePermission,MxRecord,SchemaResponse} from '../api/domain';
  import type {Session} from '../api/types';
  import type {LiveMessage} from '../live/client';
@@ -11,6 +11,7 @@
  import ModuleOverview from './ModuleOverview.svelte';
  import ModuleCollection from './ModuleCollection.svelte';
  import ModuleBooks from './ModuleBooks.svelte';
+ import ModuleWorkQueue from './ModuleWorkQueue.svelte';
  import ImportRecords from './ImportRecords.svelte';
  import ModuleReadingDialog from './ModuleReadingDialog.svelte';
  import {getContext} from 'svelte';
@@ -25,11 +26,17 @@
  const reading=getContext<Writable<ModuleReadingMap>>(moduleReadingContext)||writable<ModuleReadingMap>({});
  let configuration=$state<ModuleWorkspaceConfiguration|null>(null);let schema=$state<SchemaResponse|null>(null);let loading=$state(true);let error=$state('');let selected=$state('');let editor=$state<MxRecord|null|undefined>(undefined);let editing=$state(false);let importer=$state(false);let readingOpen=$state(false);let recordRevision=$state(0);
  let descriptionOpen=$state(false);
+ let openedForms=$state<string[]>([]);
+ let savedForms=$state<Record<string,string>>({});
+ let savedFormActions=$state<Record<string,HTMLButtonElement>>({});
  let controller:AbortController|undefined;let sequence=0;let dead=false;let editorSequence=0;let linked='';let linkedRequest=-1;let lastLayoutEvent:LiveMessage|null=null;
  const active=$derived(configuration?.layout.views.find(v=>v.id===selected)||configuration?.layout.views.find(v=>v.id===configuration?.layout.default_view)||configuration?.layout.views[0]||null);
  const canCreate=$derived(modulePermission?.can_create??session.access_level<=2);const canUpdate=$derived(modulePermission?.can_update??session.access_level<=2);const canDelete=$derived(modulePermission?.can_delete??session.access_level<=1);const canAttachments=$derived(modulePermission?.can_attachments??true);
  const fields=$derived(schema?.fields.filter(f=>f.active&&(!['administrators'].includes(String(f.config.access_scope))||session.access_level===0))||[]);
  $effect(()=>{module.uid;untrack(()=>void load());});
+ $effect(()=>{
+  if(active?.kind==='form'&&!openedForms.includes(active.id))openedForms.push(active.id);
+ });
  $effect(()=>{const message=liveMessage;untrack(()=>{if(message&&message!==lastLayoutEvent&&(message.type.startsWith('module.')||message.type.startsWith('schema.'))){lastLayoutEvent=message;void load();}});});
  $effect(()=>{const uid=openRecordUid;const request=openRequestRevision;if(!uid){linked='';linkedRequest=-1;}else if(configuration?.layout.views.length&&active&&active.kind!=='records'&&(uid!==linked||request!==linkedRequest)){linked=uid;linkedRequest=request;untrack(()=>void open(uid));}});
  onDestroy(()=>{dead=true;sequence++;editorSequence++;controller?.abort();});
@@ -38,6 +45,13 @@
  function close(){editorSequence++;editor=undefined;editing=false;if(openRecordUid)location.hash=`module/${encodeURIComponent(module.uid)}`;}
  function choose(view:ModuleView){selected=view.id;descriptionOpen=false;}
  async function saved(){recordRevision++;}
+ async function savedForm(viewId:string,uid?:string){
+  await saved();
+  if(!uid)return;
+  savedForms[viewId]=uid;
+  await tick();
+  if(active?.id===viewId)savedFormActions[viewId]?.focus();
+ }
 </script>
 {#if error}<div class="workspace-page"><div class="notice error" role="alert">{error}<button class="button" onclick={load}>Retry workspace</button></div></div>{/if}
 {#if loading&&!configuration}<div class="workspace-page" role="status">Loading module workspace…</div>
@@ -49,7 +63,7 @@
   <div class="module-identity"><span class="module-identity-icon" aria-hidden="true"><ModuleIcon name={module.icon} size={18}/></span><h1>{module.name}</h1>
    {#if module.description||active.description}<button class="module-about-button" type="button" title="Module and view information" aria-label={`About ${module.name}`} aria-expanded={descriptionOpen} aria-controls={`module-about-${module.uid}`} onclick={()=>descriptionOpen=!descriptionOpen}><Info size={15}/></button>{/if}
   </div>
-  <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}&section=views`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
+  <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate&&active.kind!=='form'}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
  </header>
  {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
  <div class="module-view-bar"><nav class="segments" aria-label="Module views">{#each configuration.layout.views as view}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
@@ -58,8 +72,28 @@
   {:else if active.kind==='board'}<ModulePipeline moduleUid={module.uid} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='overview'}<ModuleOverview moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='ledger'||active.kind==='inventory'}<ModuleBooks moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} initialTab={active.kind==='ledger'?'journals':'items'}/>
+  {:else if active.kind==='queue'}<ModuleWorkQueue moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} description={active.description} onOpen={uid=>void open(uid)}/>
+  {:else if active.kind==='form'}
+   {#if !canCreate}<p class="notice">Your account can view this module. Ask its administrator for permission to create a {module.singular_name.toLocaleLowerCase()}.</p>{/if}
   {:else}<ModuleCollection moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} {canAttachments} onOpen={uid=>void open(uid)}/>{/if}
  {/key}</div>
+ {#if canCreate&&schema}
+  {#each configuration.layout.views.filter(view=>view.kind==='form'&&openedForms.includes(view.id)) as view (view.id)}
+   <div hidden={active.id!==view.id}>
+    {#if savedForms[view.id]}
+     <section class="panel form-saved">
+      <h2 role="status">{module.singular_name} saved</h2>
+      <div class="inline-actions">
+       <button class="button primary" type="button" bind:this={savedFormActions[view.id]} onclick={()=>void open(savedForms[view.id])}>Open saved record</button>
+       <button class="button" type="button" onclick={()=>delete savedForms[view.id]}>Create another</button>
+      </div>
+     </section>
+    {:else}
+     <RecordEditor {schema} moduleUid={module.uid} record={null} canWrite canDelete={false} {canAttachments} {liveMessage} recordLabel={module.singular_name} recordSections={configuration.layout.sections} formTitle={view.name} formDescription={view.description} draftScope={`workspace-form:${view.id}`} onClose={()=>undefined} onSaved={uid=>savedForm(view.id,uid)}/>
+    {/if}
+   </div>
+  {/each}
+ {/if}
 </div>
 {/if}
 {#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} recordLabel={module.singular_name} recordSections={configuration?.layout.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
@@ -79,6 +113,8 @@
  .module-view-bar{display:flex;align-items:center;gap:.65rem;justify-content:space-between;margin-bottom:1.15rem}
  .module-view-bar nav{min-width:0}
  .module-view-body{min-width:0}
+ .form-saved{width:min(100%,64rem);margin-inline:auto;padding:1.25rem;box-sizing:border-box}
+ .form-saved h2{font-size:1.15rem;margin:0 0 .75rem}
  .view-options{position:relative;flex-shrink:0}.view-options>summary{min-height:2rem;padding:.35rem .55rem;border-color:transparent;background:transparent;font-size:.75rem;color:var(--muted)}
  .view-options>div{position:absolute;right:0;top:calc(100% + .25rem);z-index:20;padding:.4rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--shadow-popover);display:grid;gap:.25rem;min-width:12rem}
  .module-view-body :global(.records-page){padding:0}.module-view-body :global(.records-toolbar .records-new-button){display:none}.module-view-body :global(.records-page.continuous-page){height:calc(100dvh - var(--topbar-height) - 9rem)}

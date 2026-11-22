@@ -175,12 +175,17 @@ pub(crate) fn validate_catalog(
         }
         if !matches!(
             view.kind.as_str(),
-            "records" | "board" | "cards" | "overview" | "documents" | "ledger" | "inventory"
+            "records"
+                | "board"
+                | "cards"
+                | "overview"
+                | "documents"
+                | "ledger"
+                | "inventory"
+                | "form"
+                | "queue"
         ) {
-            return Err(fail(
-                "INVALID",
-                "Choose Records, Pipeline board, Cards, Operations overview, Documents, Accounting or Inventory.",
-            ));
+            return Err(fail("INVALID", "Choose a supported workspace view type."));
         }
         if view.fields.len() > 8 || view.summary_fields.len() > 4 {
             return Err(fail(
@@ -231,13 +236,14 @@ pub(crate) fn validate_catalog(
                 ));
             }
         }
-        if view.kind == "board" {
-            if !workflow_enabled {
-                return Err(fail(
-                    "INVALID",
-                    "Configure and enable Process & actions before adding a pipeline board.",
-                ));
-            }
+        if matches!(view.kind.as_str(), "board" | "queue") && !workflow_enabled {
+            return Err(fail(
+                "INVALID",
+                format!(
+                    "{}: enable a process in Process & actions first.",
+                    view.name
+                ),
+            ));
         }
         if view.kind == "documents"
             && !fields

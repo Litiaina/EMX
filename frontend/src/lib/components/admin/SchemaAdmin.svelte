@@ -52,21 +52,29 @@
   let savedFolders = $state<string[]>([]); let savedPrefix = $state('');
   let modules = $state<ModuleDefinition[]>([]); let selectedModuleUid = $state('');
   let moduleSearch = $state('');
-  type Section = 'fields' | 'details' | 'access' | 'rules' | 'summaries' | 'storage' | 'workflow' | 'books' | 'views';
+  type Section = 'setup' | 'fields' | 'details' | 'access' | 'rules' | 'summaries' | 'storage' | 'workflow' | 'books' | 'views';
   let viewsDirty = $state(false);
   let workflowDirty = $state(false);
   let booksDirty = $state(false);
   let section = $state<Section>('fields');
   const sections: {id:Section;name:string;description:string}[] = [
+    {id:'setup',name:'Setup guide',description:''},
     {id:'fields',name:'Fields',description:'Add and configure the information your records store.'},
     {id:'details',name:'Module details',description:'Name, navigation, description and appearance for this module.'},
-    {id:'views',name:'Views & layout',description:'Design this module’s main screen: pipeline, operations, directory, documents, accounting, stock or records.'},
+    {id:'views',name:'Views & layout',description:'Choose the screens people can open and which screen they see first.'},
     {id:'access',name:'Permissions',description:'Choose what each account level may do in this module.'},
     {id:'rules',name:'Form rules',description:'Show, require or fill fields based on a person’s choices.'},
-    {id:'workflow',name:'Process & actions',description:'Configure CRM pipelines, ERP or expense approvals, or your own staged process.'},
+    {id:'workflow',name:'Process & actions',description:'Decide which stages a record goes through and who can move it forward.'},
     {id:'books',name:'Accounting & stock',description:'Opt in to exact journals, stock balances, reservations and posting controls.'},
     {id:'summaries',name:'Column totals',description:'Summarize numeric values across matching records.'},
     {id:'storage',name:'File storage',description:'Configure this module’s independent N1 attachment layout.'}
+  ];
+  const setupSteps: {id:Section;name:string;description:string}[] = [
+    {id:'fields',name:'What information do you collect?',description:'Add dates, choices, attachments, calculations and links to other modules.'},
+    {id:'rules',name:'Which choices change the form?',description:'Show the right fields or limit the available choices as someone fills in a request.'},
+    {id:'workflow',name:'Who reviews the request?',description:'Use a staged approval draft or define your own stages, decisions and required information.'},
+    {id:'access',name:'Who can see and edit the data?',description:'Set module and record access separately from who can take an approval action.'},
+    {id:'views',name:'What should people see first?',description:'Choose a request form, approval queue, searchable directory or other workspace view.'},
   ];
   const matchingModules = $derived(modules.filter(module=>`${module.name} ${module.description}`.toLocaleLowerCase().includes(moduleSearch.trim().toLocaleLowerCase())));
   let refreshGeneration=0; let destroyed=false;
@@ -104,7 +112,7 @@
   async function switchSection(next:Section){if(next===section)return;if((workflowDirty||booksDirty||viewsDirty)&&!await requestConfirmation({title:'Discard unsaved module configuration?',description:'Save your workspace, process or book configuration before leaving, or discard its unsaved changes.',confirmLabel:'Discard and switch',tone:'danger'}))return;workflowDirty=false;booksDirty=false;viewsDirty=false;section=next;}
 
   onMount(() => void initialise());
-  async function initialise() { try { const response=await loadModules(); if(destroyed)return; modules=response.modules;const params=new URLSearchParams(location.hash.split('?')[1]||'');const uid=params.get('module');if(uid&&modules.some(m=>m.uid===uid)){selectedModuleUid=uid;syncModuleEditor();section=params.get('section')==='views'?'views':'fields';await refresh();} } catch (reason) { if(!destroyed)fail(reason,'Could not load modules'); } finally { if(!destroyed)loading=false; } }
+  async function initialise() { try { const response=await loadModules(); if(destroyed)return; modules=response.modules;const params=new URLSearchParams(location.hash.split('?')[1]||'');const uid=params.get('module');if(uid&&modules.some(m=>m.uid===uid)){selectedModuleUid=uid;syncModuleEditor();section=sections.find(item=>item.id===params.get('section'))?.id||'setup';await refresh();} } catch (reason) { if(!destroyed)fail(reason,'Could not load modules'); } finally { if(!destroyed)loading=false; } }
   function resetFieldDraft(){label='';key='';type='text';options='';required=false;unique=false;searchable=true;sortable=true;visible=true;priority=50;autoScope='global';autoPrefix='';autoPadding=0;relationshipConfig={};formulaExpression='';formulaDecimals=2;formulaConfig={expression:'',decimals:2};attachmentStorage='';attachmentDescription='';attachmentMultiple=true;attachmentMaxFiles=undefined;createError='';createKeyInvalid=false;}
   function syncModuleEditor() { const module = modules.find((item) => item.uid === selectedModuleUid); if (!module) return; moduleName = module.name; moduleSingular = module.singular_name; moduleDescription = module.description; moduleIcon = normaliseModuleIcon(module.icon); moduleColor = module.color; modulePosition = module.position; moduleActive = module.active; moduleNavigationGroup = typeof module.config.navigation_group === 'string' ? module.config.navigation_group : ''; modulePermissions = cloneJson(module.permissions);moduleRecordVisibility=String(module.config.record_visibility||'module'); }
   async function switchModule(nextUid: string, control?: HTMLSelectElement) {
@@ -120,7 +128,7 @@
     }
     selectedModuleUid = nextUid;
     schema=null;
-    resetFieldDraft(); section='fields';
+    resetFieldDraft(); section='setup';
     workflowDirty=false;booksDirty=false;viewsDirty=false;
     syncModuleEditor();
     notice = '';
@@ -186,7 +194,7 @@
     event.preventDefault(); moduleCreateBusy = true; moduleCreateError = '';
     try {
       const result = await createModule({ name: newModuleName, singular_name: newModuleSingular || undefined, description: newModuleDescription, icon: newModuleIcon, color: newModuleColor, config: { navigation_group: newModuleNavigationGroup.trim() } });
-      modules = [...modules, result.module].sort((a,b) => a.position-b.position); selectedModuleUid = result.module.uid; section='fields'; moduleCreateOpen = false; resetNewModule(); syncModuleEditor(); notice = `${result.module.name} created. You are now editing the new module; add its fields below.`; await refresh();
+      modules = [...modules, result.module].sort((a,b) => a.position-b.position); selectedModuleUid = result.module.uid; section='setup'; moduleCreateOpen = false; resetNewModule(); syncModuleEditor(); notice = `${result.module.name} created. Open Fields to choose what people can enter.`; await refresh();
     } catch (reason) { moduleCreateError = reason instanceof Error ? reason.message : 'The module could not be created.'; }
     finally { moduleCreateBusy = false; }
   }
@@ -259,9 +267,18 @@
 {#if selectedModule}
 <section class="module-workbench-scope" aria-label="Current module configuration scope"><button class="button small" type="button" disabled={loading} onclick={()=>void switchModule('')}><ArrowLeft size={16}/>All modules</button><span class="module-library-icon" style={`--module-accent:${selectedModule.color}`}><ModuleIcon name={selectedModule.icon} size={22}/></span><div><small>You are configuring</small><h2>{selectedModule.name}</h2></div><span class="scope-status">{moduleWorkspaceDirty?'Unsaved changes':'Existing module'}</span><button class="button" type="button" disabled={loading} onclick={()=>void openModuleCreate()}><Plus size={16}/>New module</button></section>
 <nav class="module-section-nav" aria-label="Module configuration sections">{#each sections as item}<button type="button" class:active={section===item.id} aria-current={section===item.id?'page':undefined} onclick={()=>void switchSection(item.id)}>{item.name}</button>{/each}</nav>
-<p class="module-section-description">{sections.find(item=>item.id===section)?.description}</p>
+{#if section!=='setup'}<p class="module-section-description">{sections.find(item=>item.id===section)?.description}</p>{/if}
 {#if loading}<p role="status">Loading {selectedModule.name} settings…</p>{/if}
 <div class="module-section-content" inert={loading} aria-busy={loading}>
+{#if section==='setup'}
+  <section class="panel module-setup">
+    <header><div><h2>Set up {selectedModule.name}</h2><p>Start with the information people enter, then decide how they review it and which screens they use.</p></div><a class="button" href={`#module/${encodeURIComponent(selectedModuleUid)}`}>Open module</a></header>
+    <ol>{#each setupSteps as step}
+      {@const sectionName=sections.find(item=>item.id===step.id)?.name}
+      <li><div><h3>{step.name}</h3><p>{step.description}</p></div><button class="button" type="button" aria-label={`Open ${sectionName}`} onclick={()=>void switchSection(step.id)}>{sectionName}</button></li>
+    {/each}</ol>
+  </section>
+{/if}
 {#if section==='details'||section==='access'}
 <section class="panel module-builder">
   <div class="panel-heading module-builder-heading">
@@ -396,6 +413,14 @@
 {/if}
 
 <style>
+  .module-setup{max-width:65rem;margin-top:1rem;padding:clamp(1rem,3vw,1.75rem)}
+  .module-setup header,.module-setup li{display:flex;align-items:center;justify-content:space-between;gap:.65rem 1.2rem;flex-wrap:wrap}
+  .module-setup h2,.module-setup h3{margin:0}
+  .module-setup h3{font-size:1rem}
+  .module-setup p{margin:.35rem 0 0;color:var(--muted);line-height:1.5}
+  .module-setup ol{display:grid;gap:.15rem;margin:1rem 0 0;padding:0;list-style:none;counter-reset:setup-step}
+  .module-setup li{position:relative;padding:.95rem 0 .95rem 2.4rem;border-top:1px solid var(--line);counter-increment:setup-step}
+  .module-setup li::before{content:counter(setup-step);position:absolute;top:.95rem;left:0;display:grid;place-items:center;width:1.65rem;height:1.65rem;border-radius:50%;background:var(--surface-2);color:var(--text-2);font-weight:650}
   .module-workbench-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 1.25rem;}.module-workbench-heading>div{min-width:0;}.module-workbench-heading h2{font-size:1.5rem;}.module-workbench-heading p:last-child{margin:0;color:var(--muted);font-size:.9rem;line-height:1.5;}.module-workbench-heading>.button{flex-shrink:0;}
   .module-library{border:1px solid var(--line);background:var(--surface);border-radius:.8rem;padding:1.2rem;margin-bottom:1rem;}.module-library-search{display:flex;align-items:center;gap:.6rem;max-width:28rem;margin-bottom:1rem;}.module-library-search input{flex:1;min-width:0;}.module-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.8rem;}
   .module-library-card{display:flex;align-items:flex-start;gap:.9rem;padding:1.1rem;border:1px solid var(--line);border-radius:.65rem;text-align:left;background:var(--surface);color:var(--text);font:inherit;cursor:pointer;min-width:0;}.module-library-card:hover,.module-library-card:focus-visible{border-color:var(--primary);background:var(--surface-2);}.module-library-icon{display:grid;place-items:center;width:2.75rem;height:2.75rem;flex:0 0 auto;border-radius:.6rem;color:var(--module-accent);background:color-mix(in srgb,var(--module-accent) 12%,var(--surface));}.module-library-copy{display:grid;gap:.35rem;min-width:0;overflow-wrap:anywhere;}.module-library-copy strong{font-size:1rem;}.module-library-copy small{font-size:.8rem;color:var(--muted);font-weight:400;line-height:1.5;}.module-library-copy>span{font-size:.75rem;color:var(--primary-text);margin-top:.4rem;}
