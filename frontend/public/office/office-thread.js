@@ -49,11 +49,10 @@ Module.zetajs.then((zeta) => {
         readOnly = data.readOnly || ['.ppt','.pptx','.odp'].includes(data.extension);
         generation = 0;
         model = desktop.loadComponentFromURL(path, '_default', 0, [
+          // Keep the native window visible so the engine paints its document
+          // surface during startup. The browser loading overlay covers it.
           property('ReadOnly', readOnly), property('MacroExecutionMode', 0),
-          // Build the document before revealing its native window. The MX
-          // loading surface already covers it; intermediate native layouts
-          // need not be painted while the workbook is being imported.
-          property('UpdateDocMode', 0), property('Hidden', true)
+          property('UpdateDocMode', 0)
         ]);
         if (!model) throw new Error('This document could not be opened by the Office engine.');
         listener = zeta.unoObject(['com.sun.star.util.XModifyListener'], {
