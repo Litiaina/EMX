@@ -52,7 +52,13 @@ const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',
  vite.middlewares.use('/__origin-files-review',async(_req,res)=>{
   const html=await vite.transformIndexHtml('/__origin-files-review',`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="app"></main><script type="module">import {mount} from 'svelte';import Files from '/src/lib/components/WorkspaceFiles.svelte';import '/src/styles/tokens.css';import '/src/styles/app.css';import '/src/styles/foundation.css';mount(Files,{target:document.getElementById('app'),props:{isAdmin:true}});</script></body></html>`);
   res.setHeader('Content-Type','text/html');res.end(html);
- });}
+ });
+ vite.middlewares.use('/__origin-workspace-review',async(_req,res)=>{
+  const html=await vite.transformIndexHtml('/__origin-workspace-review',
+    '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>');
+  res.setHeader('Content-Type','text/html');res.end(html);
+ });
+ }
 }]});
 await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
 const file=(n)=>({id:`record:${n}`,source:'records',file_name:n===1?'Quarterly summary.png':n===2?'Meeting notes.txt':'Report.pdf',folder:'Records/Operations/record-fixture/Documents/',mime_type:n===1?'image/png':n===2?'text/plain':'application/pdf',size:14000+n,created_at:1800000000000,current_version:true,record_uid:'record-fixture',module_uid:'module-fixture',drive_uid:null,channel_uid:null});
@@ -87,6 +93,18 @@ try {
    const req=route.request(),url=new URL(req.url());requests.push({path:url.pathname,method:req.method()});
    let body={},status=200;
    if(url.pathname==='/mx/v1/files/access')body={can_browse:enabled,can_export:enabled,scope,revision};
+   else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:0,access_name:'Administrator',totp_enabled:false};
+   else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
+   else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
+   else if(url.pathname==='/mx/v1/modules')body={modules:[]};
+   else if(url.pathname==='/mx/v1/collaboration/channels')body={channels:[]};
+   else if(url.pathname==='/mx/v1/collaboration/people')body={people:[],total:0};
+   else if(url.pathname==='/mx/v1/collaboration/calls')body={calls:[]};
+   else if(url.pathname==='/mx/v1/notifications')body={notifications:[],unread:0,server_time:Date.now()};
+   else if(url.pathname==='/mx/v1/presence')body={online:0,accounts:[]};
+   else if(url.pathname==='/mx/v1/dashboard/config')body={config:{widgets:[],show_user_performance:false},revision:1};
+   else if(url.pathname==='/mx/v1/system/update-health')body={configured:false,ready:true,maintenance:false};
+   else if(url.pathname==='/mx/v1/drive/items')body={items:[],breadcrumbs:[],total:0,used_bytes:0,quota_bytes:100000,reserved_bytes:0};
    else if(url.pathname==='/mx/v1/auth/get')body={users:[{uid:'user-fixture',name:'Sample operator',email:'operator@example.invalid'}]};
    else if(url.pathname==='/mx/v1/files/policy'){
     if(req.method()==='PUT'){const p=req.postDataJSON();assert.equal(p.revision,revision);enabled=p.enabled;scope=p.scope;revision++;}
@@ -99,22 +117,31 @@ try {
    }else if(url.pathname.startsWith('/mx/v1/files/media/'))return route.continue();
    else if(url.pathname==='/mx/v1/files') {
     const prefix=url.searchParams.get('prefix')||'',q=url.searchParams.get('q')||'';
-    const entries=q||prefix==='Records/Operations/'?[{kind:'file',file:file(1)},{kind:'file',file:file(2)},{kind:'file',file:file(3)}]:prefix==='Records/'?[{kind:'folder',name:'Operations',prefix:'Records/Operations/'}]:[{kind:'folder',name:'Records',prefix:'Records/'}];
+    const kind = url.searchParams.get('kind');
+    const files = [1, 2, 3].map(n => ({ kind:'file', file:file(n) }));
+    const entries = url.searchParams.get('recent') ? files.slice().reverse() :
+      prefix==='Records/' && !q && !kind ? [{kind:'folder',name:'Operations',prefix:'Records/Operations/'}] :
+      files.filter(entry => (!kind || kind==='pdf' && entry.file.mime_type==='application/pdf') &&
+        (!q || entry.file.file_name.toLowerCase().includes(q.toLowerCase())));
     body={entries,next_cursor:null,can_export:true,scope,prefix,labels:{'record-fixture':'Record #42'}};
    }else return route.fulfill({status:404,json:{response:'Not part of this controlled UI fixture'}});
    return route.fulfill({status,json:body});
   });
   await page.goto(base+'/__origin-files-review');await page.getByRole('heading',{name:'Files',exact:true}).waitFor();
   const table=page.locator('.files-table');
-  await table.getByRole('button',{name:'Record attachments',exact:true}).click();
-  assert.equal(await page.getByRole('complementary',{name:'Selection details'}).count(),0,'selecting a tile preserves the explorer width');
-  await page.getByRole('button',{name:'Details pane',exact:true}).click();
-  await page.getByRole('complementary',{name:'Selection details'}).getByRole('heading',{name:'Record attachments'}).waitFor();
-  await table.getByRole('button',{name:'Record attachments',exact:true}).dblclick();
+  await table.getByRole('table').waitFor();
+  await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+  await page.getByRole('button',{name:'PDFs',exact:true}).click();
+  await table.getByRole('button',{name:'Report.pdf',exact:true}).waitFor();
+  assert.equal(await table.getByRole('button',{name:'Meeting notes.txt',exact:true}).count(),0);
+  await page.getByRole('button',{name:'View all',exact:true}).click();
+  await page.getByRole('navigation',{name:'File locations'}).getByRole('button',{name:'Record attachments',exact:true}).click();
   await table.getByRole('button',{name:'Operations',exact:true}).press('Enter');
   const fileButton=table.getByRole('button',{name:'Quarterly summary.png',exact:true});
   await fileButton.click();
   const details=page.getByRole('complementary',{name:'Selection details'});
+  assert.equal(await details.count(),0,'selecting a row preserves the list width');
+  await page.getByRole('button',{name:'Details pane',exact:true}).click();
   await details.getByRole('heading',{name:'Quarterly summary.png'}).waitFor();
   assert.match(await details.innerText(),/Record #42/);
   assert.equal(await page.getByRole('dialog').count(),0,'one click selects and inspects without opening');
@@ -130,7 +157,11 @@ try {
   await fileButton.click({button:'right'});await page.locator('.context-menu').getByRole('button',{name:'Preview',exact:true}).click();
   await preview.waitFor();await preview.getByRole('img').waitFor();await page.mouse.click(3,3);await preview.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Close details pane'}).click();
+  await page.getByRole('button',{name:'Filters',exact:true}).click();
+  await page.getByRole('button',{name:'Tiles',exact:true}).click();
+  await table.getByRole('list',{name:'Files and folders'}).waitFor();
   await page.getByRole('button',{name:'List',exact:true}).click();
+  await page.getByRole('button',{name:'Filters',exact:true}).click();
   await table.getByRole('table').waitFor();
   const pdfButton=table.getByRole('button',{name:'Report.pdf',exact:true});
   const pdfLoad=page.waitForResponse(response=>response.url().includes('preview=true')&&response.request().isNavigationRequest());
@@ -164,18 +195,62 @@ try {
   const access=page.getByRole('button',{name:'Access settings',exact:true});await access.click();const settings=page.getByRole('dialog',{name:'Files access',exact:true});await settings.waitFor();await settings.getByRole('combobox',{name:'Default visibility for permitted users'}).selectOption('accessible');
   assert.ok(await settings.getByRole('combobox',{name:'Account',exact:true}).isDisabled(),'unsaved workspace policy cannot be discarded by saving an account override');
   await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await settings.getByRole('status').filter({hasText:'Workspace policy saved.'}).waitFor();
-  await page.waitForFunction(()=>document.querySelector('.locations p')?.textContent==='Files you can access');
+  await page.waitForFunction(()=>document.querySelector('.library-heading span')?.textContent==='Files you can access');
   await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).uncheck();await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await page.getByRole('heading',{name:'Files access is not enabled for this account'}).waitFor();
   await settings.getByRole('checkbox',{name:'Enable the Files workspace'}).check();await settings.getByRole('button',{name:'Save workspace policy',exact:true}).click();await page.keyboard.press('Escape');await settings.waitFor({state:'hidden'});
   assert.ok(await access.evaluate(e=>document.activeElement===e),'native dialog returns focus to its opener');
   await page.getByRole('searchbox',{name:'Search files in this location'}).fill('summary');await page.getByRole('button',{name:'Search',exact:true}).click();await fileButton.waitFor();
   assert.ok(!(await page.getByRole('checkbox',{name:'Select all files on this page'}).isChecked()),'navigation clears selection');
-  await page.getByRole('button',{name:'Tiles',exact:true}).click();
-  await fileButton.click();
+  await page.getByRole('button',{name:'Clear search',exact:true}).click();
+  await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
   for(const theme of ['light','dark']) {await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.screenshot({path:join(artifacts,`${engine}-${theme}.png`),fullPage:true});}
   await page.evaluate(()=>document.documentElement.style.fontSize='24px');await page.setViewportSize({width:390,height:850});await page.screenshot({path:join(artifacts,`${engine}-mobile-large-text.png`),fullPage:true});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'table scroll remains contained with large text on narrow screens');
   assert.ok(await table.evaluate(e=>e.scrollWidth<=e.clientWidth+2),'filename and the action button fit at enlarged text size');
+  if (engine==='chromium') {
+   await page.setViewportSize({width:1440,height:950});
+   await context.addInitScript(() => {
+    if (location.pathname==='/__origin-workspace-review') sessionStorage.setItem('mx_origin_access_token','synthetic-review-session');
+   });
+   await page.goto(base+'/__origin-workspace-review#files');
+   const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
+   const navigation=sidebar.getByRole('navigation',{name:'Main navigation'});
+   const topbar=page.locator('.workspace-topbar');
+   await sidebar.getByText('Alex Chen').waitFor();
+   await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+   assert.ok(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')));
+   await page.screenshot({path:join(artifacts,'origin-desktop.png'),fullPage:true});
+   await sidebar.getByRole('button',{name:'Collapse navigation',exact:true}).click();
+   assert.equal(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')),false);
+   await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
+   await navigation.getByRole('button',{name:'Dashboard',exact:true}).click();
+   await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+   await navigation.getByRole('button',{name:'MX Drive',exact:true}).click();
+   await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+   await page.getByRole('navigation',{name:'Drive views',exact:true}).waitFor();
+   await navigation.getByRole('button',{name:'Administration',exact:true}).click();
+   await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();
+   await navigation.getByRole('button',{name:'Collaboration',exact:true}).click();
+   await page.getByRole('heading',{name:'Messages',exact:true}).waitFor();
+   await navigation.getByRole('button',{name:'Files',exact:true}).click();
+   await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+   await topbar.getByRole('button',{name:'More workspace actions'}).click();
+   await topbar.getByRole('menuitem',{name:'Change theme'}).click();
+   await page.waitForFunction(()=>{
+    const card=document.querySelector('.source-cards button');
+    return document.documentElement.dataset.theme==='dark' &&
+      card && getComputedStyle(card).backgroundColor === 'rgb(26, 30, 41)';
+   });
+   await page.screenshot({path:join(artifacts,'origin-desktop-dark.png'),fullPage:true});
+   await page.setViewportSize({width:390,height:850});
+   await sidebar.waitFor({state:'hidden'});
+   await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
+   await sidebar.waitFor();
+   await page.keyboard.press('Escape');
+   await sidebar.waitFor({state:'hidden'});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'full workspace fits on mobile');
+   await page.screenshot({path:join(artifacts,'origin-mobile.png'),fullPage:true});
+  }
   assert.ok(ticketCounter>=3);assert.deepEqual(errors,[]);outcomes.push({engine,passed:true,requests:requests.length});await context.close();await browser.close();browser=null;
  }
  await writeFile(join(artifacts,'result.json'),JSON.stringify({passed:true,outcomes,scope:'controlled component UI; not native authorization or complete application proof'},null,2));console.log(JSON.stringify({passed:true,outcomes,artifacts}));

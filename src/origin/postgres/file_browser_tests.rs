@@ -462,6 +462,53 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .iter()
         .find(|file| file["file_name"] == "Report.pdf")
         .unwrap();
+    let list = call(
+        &c,
+        &b,
+        Method::GET,
+        "/mx/v1/files?flat=true&kind=pdf&limit=1",
+        Some(bt),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let entries = list["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["file"]["file_name"], "Report.pdf");
+    assert!(list["next_cursor"].is_null());
+    let recent = call(
+        &c,
+        &b,
+        Method::GET,
+        "/mx/v1/files?recent=true",
+        Some(bt),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let entries = recent["entries"].as_array().unwrap();
+    assert!(entries.len() <= 3);
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["file"]["file_name"] == "Report.pdf")
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["file"]["id"] != private_id)
+    );
+    let inaccessible = call(
+        &c,
+        &b,
+        Method::GET,
+        "/mx/v1/files?flat=true&kind=pdf",
+        Some(ct),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(inaccessible["entries"], json!([]));
     let pdf_ticket = call(
         &c,
         &a,

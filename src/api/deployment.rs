@@ -3,8 +3,8 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const DEFAULT_PRIMARY: &str = "#006bb8";
-const DEFAULT_SIDEBAR: &str = "#202020";
+const DEFAULT_PRIMARY: &str = "#39458e";
+const DEFAULT_SIDEBAR: &str = "#242a40";
 const DEFAULT_DISPLAY_NAME: &str = "MX Origin";
 const DEFAULT_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
 const DEFAULT_LOGO_URL: &str = "images/system-icon.png";
@@ -338,10 +338,14 @@ pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig
     config.appearance.sidebar_color =
         clean_hex_color(config.appearance.sidebar_color, DEFAULT_SIDEBAR);
 
-    if config.appearance.preset == "sage"
-        && config.appearance.primary_color == "#c94128"
-        && config.appearance.sidebar_color == "#253429"
-    {
+    if matches!(
+        (
+            config.appearance.preset.as_str(),
+            config.appearance.primary_color.as_str(),
+            config.appearance.sidebar_color.as_str()
+        ),
+        ("sage", "#c94128", "#253429") | ("origin", "#006bb8", "#202020")
+    ) {
         config.appearance.preset = "origin".into();
         config.appearance.primary_color = DEFAULT_PRIMARY.into();
         config.appearance.sidebar_color = DEFAULT_SIDEBAR.into();
@@ -424,23 +428,23 @@ mod tests {
     fn product_theme_defaults_do_not_replace_saved_organization_appearance() {
         let defaults = DeploymentConfig::default();
         assert_eq!(defaults.appearance.preset, "origin");
-        assert_eq!(defaults.appearance.primary_color, "#006bb8");
-        assert_eq!(defaults.appearance.sidebar_color, "#202020");
+        assert_eq!(defaults.appearance.primary_color, "#39458e");
+        assert_eq!(defaults.appearance.sidebar_color, "#242a40");
         let mut legacy = defaults.clone();
         legacy.appearance.preset = "sage".into();
         legacy.appearance.primary_color = "#c94128".into();
         legacy.appearance.sidebar_color = "#253429".into();
         let upgraded = normalize_config(legacy);
         assert_eq!(upgraded.appearance.preset, "origin");
-        assert_eq!(upgraded.appearance.primary_color, "#006bb8");
-        assert_eq!(upgraded.appearance.sidebar_color, "#202020");
+        assert_eq!(upgraded.appearance.primary_color, "#39458e");
+        assert_eq!(upgraded.appearance.sidebar_color, "#242a40");
         let connection = Connection::open_in_memory().unwrap();
         ensure_deployment_schema(&connection).unwrap();
         for (preset, primary, sidebar) in [
             ("blue", "#1d4ed8", "#0f172a"),
             ("custom", "#123456", "#654321"),
             ("sage", "#bd422b", "#263629"),
-            ("origin", "#006bb8", "#202020"),
+            ("origin", "#39458e", "#242a40"),
         ] {
             let mut saved = DeploymentConfig::default();
             saved.appearance.preset = preset.into();

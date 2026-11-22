@@ -385,9 +385,7 @@
 <section class="account-page" aria-labelledby="account-title">
   <div class="page-heading">
     <div>
-      <p class="eyebrow">Profile and security</p>
-      <h1 id="account-title">My Account</h1>
-      <p class="muted">Manage your identity, password, authenticator, and recovery codes.</p>
+      <h1 id="account-title">My account</h1>
     </div>
     <div class:secure={session.totp_enabled} class="security-pill">
       {session.totp_enabled ? '2FA enabled' : '2FA not enabled'}

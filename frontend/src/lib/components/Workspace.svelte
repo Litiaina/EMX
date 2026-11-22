@@ -63,6 +63,22 @@
   let recordRevision = $state(0); let dashboardRevision = $state(0); let adminRevision = $state(0);
   let adminRefreshRevision = $state(0);
   let live = $state(false); let mobileOpen = $state(false); let settingsOpen = $state(false);
+  const desktopQuery = matchMedia('(min-width: 821px)');
+  let desktop = $state(desktopQuery.matches);
+  let desktopOpen = $state(true);
+  const navigationOpen = $derived(desktop ? desktopOpen : mobileOpen);
+  function toggleNavigation() {
+    if (desktop) desktopOpen = !desktopOpen;
+    else mobileOpen = !mobileOpen;
+  }
+  onMount(() => {
+    const resizeNavigation = (event: MediaQueryListEvent) => {
+      desktop = event.matches;
+      mobileOpen = false;
+    };
+    desktopQuery.addEventListener('change', resizeNavigation);
+    return () => desktopQuery.removeEventListener('change', resizeNavigation);
+  });
   let notificationRevision = $state(0); let unreadNotifications = $state(0);
   let collaborationRevision = $state(0);
   let activeCollaborationChannelUid = $state('');
@@ -648,10 +664,12 @@
   }
 </script>
 
-<div class="application">
-  <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={mobileOpen} onToggle={() => mobileOpen = !mobileOpen} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
+<svelte:window onkeydown={event => { if (event.key === 'Escape' && mobileOpen) mobileOpen = false; }} />
+
+<div class="application" class:expanded-navigation={desktop && desktopOpen}>
+  <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} onToggle={toggleNavigation} onOpenSettings={openDisplaySettings} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
   <main class="main-stage">
-    <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} navigationOpen={mobileOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={() => mobileOpen = !mobileOpen} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
+    <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
     {#if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} />
     {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
@@ -670,7 +688,7 @@
     {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
     {:else}<AccountSecurity {session} {onSessionChanged} {onSessionEnded} />{/if}
   </main>
-  {#if mobileOpen}<button class="sidebar-scrim" aria-label="Close menu" onclick={() => mobileOpen = false}></button>{/if}
+  {#if mobileOpen && !desktop}<button class="sidebar-scrim" aria-label="Close menu" onclick={() => mobileOpen = false}></button>{/if}
 </div>
 
 <DriveUploadPanel uploads={driveUploads} avoidComposer={view === 'collaboration'} />

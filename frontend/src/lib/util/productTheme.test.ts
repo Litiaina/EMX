@@ -23,9 +23,9 @@ function contrast(a: string, b: string) {
 
 describe('MX Origin visual language', () => {
   it('uses the Origin accent and neutral light surfaces', () => {
-    expect(token(light, 'primary')).toBe('#006bb8');
-    expect(token(light, 'text')).toBe('#202020');
-    expect(token(light, 'sidebar')).toBe('#f3f3f3');
+    expect(token(light, 'primary')).toBe('#39458e');
+    expect(token(light, 'text')).toBe('#181c28');
+    expect(token(light, 'sidebar')).toBe('#f8f9fc');
     expect(token(light, 'surface')).toBe('#ffffff');
     expect(contrast('#ffffff', token(light, 'primary'))).toBeGreaterThanOrEqual(4.5);
   });
@@ -50,8 +50,8 @@ describe('MX Origin visual language', () => {
   }
 
   it('keeps automatic dark mode identical to the explicit dark palette', () => {
-    expect(token(dark,'bg')).toBe('#202020');
-    expect(token(dark,'primary')).toBe('#60cdff');
+    expect(token(dark,'bg')).toBe('#141720');
+    expect(token(dark,'primary')).toBe('#aab6ff');
     for (const name of ['primary', 'on-primary', 'sidebar', 'bg', 'surface', 'surface-2', 'surface-3', 'text', 'text-2', 'muted', 'line', 'line-strong', 'chrome', 'collab-selected']) {
       expect(token(system, name)).toBe(token(dark, name));
     }

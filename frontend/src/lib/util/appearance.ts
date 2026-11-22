@@ -5,7 +5,7 @@ export interface AppearanceScale {
 
 // Default Origin palette. Deployment and personal branding can override it.
 export const DEFAULT_APPEARANCE = {
-  preset: 'origin', primary_color: '#006bb8', sidebar_color: '#202020',
+  preset: 'origin', primary_color: '#39458e', sidebar_color: '#242a40',
   radius: 'subtle', density: 'normal', default_theme: 'light', content_width: 'wide'
 };
 export const APPEARANCE_PRESETS: Record<string, [string, string]> = {

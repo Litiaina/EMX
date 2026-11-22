@@ -5,8 +5,8 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Menu from '@lucide/svelte/icons/menu';
   import MoonStar from '@lucide/svelte/icons/moon-star';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Settings from '@lucide/svelte/icons/settings';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import UserRound from '@lucide/svelte/icons/user-round';
   import NotificationCenter from './NotificationCenter.svelte';
 
@@ -71,8 +71,8 @@
 
 <header class="workspace-topbar">
   <div class="topbar-context">
-    <button class="topbar-tool navigation-trigger" type="button" title="Navigation" aria-label="Open navigation" aria-expanded={navigationOpen} onclick={onToggleNavigation}><Menu size={18} /></button>
-    <div class="workspace-identity"><small>{productName}</small><strong>{viewTitle}</strong></div>
+    <button class="topbar-tool navigation-trigger" type="button" title="Navigation" aria-label={navigationOpen ? 'Collapse navigation' : 'Open navigation'} aria-expanded={navigationOpen} onclick={onToggleNavigation}><Menu size={18} /></button>
+    <div class="workspace-identity"><span>{productName}</span><span class="breadcrumb-separator" aria-hidden="true">/</span><strong>{viewTitle}</strong></div>
   </div>
   <div class="desktop-actions">
     <span class:online={live} class="topbar-live" title={live ? 'Live sync connected' : 'Reconnecting'}><i></i><span>{live ? 'Live' : 'Reconnecting'}</span></span>
@@ -83,21 +83,21 @@
       </button>
       {#if notificationsOpen}<NotificationCenter revision={notificationRevision} onUnread={onUnread} onOpen={onOpenNotification} onClose={() => notificationsOpen = false} />{/if}
     </div>
-    <span class="topbar-divider"></span>
-    <button class="topbar-tool settings-button" type="button" title="Personal settings" aria-label="Personal settings" onclick={onOpenSettings}><Settings size={17} /></button>
-    <button class="topbar-tool theme-button secondary-tool" type="button" title="Change theme" aria-label="Change theme" onclick={onToggleTheme}><MoonStar size={17} /></button>
-    <button class="topbar-tool account-button secondary-tool" type="button" title="My account" aria-label="My account" onclick={onOpenAccount}><UserRound size={17} /></button>
-    <button class="topbar-tool sign-out-button secondary-tool" type="button" title="Sign out" aria-label="Sign out" onclick={onSignOut}><LogOut size={17} /></button>
     <div class="topbar-more"><button bind:this={moreButton} class="topbar-tool" type="button" aria-label="More workspace actions" aria-haspopup="menu" aria-expanded={moreOpen} onclick={()=>void toggleMore()}><Ellipsis size={19}/></button>
-      {#if moreOpen}<div bind:this={moreMenu} class="topbar-more-menu" role="menu" aria-label="Workspace actions" tabindex="-1" onkeydown={moreKeydown}><button type="button" role="menuitem" onclick={()=>moreAction(onRefresh)}><RefreshCw size={17}/>Refresh workspace</button><button type="button" role="menuitem" onclick={()=>moreAction(onToggleTheme)}><MoonStar size={17}/>Change theme</button><button type="button" role="menuitem" onclick={()=>moreAction(onOpenAccount)}><UserRound size={17}/>My account</button><button type="button" role="menuitem" onclick={()=>moreAction(onSignOut)}><LogOut size={17}/>Sign out</button></div>{/if}
+      {#if moreOpen}<div bind:this={moreMenu} class="topbar-more-menu" role="menu" aria-label="Workspace actions" tabindex="-1" onkeydown={moreKeydown}><button type="button" role="menuitem" onclick={()=>moreAction(onRefresh)}><RefreshCw size={17}/>Refresh workspace</button><button type="button" role="menuitem" onclick={()=>moreAction(onOpenSettings)}><Settings size={17}/>Personal settings</button><button type="button" role="menuitem" onclick={()=>moreAction(onToggleTheme)}><MoonStar size={17}/>Change theme</button><button type="button" role="menuitem" onclick={()=>moreAction(onOpenAccount)}><UserRound size={17}/>My account</button><button type="button" role="menuitem" onclick={()=>moreAction(onSignOut)}><LogOut size={17}/>Sign out</button></div>{/if}
     </div>
   </div>
 </header>
 
 <style>
-  .workspace-topbar{container:mx-topbar / inline-size;}
-  .topbar-more{display:none;position:relative;}
-  .topbar-more-menu{position:absolute;right:0;top:calc(100% + .5rem);z-index:100;width:min(17rem,calc(100vw - 1rem));padding:.35rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);box-shadow:var(--shadow-popover);}
-  .topbar-more-menu button{display:flex;align-items:center;gap:.7rem;width:100%;padding:.7rem .8rem;min-height:2.5rem;font:inherit;font-size:.85rem;text-align:left;color:var(--text);border:0;border-radius:.35rem;background:transparent;cursor:pointer;}.topbar-more-menu button:hover,.topbar-more-menu button:focus-visible{background:var(--surface-2);}.topbar-more-menu button :global(svg){flex-shrink:0;}
-  @container mx-topbar (max-width:34rem){.secondary-tool,.topbar-live,.topbar-divider{display:none;}.topbar-more{display:block;}.desktop-actions{flex:0 0 auto;gap:.15rem;}.topbar-context{flex:1;min-width:0;gap:.35rem;}.workspace-identity{min-width:0;}.workspace-identity strong,.workspace-identity small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}
+  .workspace-topbar { container-type: inline-size; }
+  .topbar-more { position: relative; }
+  .topbar-more-menu { position: absolute; right: 0; top: calc(100% + .5rem); z-index: 100; width: min(16rem, calc(100vw - 1rem)); padding: .35rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-raised); box-shadow: var(--shadow-popover); }
+  .topbar-more-menu button { display: flex; align-items: center; gap: .65rem; width: 100%; padding: .55rem .65rem; min-height: 2.3rem; font: inherit; font-size: .86rem; text-align: left; color: var(--text); border: 0; border-radius: var(--control-radius); background: transparent; cursor: pointer; }
+  .topbar-more-menu button:hover, .topbar-more-menu button:focus-visible { background: var(--surface-2); }
+  .topbar-more-menu button :global(svg) { flex: none; }
+  @container (max-width: 33rem) {
+    .secondary-tool, .topbar-live, .workspace-identity > span { display: none; }
+    .desktop-actions { flex: none; }
+  }
 </style>

@@ -9,20 +9,19 @@ source does not announce RC.11 or change the version of any deployed MX Origin s
 
 ## Origin theme
 
-Origin uses neutral gray surfaces and a blue action accent drawn from the Console
-palette. Light mode keeps file and record surfaces white. Dark mode uses charcoal
-surfaces with a light blue accent. Green, amber and red retain their status meanings.
+Origin uses a white canvas, cool neutral surfaces and indigo actions. Dark and
+System modes use the same spacing, type hierarchy and control styles. An
+organization can choose an accent in **Administration → Deployment → Appearance**.
+Personal settings include theme, density and text size.
 
-The default accent adapts to Light, Dark and System. The previous default Sage
-palette adopts the Origin palette on load. Saved custom colors and personal
-overrides keep their settings.
+Desktop navigation starts expanded and can collapse to an icon rail. The same
+navigation opens as a drawer on narrow screens. Dashboard, modules, Drive,
+Collaboration and Administration share the same page headings and controls.
 
-To select the theme, open **Administration → Deployment**, choose **Origin · default
-theme** under **Appearance → Preset**, and select **Save identity**.
-
-Files opens in tiles. Use **List** to show sizes and dates in columns or **Details
-pane** to inspect the selection. The toolbar and each item's actions menu provide
-preview, download and ZIP export according to account permissions.
+Files opens in a list with location shortcuts and up to three recently added
+files. File-type filters apply to the current location and search. Use **Filters**
+to switch to tiles or include past Drive versions. Select a row for preview,
+download, details or ZIP export, depending on your access.
 
 ## Module workspace
 

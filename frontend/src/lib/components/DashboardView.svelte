@@ -95,20 +95,14 @@
   function time(value: number | null) { return value ? new Date(value).toLocaleString() : 'No audited activity in this period'; }
 </script>
 
-<section class="workspace-page dashboard-page">
-  <section class="dashboard-hero">
-    <div>
-      <p class="hero-kicker">Live reporting</p>
-      <h1>{dashboardLabel}</h1>
-      <p>Track the measures configured for this workspace across the selected reporting period.</p>
-    </div>
-  </section>
+<section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
+  <header class="dashboard-hero"><h1 id="dashboard-title">{dashboardLabel}</h1></header>
 
   <div class="filter-strip"><label>Reporting period<select bind:value={period} onchange={changePeriod}><option value="all">All records</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="month">This month</option><option value="year">This year</option><option value="custom">Custom range</option></select></label>{#if period === 'custom'}<label>From<input type="date" bind:value={dateFrom} /></label><label>To<input type="date" bind:value={dateTo} /></label><button class="button primary" onclick={refresh}>Apply range</button>{/if}<button class="button" onclick={() => { period = '30d'; void changePeriod(); }}>Reset</button><button class="button" onclick={refresh} disabled={loading}>Refresh data</button></div>
   {#if error}<div class="notice error">{error}</div>{/if}
   {#if exportError}<div class="notice error" role="alert">{exportError}</div>{/if}
 
-  <section class="panel online-presence-card"><div class="panel-heading"><div><h2>Online now</h2><p class="muted">Only people with an active MX session are shown.</p></div><span class="online-presence-count">{presence?.online || 0} online</span></div>{#if presence?.accounts.length}<div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>{:else}<p class="online-presence-empty">Waiting for an active session…</p>{/if}</section>
+
 
   {#if !loading && widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} measured</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matching {recordPlural.toLowerCase()}</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
 
@@ -133,6 +127,8 @@
       </article>
     {/each}</div>
   {/if}
+
+  <section class="panel online-presence-card"><div class="panel-heading"><div><h2>Online now</h2></div><span class="online-presence-count">{presence?.online || 0} online</span></div>{#if presence?.accounts.length}<div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>{:else}<p class="online-presence-empty">Waiting for an active session…</p>{/if}</section>
 
   <section class="panel section-panel"><div class="panel-heading"><div><h2>Data exports</h2><p class="muted">{modules.length ? 'Download CSV files for the selected module.' : 'Create a module before exporting records or attachments.'}</p></div>{#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}</div><div class="button-row"><button class="button" disabled={!modules.length} onclick={() => void downloadReport('records')}>Detailed records</button><button class="button" disabled={!modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>{#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}</div></section>
 

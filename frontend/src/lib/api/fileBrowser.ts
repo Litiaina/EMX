@@ -15,11 +15,16 @@ export const fileBrowserAccess = (signal?: AbortSignal) => apiJson<BrowserAccess
 export const fileBrowserSettings = () => apiJson<BrowserSettings>('/mx/v1/files/policy');
 export const saveFileBrowserSettings = (policy: BrowserPolicy) => apiJson<BrowserSettings>('/mx/v1/files/policy', jsonRequest('PUT', policy));
 export const saveFileBrowserGrant = (uid: string, revision: number, grant: BrowserGrant | null) => apiJson('/mx/v1/files/grants/' + encodeURIComponent(uid), jsonRequest('PUT', { revision, grant }));
-export function browseFiles(query: {prefix: string; q: string; source: string; history: boolean; cursor?: string}, signal?: AbortSignal) {
+export type BrowserFileKind = '' | 'document' | 'spreadsheet' | 'pdf' | 'image' | 'media';
+export function browseFiles(query: {prefix: string; q: string; source: string; history: boolean; cursor?: string; flat?: boolean; kind?: BrowserFileKind}, signal?: AbortSignal) {
   const params = new URLSearchParams({prefix: query.prefix, q: query.q, source: query.source, history: String(query.history), limit: '50'});
   if (query.cursor) params.set('cursor', query.cursor);
+  if (query.flat) params.set('flat', 'true');
+  if (query.kind) params.set('kind', query.kind);
   return apiJson<BrowserPage>('/mx/v1/files?' + params, { signal });
 }
+export const recentBrowserFiles = (signal: AbortSignal) =>
+  apiJson<BrowserPage>('/mx/v1/files?recent=true', { signal });
 export async function browserFileTicket(ids: string[], archive = false, signal?: AbortSignal) {
   const result = await apiJson<{url: string; expires_in_seconds: number}>('/mx/v1/files/tickets', { ...jsonRequest('POST', {ids, archive}), signal });
   // Never navigate to an untrusted/cross-origin URL supplied by an API proxy.

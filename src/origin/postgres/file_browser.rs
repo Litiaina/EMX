@@ -40,6 +40,12 @@ pub(crate) struct Listing {
     pub source: String,
     #[serde(default)]
     pub history: bool,
+    #[serde(default)]
+    pub flat: bool,
+    #[serde(default)]
+    pub recent: bool,
+    #[serde(default)]
+    pub kind: String,
     pub cursor: Option<String>,
     pub limit: Option<usize>,
 }
@@ -186,6 +192,18 @@ fn validate(q: &Listing) -> Result<usize> {
             q.source.as_str(),
             "" | "records" | "drive" | "collaboration" | "assets"
         )
+        || !matches!(
+            q.kind.as_str(),
+            "" | "document" | "spreadsheet" | "pdf" | "image" | "media"
+        )
+        || (q.recent
+            && (q.cursor.is_some()
+                || q.flat
+                || q.history
+                || !q.kind.is_empty()
+                || !q.q.is_empty()
+                || !q.prefix.is_empty()
+                || !q.source.is_empty()))
         || !(1..=100).contains(&q.limit.unwrap_or(50))
     {
         return Err(Error::Validation(
@@ -422,9 +440,39 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         let a = access(&mut tx, claims, false).await?;
+        if q.recent {
+            let rows = query(&format!(
+                "SELECT b.* FROM mx_workspace.browser_files b WHERE {SCOPE} AND b.current_version
+                 ORDER BY b.created_at DESC, b.id LIMIT 3"
+            ))
+            .bind(&claims.uid)
+            .bind(claims.access_level)
+            .bind(&a.scope)
+            .fetch_all(&mut *tx)
+            .await?;
+            let entries = rows
+                .iter()
+                .map(|row| Ok(json!({"kind": "file", "file": meta(row)?})))
+                .collect::<Result<Vec<_>>>()?;
+            tx.commit().await?;
+            return Ok(
+                json!({"entries": entries, "next_cursor": null, "scope": a.scope, "can_export": a.can_export}),
+            );
+        }
+        let flat = q.flat || !q.kind.is_empty();
+        let matches_kind = match q.kind.as_str() {
+            "document" => {
+                r"AND lower(b.file_name) ~ '\.(docx?|docm|odt|rtf|txt|md|pptx?|pptm|odp)$'"
+            }
+            "spreadsheet" => r"AND lower(b.file_name) ~ '\.(xlsx?|xlsm|ods|csv|tsv)$'",
+            "pdf" => r"AND (b.mime_type = 'application/pdf' OR lower(b.file_name) LIKE '%.pdf')",
+            "image" => "AND b.mime_type LIKE 'image/%'",
+            "media" => "AND (b.mime_type LIKE 'video/%' OR b.mime_type LIKE 'audio/%')",
+            _ => "",
+        };
         let fingerprint = crate::origin::storage::hex(&sha2::Sha256::digest(
             serde_json::to_vec(&json!([
-                claims.uid, a.scope, a.revision, q.prefix, q.q, q.source, q.history
+                claims.uid, a.scope, a.revision, q.prefix, q.q, q.source, q.history, flat, q.kind
             ]))
             .map_err(|_| Error::Identity)?,
         ));
@@ -463,14 +511,14 @@ impl Database {
         let sql = format!(
             r#"WITH allowed AS (SELECT b.* FROM mx_workspace.browser_files b WHERE {SCOPE}
    AND ($4='' OR b.source=$4) AND ($5 OR b.current_version) AND starts_with(b.folder,$6)
-   {matches_text}),
+   {matches_text} {matches_kind}),
   entries AS (
    SELECT DISTINCT 0 AS type,split_part(substr(folder,char_length($6)+1),'/',1) AS name,
     $6||split_part(substr(folder,char_length($6)+1),'/',1)||'/' AS id,NULL::jsonb AS file
-    FROM allowed WHERE $7='' AND folder<>$6
+    FROM allowed WHERE NOT {flat} AND $7='' AND folder<>$6
    UNION ALL
    SELECT 1,file_name,id,jsonb_build_object('id',id,'source',source,'file_name',file_name,'folder',folder,'mime_type',mime_type,'size',size,'created_at',created_at,'current_version',current_version,'record_uid',record_uid,'module_uid',module_uid,'drive_uid',drive_uid,'channel_uid',channel_uid)
-    FROM allowed WHERE $7<>'' OR folder=$6)
+    FROM allowed WHERE {flat} OR $7<>'' OR folder=$6)
   SELECT * FROM entries WHERE (type,lower(name COLLATE "C"),id COLLATE "C")>($8,lower($9 COLLATE "C"),$10 COLLATE "C")
   ORDER BY type,lower(name COLLATE "C"),id COLLATE "C" LIMIT $11"#
         );

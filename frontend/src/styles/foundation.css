@@ -242,71 +242,25 @@
   details > summary { user-select: none; }
   .toolbar-popover, .global-search-results, .notification-popover, .message-action-menu, .collaboration-new-menu { box-shadow: var(--shadow-popover); }
 
-  .auth-page {
-    min-height: 100dvh;
-    place-items: stretch;
-    padding: 0;
-    background: var(--surface);
-  }
-  .auth-shell {
-    width: 100%;
-    min-height: 100dvh;
-    grid-template-columns: minmax(30rem, .94fr) minmax(30rem, 1.06fr);
-    border: 0;
-    border-radius: 0;
-    background: var(--surface);
-    box-shadow: none;
-  }
-  .auth-identity {
-    position: relative;
-    order: 2;
-    isolation: isolate;
-    overflow: hidden;
-    padding: clamp(2rem, 4.5vw, 4.5rem);
-    border: 0;
-    background: var(--brand-sidebar);
-    color: var(--on-brand);
-  }
-  .auth-identity::before {
-    content: none;
-    position: absolute;
-    z-index: -2;
-    inset: 0;
-    opacity: .38;
-    background-image: repeating-linear-gradient(135deg, transparent 0 13px, rgba(255,255,255,.19) 13px 14px);
-    mask-image: radial-gradient(circle at 72% 48%, black 0 34%, transparent 66%);
-  }
-  .auth-brand { position: relative; z-index: 2; max-width: 30rem; }
-  .auth-logo { width: 3rem; height: 3rem; margin-bottom: 1.4rem; border-color: rgba(255,255,255,.42); border-radius: .48rem; background: rgba(10,10,10,.86); box-shadow: none; }
-  .auth-logo img { background: white; }
-  .auth-organization { color: color-mix(in srgb, var(--on-brand) 82%, var(--brand-sidebar)); }
-  .auth-identity h1 { max-width: 28rem; color: var(--on-brand); font-size: clamp(calc(2rem * var(--font-scale)), calc(4vw * var(--font-scale)), calc(3.6rem * var(--font-scale))); line-height: 1.1; }
-  .auth-subtitle { color: color-mix(in srgb, var(--on-brand) 86%, var(--brand-sidebar)); }
-  .auth-visual { display: none; }
-  .auth-orbit { position: absolute; border: 1px solid rgba(255,255,255,.38); border-radius: 50%; }
-  .orbit-one { width: min(34vw, 32rem); aspect-ratio: 1; top: 5%; right: -5%; }
-  .orbit-two { width: min(23vw, 22rem); aspect-ratio: 1; right: 15%; bottom: -8%; border-style: dashed; }
-  .auth-visual-window { position: absolute; top: 34%; right: 8%; width: min(30vw, 28rem); overflow: hidden; border: 1px solid rgba(255,255,255,.42); border-radius: .65rem; background: rgba(8,8,8,.82); box-shadow: 0 1.5rem 4rem rgba(0,0,0,.2); rotate: -3deg; }
-  .auth-visual-window > header { height: 2rem; display: flex; align-items: center; gap: .32rem; padding: 0 .65rem; border-bottom: 1px solid rgba(255,255,255,.16); }
-  .auth-visual-window > header i { width: .42rem; height: .42rem; border-radius: 50%; background: rgba(255,255,255,.34); }
-  .auth-visual-window > header span { margin-left: auto; color: rgba(255,255,255,.58); font-size: .58rem; }
-  .auth-visual-body { height: 12rem; display: grid; grid-template-columns: 3rem 1fr; }
-  .auth-visual-body > aside { display: grid; align-content: start; justify-items: center; gap: .65rem; padding-top: .9rem; border-right: 1px solid rgba(255,255,255,.14); }
-  .auth-visual-body > aside i { width: 1.35rem; height: 1.35rem; border: 1px solid rgba(255,255,255,.24); border-radius: .28rem; }
-  .auth-visual-body > aside i:first-child { background: var(--primary); }
-  .auth-visual-body > section { display: grid; align-content: start; gap: .7rem; padding: 1rem; }
-  .auth-visual-body > section > b { width: 44%; height: .45rem; border-radius: 2rem; background: rgba(255,255,255,.22); }
-  .auth-visual-body > section > b:nth-last-child(1) { width: 68%; }
-  .auth-visual-body > section > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
-  .auth-visual-body > section i { height: 4.8rem; border: 1px solid rgba(255,255,255,.2); border-radius: .35rem; background: rgba(255,255,255,.08); }
-  .auth-assurance { position: relative; z-index: 2; border-color: rgba(255,255,255,.3); }
-  .auth-assurance > span { background: color-mix(in srgb, var(--on-brand) 12%, var(--brand-sidebar)); color: var(--on-brand); }
-  .auth-assurance small { color: color-mix(in srgb, var(--on-brand) 82%, var(--brand-sidebar)); }
-  .auth-form-panel { order: 1; justify-items: center; padding: clamp(2rem, 7vw, 7rem); background: var(--surface); }
-  .auth-form-panel > * { width: min(100%, 27rem); }
-  .auth-form-header h2 { font-size: clamp(calc(1.75rem * var(--font-scale)), calc(3vw * var(--font-scale)), calc(2.2rem * var(--font-scale))); }
+  .segments { display: inline-flex; width: fit-content; max-width: 100%; min-width: 0; gap: .15rem; padding: .2rem; border-radius: .6rem; background: var(--surface-2); overflow: auto; scrollbar-width: thin; }
+  .segments > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .38rem; min-height: 2.05rem; padding: .35rem .65rem; border: 1px solid transparent; border-radius: .44rem; background: transparent; color: var(--muted); font: inherit; font-size: .84rem; white-space: nowrap; }
+  .segments > button:hover { color: var(--text); background: var(--surface-3); }
+  .segments > button:is([aria-pressed='true'], [aria-current='page']) { color: var(--text); background: var(--surface-raised); border-color: var(--line); box-shadow: var(--shadow-control); font-weight: 650; }
+
+  .auth-page { min-height: 100dvh; display: grid; place-items: center; padding: clamp(1rem, 4vw, 3rem); background: var(--sidebar); }
+  .auth-shell { width: min(60rem, 100%); display: grid; min-height: auto; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); box-shadow: var(--shadow-popover); overflow: hidden; }
+  .auth-identity { display: grid; align-content: center; padding: clamp(1.8rem, 4vw, 3.5rem); border: 0; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--primary) 5%, var(--surface-2)); color: var(--text); }
+  .auth-identity::before { content: none; }
+  .auth-brand { position: relative; min-width: 0; }
+  .auth-logo { height: 3.15rem; width: 3.15rem; margin-bottom: 1.2rem; border-color: var(--line); border-radius: .7rem; background: var(--surface); box-shadow: var(--shadow-control); color: var(--primary-text); }
+  .auth-logo img { object-fit: contain; }
+  .auth-organization, .auth-subtitle { color: var(--muted); }
+  .auth-identity h1 { color: var(--text); font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.15; }
+  .auth-form-panel { justify-items: center; align-content: center; padding: clamp(1.6rem, 4.4vw, 3.65rem); background: var(--surface); }
+  .auth-form-panel > * { width: min(100%, 26rem); }
+  .auth-form-header h2 { font-size: clamp(1.45rem, 2.4vw, 1.85rem); }
   .auth-kicker { color: var(--primary-text); }
-  .auth-form { gap: .9rem; margin-top: 1.5rem; }
+  .auth-form { gap: .9rem; margin-top: 1.2rem; }
   .auth-form input, .auth-form .button { min-height: 2.75rem; }
   .auth-form .button { margin-top: .4rem; }
 
@@ -318,17 +272,10 @@
   [data-density='comfortable'] .button { min-height: 2.65rem; }
 
   @media (max-width: 680px) {
-    .auth-page { padding: 0; }
-    .auth-shell { min-height: 100dvh; grid-template-columns: 1fr; border: 0; border-radius: 0; box-shadow: none; }
-    .auth-identity { order: 1; min-height: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1rem; padding: 1.25rem; border: 0; }
-    .auth-form-panel { order: 2; }
-    .auth-logo { width: 2.65rem; height: 2.65rem; margin-bottom: .8rem; }
-    .auth-identity h1 { font-size: calc(1.6rem * var(--font-scale)); }
-    .auth-subtitle { margin-bottom: 0; }
-    .auth-visual { display: none; }
-    .auth-assurance { max-width: 13rem; padding-top: 0; border: 0; }
-    .auth-assurance small { display: none; }
-    .auth-form-panel { align-content: start; padding: 1.4rem 1.25rem 2rem; }
+    .auth-shell { grid-template-columns: minmax(0, 1fr); }
+    .auth-identity { border-right: 0; border-bottom: 1px solid var(--line); padding: 1.3rem; }
+    .auth-form-panel { padding: 1.45rem 1.3rem 1.65rem; }
+    .auth-logo { width: 2.55rem; height: 2.55rem; margin-bottom: .75rem; }
 
     .preview-overlay { padding: 0; }
     .preview-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }

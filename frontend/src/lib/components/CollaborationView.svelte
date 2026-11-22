@@ -845,7 +845,7 @@
   <div class="collaboration-shell">
     <aside class:thread-open={mobileThreadOpen} class="conversation-sidebar">
       <header class="collaboration-sidebar-head">
-        <div><p class="eyebrow">Collaboration</p><h1>Messages</h1></div>
+        <h1>Messages</h1>
         <div class="collaboration-sidebar-actions">
           {#if section === 'direct'}<button class="collaboration-icon-button" onclick={refreshPeople} title="Refresh coworker directory" aria-label="Refresh coworker directory"><RefreshCw size={16} /></button>{/if}
           <div class="collaboration-new" data-new-collaboration>
@@ -983,7 +983,7 @@
               <div class="composer-commandbar"><div><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
             </div>
           </form>
-        {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark">MX</div><h2>Choose a conversation</h2><p>Keep work, documents, and record context together without leaving MX.</p><button class="button primary" onclick={() => createOpen = true}>Create a space</button></div>{/if}
+        {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark"><MessageCircle size={24}/></div><h2>Choose a conversation</h2><button class="button primary" onclick={() => createOpen = true}>Create a space</button></div>{/if}
       </main>
 
       {#if detailsOpen && selected}

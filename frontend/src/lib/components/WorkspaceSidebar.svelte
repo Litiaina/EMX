@@ -6,7 +6,8 @@
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
-  import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+  import Settings2 from '@lucide/svelte/icons/settings-2';
+  import LogOut from '@lucide/svelte/icons/log-out';
   import Search from '@lucide/svelte/icons/search';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Blocks from '@lucide/svelte/icons/blocks';
@@ -33,6 +34,8 @@
     filesAvailable = false,
     open,
     onToggle,
+    onOpenSettings,
+    onSignOut,
     onNavigate,
     onNavigateModule,
     onExport
@@ -47,6 +50,8 @@
     filesAvailable?: boolean;
     open: boolean;
     onToggle: () => void;
+    onOpenSettings: () => void;
+    onSignOut: () => void;
     onNavigate: (view: View) => void;
     onNavigateModule: (uid: string) => void;
     onExport: () => void;
@@ -71,18 +76,13 @@
 </script>
 
 <aside class:open class="sidebar" aria-label="Workspace navigation">
-  <header class="sidebar-brand">
-    {#if deployment.branding.logo_url}
-      <img src={deployment.branding.logo_url} alt="" />
-    {:else}
-      <span>{initials(deployment.branding.display_name)}</span>
-    {/if}
-    <div>
-      <strong>{deployment.branding.display_name}</strong>
-      <small>{deployment.branding.subtitle}</small>
-    </div>
-    <button class="sidebar-toggle" type="button" aria-label={open ? 'Collapse navigation' : 'Expand navigation'} aria-expanded={open} onclick={onToggle}>
-      {#if open}<PanelLeftClose size={17} />{:else}<PanelLeftOpen size={17} />{/if}
+  <header class="sidebar-account">
+    <button class:active={view === 'account'} class="profile-button" type="button" title="My account" onclick={() => onNavigate('account')}>
+      <span><ProfileAvatar userUid={session.uid} name={session.name} updatedAt={session.profile_photo_updated_at} /></span>
+      <div><strong>{session.name}</strong><small>{session.email}</small></div>
+    </button>
+    <button class="sidebar-toggle" type="button" aria-label="Collapse navigation" aria-expanded={open} onclick={onToggle}>
+      <PanelLeftClose size={17}/>
     </button>
   </header>
 
@@ -91,9 +91,10 @@
     <div class="sidebar-search-field" bind:this={searchRegion}><GlobalSearch onRequestOpen={openSearch} /></div>
   </div>
 
+  <div class="sidebar-links">
   <nav class="main-nav" aria-label="Main navigation">
     {#if deployment.navigation.show_dashboard}
-      <button class:active={view === 'dashboard'} title={deployment.terminology.dashboard_label} onclick={() => onNavigate('dashboard')}>
+      <button class:active={view === 'dashboard'} aria-current={view === 'dashboard' ? 'page' : undefined} title={deployment.terminology.dashboard_label} onclick={() => onNavigate('dashboard')}>
         <span><LayoutDashboard size={18} /></span><b>{deployment.terminology.dashboard_label}</b>
       </button>
     {/if}
@@ -112,13 +113,13 @@
         </section>
       {/if}
     {/if}
-    <button class:active={view === 'collaboration'} title="Collaboration" onclick={() => onNavigate('collaboration')}>
+    <button class:active={view === 'collaboration'} aria-current={view === 'collaboration' ? 'page' : undefined} title="Collaboration" onclick={() => onNavigate('collaboration')}>
       <span><MessagesSquare size={18} /></span><b>Collaboration</b>
     </button>
-    <button class:active={view === 'drive'} title="MX Drive" onclick={() => onNavigate('drive')}><span><HardDrive size={18} /></span><b>MX Drive</b></button>
-    {#if filesAvailable || session.access_level===0}<button class:active={view==='files'} title="Files" onclick={()=>onNavigate('files')}><span><FolderOpen size={18}/></span><b>Files</b></button>{/if}
+    {#if filesAvailable || session.access_level===0}<button class:active={view==='files'} aria-current={view==='files' ? 'page' : undefined} title="Files" onclick={()=>onNavigate('files')}><span><FolderOpen size={18}/></span><b>Files</b></button>{/if}
+    <button class:active={view === 'drive'} aria-current={view === 'drive' ? 'page' : undefined} title="MX Drive" onclick={() => onNavigate('drive')}><span><HardDrive size={18} /></span><b>MX Drive</b></button>
     {#if session.access_level === 0}
-      <button class:active={view === 'admin'} title={deployment.terminology.administration_label} onclick={() => onNavigate('admin')}>
+      <button class:active={view === 'admin'} aria-current={view === 'admin' ? 'page' : undefined} title={deployment.terminology.administration_label} onclick={() => onNavigate('admin')}>
         <span><ShieldCheck size={18} /></span><b>{deployment.terminology.administration_label}</b>
       </button>
     {/if}
@@ -138,19 +139,31 @@
     </section>
   {/if}
 
+  </div>
+
   <footer class="sidebar-foot">
-    <div class="live-state" title={live ? 'Live sync connected' : 'Reconnecting live sync'}><i class:online={live}></i><span>{live ? 'Live sync connected' : 'Reconnecting live sync'}</span></div>
-    <button class:active={view === 'account'} class="profile-button" title={`${session.name} · My account`} onclick={() => onNavigate('account')}>
-      <span><ProfileAvatar userUid={session.uid} name={session.name} updatedAt={session.profile_photo_updated_at} /></span><div><strong>{session.name}</strong><small>{session.access_name} · My account</small></div>
-    </button>
+    <nav class="utility-nav" aria-label="Account actions">
+      <button type="button" title="Personal settings" onclick={onOpenSettings}><Settings2 size={17}/><b>Personal settings</b></button>
+      <button type="button" title="Sign out" onclick={onSignOut}><LogOut size={17}/><b>Sign out</b></button>
+    </nav>
+    <div class="sidebar-brand">
+      {#if deployment.branding.logo_url}
+        <img src={deployment.branding.logo_url} alt="" />
+      {:else}
+        <span class="brand-initials">{initials(deployment.branding.display_name)}</span>
+      {/if}
+      <strong>{deployment.branding.display_name}</strong>
+      <span class="sidebar-status" class:online={live} title={live ? 'Live sync connected' : 'Reconnecting live sync'} aria-label={live ? 'Live sync connected' : 'Reconnecting live sync'}></span>
+    </div>
   </footer>
 </aside>
 
 {#if moduleBrowserOpen}<ModuleBrowser modules={availableModules} selectedModuleUid={view === 'records' ? selectedModuleUid : ''} onChoose={chooseModule} onClose={() => moduleBrowserOpen = false}/>{/if}
 
 <style>
-  .main-nav .expanded-trigger{grid-template-columns:2.35rem minmax(0,1fr) 1.25rem;padding-right:.35rem;}
-  .module-shortcuts{min-width:0;border-left:1px solid color-mix(in srgb,var(--on-sidebar) 18%,transparent);margin:.2rem .25rem .5rem .7rem;padding-left:.35rem;}
-  .module-shortcuts input{width:100%;min-width:0;box-sizing:border-box;font-size:.8rem;margin:.3rem 0;background:color-mix(in srgb,var(--on-sidebar) 6%,transparent);color:var(--on-sidebar);border:1px solid color-mix(in srgb,var(--on-sidebar) 22%,transparent);}
-  .module-shortcuts input::placeholder{color:color-mix(in srgb,var(--on-sidebar) 60%,transparent);}.module-shortcut-list{max-height:30dvh;min-height:0;overflow:auto;overscroll-behavior:contain;}.module-shortcuts p{font-size:.75rem;line-height:1.4;color:color-mix(in srgb,var(--on-sidebar) 65%,transparent);margin:.5rem .3rem;}
+  .main-nav .expanded-trigger { grid-template-columns: 1.75rem minmax(0, 1fr) 1rem; padding-right: .6rem; }
+  .module-shortcuts { min-width: 0; border-left: 1px solid var(--line); margin: .3rem .35rem .55rem 1.05rem; padding-left: .5rem; }
+  .module-shortcuts input { width: 100%; min-width: 0; font-size: .82rem; margin: .3rem 0; }
+  .module-shortcut-list { max-height: 32dvh; min-height: 0; overflow: auto; }
+  .module-shortcuts p { font-size: .77rem; line-height: 1.4; color: var(--muted); margin: .45rem .25rem; }
 </style>

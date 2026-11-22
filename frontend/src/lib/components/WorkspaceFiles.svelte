@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, Settings, X } from '@lucide/svelte';
-  import { browseFiles, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, Settings, SlidersHorizontal, X } from '@lucide/svelte';
+  import { browseFiles, recentBrowserFiles, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
   import FilesAccessDialog from './FilesAccessDialog.svelte';
 
@@ -19,13 +19,21 @@
     { path: 'Workspace assets/', label: 'Workspace assets', icon: Image }
   ];
 
-  type Location = { prefix: string; query: string };
-  const root: Location = { prefix: '', query: '' };
+  const fileTypes: { value: BrowserFileKind; label: string }[] = [
+    { value: '', label: 'View all' }, { value: 'document', label: 'Documents' },
+    { value: 'spreadsheet', label: 'Spreadsheets' }, { value: 'pdf', label: 'PDFs' },
+    { value: 'image', label: 'Images' }, { value: 'media', label: 'Media' },
+  ];
+
+  type Location = { prefix: string; query: string; kind: BrowserFileKind };
+  const root: Location = { prefix: '', query: '', kind: '' };
   let location = $state<Location>(root);
   let back = $state<Location[]>([]);
   let ahead = $state<Location[]>([]);
   let search = $state('');
   let includeVersions = $state(false);
+  let filtersOpen = $state(false);
+  let recentlyAdded = $state<BrowserFile[]>([]);
   let sourceLabels = $state<Record<string, string>>({});
   let access = $state<BrowserAccess | null>(null);
   let entries = $state<BrowserEntry[]>([]);
@@ -35,7 +43,7 @@
   let selectedIds = $state<string[]>([]);
   let anchor = $state('');
   let detailsOpen = $state(false);
-  let layout = $state<'tiles' | 'list'>('tiles');
+  let layout = $state<'tiles' | 'list'>('list');
   let busy = $state(true);
   let transfer = $state(false);
   let error = $state('');
@@ -51,7 +59,8 @@
   let disposed = false;
 
   const pathParts = $derived(location.prefix.split('/').filter(Boolean));
-  const activeSource = $derived(sources.find(source => source.path === (pathParts[0] ? pathParts[0] + '/' : '')) ?? sources[0]);
+  const atHome = $derived(!location.prefix && !location.query && !location.kind);
+  const locationName = $derived(pathParts.length ? label(pathParts[pathParts.length - 1]) : 'All files');
   const selected = $derived(entries.filter(entry => selectedIds.includes(entryKey(entry))));
   const selectedFiles = $derived(selected.flatMap(entry => entry.kind === 'file' ? [entry.file] : []));
   const single = $derived(selected.length === 1 ? selected[0] : null);
@@ -63,7 +72,7 @@
 
   onMount(() => {
     try {
-      if (localStorage.getItem('mx-origin-files-layout') === 'list') layout = 'list';
+      if (localStorage.getItem('mx-origin-files-layout') === 'tiles') layout = 'tiles';
     } catch { /* storage can be disabled */ }
     void load();
   });
@@ -99,6 +108,12 @@
     return `${(bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
   }
 
+  function sourceName(file: BrowserFile) { return label(file.folder.split('/')[0]); }
+  function fileFormat(file: BrowserFile) {
+    const extension = file.file_name.match(/\.([a-z\d]{1,8})$/i)?.[1];
+    return extension?.toUpperCase() || 'File';
+  }
+
   async function load() {
     controller?.abort();
     const request = new AbortController();
@@ -107,6 +122,7 @@
     busy = true;
     error = '';
     context = null;
+    recentlyAdded = [];
     try {
       const permissions = await fileBrowserAccess(request.signal);
       if (id !== generation || disposed) return;
@@ -118,8 +134,12 @@
         sourceLabels = {};
         return;
       }
+      const latest = atHome && !cursor
+        ? recentBrowserFiles(request.signal).catch(() => null)
+        : null;
       const page = await browseFiles({
-        ...location, q: location.query, source: '', history: includeVersions, cursor: cursor || undefined
+        prefix: location.prefix, q: location.query, kind: location.kind, flat: !location.prefix,
+        source: '', history: includeVersions, cursor: cursor || undefined
       }, request.signal);
       if (id !== generation || disposed) return;
       access = { ...permissions, can_export: page.can_export, scope: page.scope };
@@ -127,6 +147,11 @@
       sourceLabels = { ...sourceLabels, ...page.labels };
       selectedIds = selectedIds.filter(key => entries.some(entry => entryKey(entry) === key));
       next = page.next_cursor;
+      if (latest) void latest.then(result => {
+        if (id === generation && !disposed && result) {
+          recentlyAdded = result.entries.flatMap(entry => entry.kind === 'file' ? [entry.file] : []);
+        }
+      });
     } catch (reason) {
       if (id !== generation || disposed || request.signal.aborted) return;
       entries = [];
@@ -157,11 +182,11 @@
     transferError = '';
     resetPage();
   }
-  function navigate(prefix: string, query = '') {
-    if (prefix === location.prefix && query === location.query) return;
+  function navigate(prefix: string, query = '', kind: BrowserFileKind = '') {
+    if (prefix === location.prefix && query === location.query && kind === location.kind) return;
     back = [...back, location];
     ahead = [];
-    applyLocation({ prefix, query });
+    applyLocation({ prefix, query, kind });
   }
   function goBack() {
     const target = back.at(-1);
@@ -329,67 +354,102 @@
       {/if}
     </div>
   {:else}
-    <div class="explorer">
-      <div class="address-row">
-        <div class="navigation-buttons" aria-label="Folder navigation">
-          <button class="tool" title="Back" aria-label="Back" disabled={!back.length} onclick={goBack}><ArrowLeft size={18}/></button>
-          <button class="tool" title="Forward" aria-label="Forward" disabled={!ahead.length} onclick={goForward}><ArrowRight size={18}/></button>
-          <button class="tool" title="Up one folder" aria-label="Up one folder" disabled={!location.prefix} onclick={goUp}><ArrowUp size={18}/></button>
-          <button class="tool" title="Refresh folder" aria-label="Refresh folder" disabled={busy} onclick={resetPage}><RefreshCw size={17}/></button>
-        </div>
-        <nav class="breadcrumbs" aria-label="Folder path">
-          <button aria-current={pathParts.length ? undefined : 'location'} onclick={() => navigate('')}><Home size={15}/> All files</button>
-          {#each pathParts as part, index}
-            <ChevronRight size={14} aria-hidden="true"/>
-            <button aria-current={index === pathParts.length - 1 ? 'location' : undefined} onclick={() => navigate(pathParts.slice(0, index + 1).join('/') + '/')}>{label(part)}</button>
-          {/each}
-        </nav>
-        <form class="search" onsubmit={event => { event.preventDefault(); navigate(location.prefix, search.trim()); }}>
-          <Search size={16} aria-hidden="true"/>
-          <input type="search" maxlength={120} aria-label="Search files in this location" placeholder={location.prefix ? 'Search this location' : 'Search all files'} bind:value={search}/>
-          <button class="tool" type="submit" aria-label="Search" title="Search"><ArrowRight size={17}/></button>
-        </form>
-      </div>
+    {#if !location.prefix}
+      <nav class="source-cards" aria-label="File locations">
+        {#each sources.slice(1) as source}
+          <button type="button" onclick={() => navigate(source.path)}>
+            <span class="source-icon"><source.icon size={19} strokeWidth={1.8}/></span>
+            <ArrowRight size={16} class="source-arrow" aria-hidden="true"/>
+            <strong>{source.label}</strong>
+          </button>
+        {/each}
+      </nav>
+    {/if}
 
-      <div class="browser" class:with-inspector={detailsOpen}>
-        <nav class="locations" aria-label="File locations">
-          <h2>Locations</h2>
-          {#each sources as source}
-            <button class:current={source.path === activeSource.path} aria-current={source.path === activeSource.path ? 'location' : undefined} onclick={() => navigate(source.path)}>
-              <source.icon size={18}/> <span>{source.label}</span>
+    {#if atHome && recentlyAdded.length}
+      <section class="recent-section" aria-labelledby="recent-files-title">
+        <h2 id="recent-files-title">Recently added</h2>
+        <div class="recent-grid">
+          {#each recentlyAdded as file (file.id)}
+            {@const Icon = tileIcon({ kind: 'file', file })}
+            <button type="button" class="recent-file" title={file.file_name} onclick={() => preview = file}>
+              <span class="file-glyph"><Icon size={19}/></span>
+              <span class="file-text"><strong>{file.file_name}</strong><small>{size(file.size)} <span aria-hidden="true">·</span> {fileFormat(file)}</small></span>
+              <ArrowRight size={15} class="recent-arrow" aria-hidden="true"/>
             </button>
           {/each}
-          <p>{access.scope === 'own' ? 'Own files only' : 'Files you can access'}</p>
-        </nav>
+        </div>
+      </section>
+    {/if}
 
+    <section class="file-library" aria-labelledby="file-library-title">
+      <div class="library-heading">
+        <h2 id="file-library-title">{locationName}</h2>
+        <span>{access.scope === 'own' ? 'Your files' : 'Files you can access'}</span>
+      </div>
+      {#if pathParts.length || back.length || ahead.length}
+        <div class="address-row">
+          <div class="navigation-buttons" aria-label="Folder navigation">
+            <button class="tool" title="Back" aria-label="Back" disabled={!back.length} onclick={goBack}><ArrowLeft size={17}/></button>
+            <button class="tool" title="Forward" aria-label="Forward" disabled={!ahead.length} onclick={goForward}><ArrowRight size={17}/></button>
+            <button class="tool" title="Up one folder" aria-label="Up one folder" disabled={!location.prefix} onclick={goUp}><ArrowUp size={17}/></button>
+          </div>
+          <nav class="breadcrumbs" aria-label="Folder path">
+            <button aria-current={pathParts.length ? undefined : 'location'} onclick={() => navigate('')}><Home size={14}/> All files</button>
+            {#each pathParts as part, index}
+              <ChevronRight size={13} aria-hidden="true"/>
+              <button aria-current={index === pathParts.length - 1 ? 'location' : undefined} onclick={() => navigate(pathParts.slice(0, index + 1).join('/') + '/')}>{label(part)}</button>
+            {/each}
+          </nav>
+        </div>
+      {/if}
+      <div class="library-controls">
+        <div class="segments" role="group" aria-label="File type">
+          {#each fileTypes as type}
+            <button type="button" aria-pressed={location.kind === type.value} onclick={() => navigate(location.prefix, location.query, type.value)}>{type.label}</button>
+          {/each}
+        </div>
+        <div class="search-tools">
+          <form class="search" onsubmit={event => { event.preventDefault(); navigate(location.prefix, search.trim(), location.kind); }}>
+            <Search size={16} aria-hidden="true"/>
+            <input type="search" maxlength={120} aria-label="Search files in this location" placeholder={location.prefix ? 'Search this location' : 'Search files'} bind:value={search}/>
+            <button class="tool" type="submit" aria-label="Search" title="Search"><ArrowRight size={16}/></button>
+          </form>
+          <button class="button" type="button" aria-expanded={filtersOpen} aria-controls="file-view-options" onclick={() => filtersOpen = !filtersOpen}><SlidersHorizontal size={16}/> Filters</button>
+        </div>
+      </div>
+      {#if filtersOpen}
+        <div class="listing-options" id="file-view-options">
+          <div class="layout-toggle" role="group" aria-label="File layout">
+            <button class="tool" aria-label="List" title="List" aria-pressed={layout === 'list'} onclick={() => chooseLayout('list')}><List size={17}/></button>
+            <button class="tool" aria-label="Tiles" title="Tiles" aria-pressed={layout === 'tiles'} onclick={() => chooseLayout('tiles')}><LayoutGrid size={17}/></button>
+          </div>
+          <label><input type="checkbox" bind:checked={includeVersions} onchange={resetPage}/> Include past Drive versions</label>
+          <button class="tool" title="Refresh folder" aria-label="Refresh folder" disabled={busy} onclick={resetPage}><RefreshCw size={16}/></button>
+        </div>
+      {/if}
+      {#if location.query}
+        <div class="query-status"><span>Results for “{location.query}”</span><button class="tool" onclick={() => navigate(location.prefix, '', location.kind)}>Clear search</button></div>
+      {/if}
+
+      <div class="browser" class:with-inspector={detailsOpen}>
         <div class="listing">
-          <header class="listing-heading">
-            <div class="actions" aria-label="File commands">
-              <button class="tool" onclick={() => single && open(single)} disabled={busy || !single}>
-                {#if single?.kind === 'folder'}<Folder size={17}/> Open folder{:else}<Eye size={17}/> Preview{/if}
-              </button>
-              <button class="tool" disabled={busy || transfer || single?.kind !== 'file'} onclick={() => single?.kind === 'file' && void download([single.file.id])}><ArrowDownToLine size={17}/> Download</button>
-              {#if access.can_export}
-                <button class="tool" disabled={busy || transfer || !canArchive || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={17}/> Export ZIP</button>
-              {/if}
-            </div>
-            <div class="actions" aria-label="View controls">
-              <div class="layout-toggle" role="group" aria-label="File layout">
-                <button class="tool" aria-label="Tiles" title="Tiles" aria-pressed={layout === 'tiles'} onclick={() => chooseLayout('tiles')}><LayoutGrid size={18}/></button>
-                <button class="tool" aria-label="List" title="List" aria-pressed={layout === 'list'} onclick={() => chooseLayout('list')}><List size={18}/></button>
+          {#if selected.length}
+            <div class="selection-bar">
+              <strong>{selected.length} selected</strong>
+              <div class="actions" aria-label="File commands">
+                {#if single}
+                  <button class="tool" onclick={() => single && open(single)} disabled={busy}>
+                    {#if single.kind === 'folder'}<Folder size={17}/> Open folder{:else}<Eye size={17}/> Preview{/if}
+                  </button>
+                  {#if single.kind === 'file'}<button class="tool" disabled={busy || transfer} onclick={() => single?.kind === 'file' && void download([single.file.id])}><ArrowDownToLine size={17}/> Download</button>{/if}
+                {/if}
+                {#if canArchive}
+                  <button class="tool" disabled={busy || transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={17}/> Export ZIP</button>
+                {/if}
+                <button class="tool" aria-label="Details pane" title="Details pane" aria-pressed={detailsOpen} onclick={() => detailsOpen = !detailsOpen}><Info size={17}/> Details</button>
+                <button class="tool" aria-label="Clear selection" title="Clear selection" onclick={clearSelection}><X size={16}/></button>
               </div>
-              <button class="tool" aria-label="Details pane" title="Details pane" aria-pressed={detailsOpen} onclick={() => detailsOpen = !detailsOpen}><Info size={18}/></button>
-            </div>
-          </header>
-          {#if location.query || location.prefix.startsWith('Drive/')}
-            <div class="listing-options">
-              {#if location.query}
-                <p>Results for “{location.query}” in {pathLabel(location.prefix)}</p>
-                <button class="tool" onclick={() => navigate(location.prefix)}>Clear search</button>
-              {/if}
-              {#if location.prefix.startsWith('Drive/') || !location.prefix}
-                <label><input type="checkbox" bind:checked={includeVersions} onchange={resetPage}/> Include past Drive versions</label>
-              {/if}
             </div>
           {/if}
           {#if archiveTooLarge && canArchive}<p class="selection-note">ZIP exports are limited to 8 GiB. Select fewer files.</p>{/if}
@@ -402,7 +462,7 @@
             {:else if !entries.length}
               <div class="empty">
                 {#if location.query}<Search size={30}/>{:else}<Folder size={32}/>{/if}
-                <h3>{location.query ? 'No matching files' : 'No files here yet'}</h3>
+                <h3>{location.query || location.kind ? 'No matching files' : 'No files here yet'}</h3>
                 <p>{location.query ? 'Try a different name or search from All files.' : 'Files appear here when they’re added in a source workspace you can access.'}</p>
                 {#if location.query}<button class="button" onclick={() => navigate(location.prefix)}>Clear search</button>{/if}
               </div>
@@ -415,7 +475,7 @@
                   <li class:marked class:folder-tile={entry.kind === 'folder'} oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
                     {#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}
                     <button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={18}/></button>
-                    <button class="entry tile-entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} title={name}>
+                    <button class="entry tile-entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
                       <span class="tile-icon"><Icon size={34} strokeWidth={1.5}/></span>
                       <span class="tile-name">{name}</span>
                     </button>
@@ -430,23 +490,28 @@
               <table aria-label="Files and folders">
                 <thead><tr>
                   <th class="select-column"><input type="checkbox" aria-label="Select all files on this page" checked={fullySelected} disabled={!filesOnPage.length || busy} onchange={selectPage}/></th>
-                  <th>Name</th><th class="size-column">Size</th><th class="date-column">Added</th><th class="menu-column"><span class="sr-only">Actions</span></th>
+                  <th>File name</th><th class="source-column">Location</th><th class="date-column">Added</th><th class="menu-column"><span class="sr-only">Actions</span></th>
                 </tr></thead>
                 <tbody>
                   {#each entries as entry (entryKey(entry))}
                     {@const name = entryLabel(entry)}
                     {@const marked = selectedIds.includes(entryKey(entry))}
+                    {@const Icon = tileIcon(entry)}
                     <tr class:marked oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
                       <td>{#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}</td>
                       <td>
-                        <button class="entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} title={name}>
-                          {#if entry.kind === 'folder'}<Folder size={20} class="folder-icon"/>{:else}<File size={19} class="document-icon"/>{/if}
-                          <span>{name}</span>
+                        <button class="entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
+                          <span class="file-glyph" class:folder-glyph={entry.kind === 'folder'}><Icon size={19}/></span>
+                          <span class="file-text"><strong>{name}</strong>
+                            {#if entry.kind === 'file'}
+                              <small>{size(entry.file.size)} <span aria-hidden="true">·</span> {fileFormat(entry.file)}{entry.file.current_version ? '' : ' · Past version'}</small>
+                            {:else}<small>Folder</small>{/if}
+                          </span>
                         </button>
-                        {#if entry.kind === 'file' && location.query}<small class="result-path">{pathLabel(entry.file.folder)}</small>{/if}
-                        {#if entry.kind === 'file' && !entry.file.current_version}<small class="result-path">Past version</small>{/if}
                       </td>
-                      <td class="size-column">{entry.kind === 'file' ? size(entry.file.size) : '—'}</td>
+                      <td class="source-column">
+                        {#if entry.kind === 'file'}<span class="source-name" title={pathLabel(entry.file.folder)}>{sourceName(entry.file)}</span>{:else}—{/if}
+                      </td>
                       <td class="date-column">{entry.kind === 'file' ? new Date(entry.file.created_at).toLocaleDateString() : '—'}</td>
                       <td><button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={19}/></button></td>
                     </tr>
@@ -457,7 +522,6 @@
           </div>
           <footer class="status-bar">
             <span>{selected.length ? `${selected.length} selected${selectedFiles.length ? ' · ' + size(totalBytes) : ''}` : `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`}</span>
-            {#if selected.length}<button class="tool" onclick={clearSelection}>Clear selection</button>{/if}
             {#if previousPages.length || next}
               <div class="pages"><button class="tool" disabled={!previousPages.length || busy} onclick={() => goPage(false)}>Previous</button><span>Page {previousPages.length + 1}</span><button class="tool" disabled={!next || busy} onclick={() => goPage(true)}>Next</button></div>
             {/if}
@@ -493,7 +557,7 @@
           </aside>
         {/if}
       </div>
-    </div>
+    </section>
   {/if}
 </section>
 
@@ -523,103 +587,125 @@
 {/if}
 
 <style>
-  .files-workspace { padding: clamp(.75rem, 2vw, 1.4rem); min-width: 0; }
+  .files-workspace { container: files / inline-size; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset, 1.8rem) var(--shell-gutter) 2.2rem; }
   h1, h2, h3, p { margin: 0; }
-  .heading, .listing-heading, .inspector header, .status-bar, .feedback { display: flex; justify-content: space-between; align-items: center; gap: .65rem; }
-  .heading { margin-bottom: .65rem; flex-wrap: wrap; }
-  .heading h1 { font-size: 1.3rem; }
-  .locations p, .inspector p, .empty p { color: var(--muted); line-height: 1.5; margin-top: .3rem; }
-  .explorer { --highlight: color-mix(in srgb, var(--primary) 11%, var(--surface)); border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); min-width: 0; }
-  .address-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(11rem, 18rem); gap: .55rem; align-items: center; padding: .55rem; border-bottom: 1px solid var(--line); }
-  .navigation-buttons, .breadcrumbs, .search, .actions, .pages { display: flex; align-items: center; gap: .25rem; min-width: 0; }
-  .tool, .entry, .locations button, .breadcrumbs button { border: 1px solid transparent; border-radius: .35rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-  .tool { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .4rem; min-height: 2rem; text-decoration: none; }
-  .tool:hover:enabled, .tool[aria-pressed="true"], .breadcrumbs button:hover, .locations button:hover, .locations .current { background: var(--highlight, var(--surface-2)); }
-  .tool:disabled { opacity: .45; cursor: default; }
-  .breadcrumbs { overflow-x: auto; background: var(--surface-2); border: 1px solid var(--line); border-radius: .4rem; padding: .15rem; }
-  .breadcrumbs button { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem; white-space: nowrap; }
-  .breadcrumbs :global(svg) { flex-shrink: 0; }
+  .heading, .library-heading, .library-controls, .search-tools, .navigation-buttons, .breadcrumbs, .actions, .pages, .inspector header, .status-bar, .feedback { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .heading, .library-heading, .library-controls, .inspector header, .feedback { justify-content: space-between; flex-wrap: wrap; }
+  .heading { margin-bottom: 1.6rem; }
+  .heading h1 { font-size: var(--page-title, 1.65rem); letter-spacing: -.035em; line-height: 1.18; }
+  h2 { font-size: var(--section-title, 1.16rem); letter-spacing: -.02em; line-height: 1.25; }
+  .source-cards, .recent-grid { display: grid; gap: .75rem; }
+  .source-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.8rem; }
+  .source-cards button, .recent-file { min-width: 0; text-align: start; color: var(--text); border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--shadow-control); transition: background var(--motion-fast), border-color var(--motion-fast); }
+  .source-cards button:hover, .recent-file:hover { border-color: var(--line-strong); background: var(--surface-2); }
+  .source-cards button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .75rem; min-height: 5.5rem; padding: .75rem .85rem; }
+  .source-cards strong { grid-column: 1 / -1; align-self: end; font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
+  .source-icon, .file-glyph { display: grid; flex: none; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .52rem; background: var(--surface-2); color: var(--text-2); }
+  .source-icon { background: var(--text); color: var(--surface); }
+  .source-cards :global(.source-arrow), .recent-file :global(.recent-arrow) { flex: none; color: var(--muted); }
+  .recent-section { margin-bottom: 1.6rem; }
+  .recent-section h2 { margin-bottom: .85rem; }
+  .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .recent-file { display: flex; align-items: center; gap: .6rem; padding: .65rem .7rem; }
+  .recent-file .file-text { flex: 1; }
+  .recent-file .file-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .library-heading { margin-bottom: .85rem; }
+  .library-heading > span { color: var(--muted); font-size: .8rem; }
+  .library-controls { margin-bottom: .95rem; gap: .8rem; }
+  .search-tools { flex: 0 1 23rem; }
+  .search-tools > .button { flex: none; }
+  .search { display: flex; align-items: center; flex: 1; gap: .3rem; min-width: 0; padding: 0 .15rem 0 .6rem; border: 1px solid var(--line-strong); border-radius: var(--control-radius); color: var(--muted); background: var(--surface); }
+  .search input { flex: 1; width: 0; min-width: 0; padding: .35rem .15rem; border: 0; box-shadow: none; color: var(--text); background: transparent; font: inherit; font-size: .85rem; }
+  .search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .address-row, .query-status, .listing-options { display: flex; align-items: center; gap: .6rem; min-width: 0; margin-bottom: .75rem; }
+  .breadcrumbs { flex: 1; overflow: auto; scrollbar-width: thin; white-space: nowrap; }
+  .breadcrumbs :global(svg) { flex: none; color: var(--muted); }
+  .breadcrumbs button { display: inline-flex; flex: none; align-items: center; gap: .3rem; font-size: .82rem; padding: .3rem .35rem; }
   .breadcrumbs [aria-current] { font-weight: 650; }
-  .search { border: 1px solid var(--line); border-radius: .4rem; padding: 0 .2rem 0 .5rem; color: var(--muted); }
-  .search input { flex: 1; width: 0; min-width: 0; border: 0; padding: .45rem .2rem; background: transparent; font: inherit; color: var(--text); }
-  .browser { display: grid; grid-template-columns: 13.25rem minmax(0, 1fr); min-height: min(66dvh, 40rem); }
-  .browser.with-inspector { grid-template-columns: 13.25rem minmax(0, 1fr) minmax(12rem, 17rem); }
-  .locations, .inspector { min-width: 0; background: var(--surface-2); padding: .7rem; }
-  .locations { border-right: 1px solid var(--line); }
-  .locations h2, .inspector h2 { font-size: .88rem; margin: .35rem .45rem .6rem; }
-  .locations button { display: flex; align-items: center; text-align: left; gap: .58rem; padding: .55rem .45rem; width: 100%; overflow-wrap: anywhere; }
-  .locations :global(svg), .entry :global(svg) { flex-shrink: 0; }
-  .locations .current { color: var(--primary-text); font-weight: 650; }
-  .locations p { font-size: .8rem; margin: 1rem .45rem; }
-  .listing { min-width: 0; display: flex; flex-direction: column; }
-  .listing-heading { flex-wrap: wrap; padding: .35rem .55rem; background: var(--surface-2); }
-  .actions { flex-wrap: wrap; gap: .25rem; font-size: .9rem; }
-  .layout-toggle { display: flex; gap: .1rem; padding-right: .45rem; border-right: 1px solid var(--line); }
-  .listing-options, .selection-note { font-size: .86rem; padding: .3rem .85rem; }
-  .listing-options, .listing-options label { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
-  .listing-options p { overflow-wrap: anywhere; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); gap: .65rem; padding: .7rem; margin: 0; list-style: none; }
-  .tiles li { position: relative; min-width: 0; padding: .3rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
-  .tiles li:hover { border-color: var(--line-strong); background: var(--surface-2); }
-  .tiles li.marked { background: var(--highlight); border-color: var(--primary); }
-  .tiles input, .tiles .more { position: absolute; top: .3rem; z-index: 1; }
-  .tiles input { left: .35rem; margin: .4rem; }
-  .tiles .more { right: .3rem; }
-  .tile-icon { display: grid; place-items: center; width: 3rem; height: 3rem; flex-shrink: 0; border-radius: .45rem; background: var(--surface-3); color: var(--text-2); }
-  .folder-tile .tile-icon { background: var(--highlight); color: var(--primary-text); }
-  .tile-name { font-size: .91rem; line-height: 1.3; font-weight: 600; }
-  .tile-meta { display: block; padding: 0 .35rem .2rem; text-align: center; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
-  .files-table { flex: 1; max-height: 64dvh; overflow: auto; border-top: 1px solid var(--line); }
-  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .93rem; }
-  th { position: sticky; z-index: 1; top: 0; background: var(--surface-2); color: var(--muted); text-align: left; font-weight: 600; }
-  td, th { padding: .44rem .55rem; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: normal; }
-  tr:hover td { background: var(--surface-2); }
-  tr.marked td { background: var(--highlight); }
-  .select-column, .menu-column { width: 2.4rem; }
-  .size-column, .date-column { white-space: nowrap; }
-  .entry { display: flex; width: 100%; align-items: center; gap: .6rem; text-align: left; padding: .35rem .1rem; }
-  .entry.tile-entry { flex-direction: column; min-height: 6.5rem; text-align: center; padding: 1.3rem .35rem .35rem; }
-  .entry span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-  .entry :global(.folder-icon) { color: var(--primary); fill: color-mix(in srgb, var(--primary) 14%, transparent); }
-  .entry :global(.document-icon) { color: var(--muted); }
-  .result-path { display: block; color: var(--muted); font-size: .78rem; padding-left: 1.9rem; overflow-wrap: anywhere; }
-  .status-bar { justify-content: flex-start; padding: .3rem .65rem; border-top: 1px solid var(--line); flex-wrap: wrap; color: var(--muted); font-size: .83rem; }
+  .tool, .entry, .breadcrumbs button { border: 1px solid transparent; border-radius: var(--control-radius); background: transparent; color: inherit; cursor: pointer; }
+  .tool { min-height: 2rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: .3rem .43rem; text-decoration: none; font-size: .82rem; }
+  .tool:hover:enabled, .tool[aria-pressed='true'], .breadcrumbs button:hover { background: var(--surface-2); color: var(--text); }
+  .tool:disabled { opacity: .45; cursor: default; }
+  .listing-options, .selection-bar { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
+  .listing-options, .selection-bar, .listing-options label, .layout-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .listing-options, .query-status, .selection-note { color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
+  .layout-toggle { gap: .05rem; padding-right: .4rem; border-right: 1px solid var(--line); }
+  .selection-bar { justify-content: space-between; margin-bottom: .55rem; font-size: .83rem; background: var(--surface-2); }
+  .selection-bar .actions { flex-wrap: wrap; gap: .1rem; }
+  .browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+  .browser.with-inspector { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
+  .listing, .files-table { min-width: 0; }
+  .files-table { overflow: auto; overscroll-behavior-inline: contain; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .89rem; }
+  th { color: var(--muted); background: var(--surface-2); text-align: left; font-size: .78rem; font-weight: 600; text-transform: none; letter-spacing: 0; }
+  th:first-child { border-radius: var(--control-radius) 0 0 var(--control-radius); }
+  th:last-child { border-radius: 0 var(--control-radius) var(--control-radius) 0; }
+  td, th { padding: .55rem .5rem; border: 0; vertical-align: middle; }
+  td { border-bottom: 1px solid var(--line); }
+  tbody tr:hover td { background: var(--surface-2); }
+  tbody tr.marked td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+  .source-column { width: 23%; }
+  .date-column { width: 15%; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .select-column, .menu-column { width: 2.15rem; }
+  .source-name { color: var(--text-2); font-size: .82rem; overflow-wrap: anywhere; }
+  .entry { display: flex; width: 100%; align-items: center; gap: .65rem; text-align: start; padding: .03rem; }
+  .entry:hover strong { color: var(--primary-text); }
+  .file-glyph.folder-glyph { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary-text); }
+  .file-text { min-width: 0; display: grid; gap: .14rem; }
+  .entry .file-text { flex: 1; }
+  .file-text strong { white-space: normal; font-size: .88rem; font-weight: 650; line-height: 1.32; overflow-wrap: anywhere; }
+  .file-text small, .tile-meta { color: var(--muted); font-size: .79rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10.6rem, 100%), 1fr)); gap: .65rem; padding: 0; margin: 0; list-style: none; }
+  .tiles li { position: relative; min-width: 0; padding: .5rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
+  .tiles li:hover { border-color: var(--line-strong); }
+  .tiles li.marked { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+  .tiles input, .tiles .more { position: absolute; top: .35rem; }
+  .tiles input { left: .35rem; margin: .38rem; }
+  .tiles .more { right: .35rem; }
+  .entry.tile-entry { min-height: 6rem; padding: 1rem .25rem .25rem; flex-direction: column; gap: .5rem; text-align: center; }
+  .tile-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: .55rem; background: var(--surface-2); color: var(--text-2); }
+  .folder-tile .tile-icon { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary-text); }
+  .tile-name { font-size: .88rem; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
+  .tile-meta { display: block; text-align: center; }
+  .status-bar { flex-wrap: wrap; justify-content: space-between; margin-top: .25rem; padding: .75rem .2rem; color: var(--muted); font-size: .82rem; }
   .pages { margin-left: auto; }
-  .inspector { border-left: 1px solid var(--line); }
-  .inspector h2 { margin-bottom: .35rem; }
-  .item-identity { padding: 1rem .35rem .55rem; overflow-wrap: anywhere; }
-  .item-identity h3 { margin-top: .45rem; font-size: 1rem; }
-  .inspector p, dl { font-size: .86rem; }
-  dl { margin: .35rem; overflow-wrap: anywhere; }
-  dt { margin-top: .65rem; color: var(--muted); }
-  dd { margin: .16rem 0 0; }
-  .inspector-actions { display: grid; gap: .4rem; margin: .9rem .35rem; }
+  .inspector { min-width: 0; align-self: start; padding: .7rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-2); }
+  .inspector h2, .item-identity h3 { font-size: .95rem; }
+  .item-identity, .inspector-hint { padding: .85rem .2rem .45rem; overflow-wrap: anywhere; }
+  .item-identity h3 { margin-top: .4rem; }
+  .inspector p, dl { color: var(--muted); font-size: .84rem; line-height: 1.5; }
+  dl { margin: .25rem; overflow-wrap: anywhere; }
+  dt { margin-top: .55rem; }
+  dd { margin: .1rem 0 0; color: var(--text); }
+  .inspector-actions { display: grid; gap: .4rem; margin: .7rem .2rem .2rem; }
   .inspector-actions .button { justify-content: flex-start; white-space: normal; }
-  .inspector-hint { padding: 1rem .35rem; color: var(--muted); }
-  .empty { text-align: center; padding: 2.6rem 1rem; overflow-wrap: anywhere; }
-  .empty h2, .empty h3 { margin-top: .55rem; }
+  .empty { text-align: center; padding: 2.8rem 1rem; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-2); }
+  .empty h2, .empty h3, .empty p { margin-top: .45rem; }
+  .empty p { color: var(--muted); }
   .empty .button { margin-top: .8rem; }
-  .disabled { border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); }
-  .feedback { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .4rem; margin-bottom: .6rem; overflow-wrap: anywhere; }
-  .feedback.error { border-color: var(--danger, #b54345); }
-  .context-menu { position: fixed; z-index: 100; display: grid; min-width: 11rem; max-width: calc(100vw - 1rem); padding: .3rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); color: var(--text); box-shadow: var(--shadow-popover); }
-  .context-menu .tool { justify-content: flex-start; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-  @media (max-width: 1080px) {
-    .browser.with-inspector { grid-template-columns: 10rem minmax(0, 1fr); }
-    .browser { grid-template-columns: 10rem minmax(0, 1fr); }
-    .inspector { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
-  }
+  .feedback { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); margin-bottom: .7rem; overflow-wrap: anywhere; }
+  .feedback.error { border-color: var(--danger); color: var(--danger); background: var(--danger-surface); }
+  .context-menu { position: fixed; z-index: 100; display: grid; min-width: 12rem; max-width: calc(100vw - 1rem); padding: .32rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-popover); }
+  .context-menu .tool { justify-content: flex-start; padding-inline: .6rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 1100px) { .browser.with-inspector { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 850px) { .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent-grid { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); } }
   @media (max-width: 660px) {
-    .address-row { grid-template-columns: auto minmax(0, 1fr); }
-    .search { grid-column: 1 / -1; }
-    .browser, .browser.with-inspector { grid-template-columns: minmax(0, 1fr); }
-    .locations { display: flex; flex-wrap: wrap; gap: .25rem; border-right: 0; border-bottom: 1px solid var(--line); padding: .3rem; }
-    .locations button { width: auto; min-width: 0; max-width: 100%; }
-    .locations h2, .locations p, .date-column, .size-column { display: none; }
+    .source-cards { gap: .5rem; margin-bottom: 1.2rem; }
+    .source-cards button { min-height: 4.7rem; padding: .55rem; gap: .4rem; }
+    .heading { margin-bottom: .95rem; }
+    .search-tools { flex: 1 1 100%; }
+    .library-controls .segments { flex-wrap: wrap; }
+    .source-column, .date-column { display: none; }
     table { table-layout: fixed; }
-    .select-column, .menu-column { width: 2.15rem; box-sizing: border-box; }
-    td, th { padding-inline: .3rem; }
-    .inspector { grid-column: 1; }
+    td, th { padding-inline: .22rem; }
+    .entry { gap: .45rem; }
+    .entry .file-glyph { width: 1.7rem; height: 1.7rem; }
+  }
+  @container files (max-width: 19rem) {
+    .source-cards { grid-template-columns: minmax(0, 1fr); }
+    .source-cards button { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-height: 0; }
+    .source-cards strong { grid-column: 2; grid-row: 1; align-self: center; }
+    .source-cards :global(.source-arrow) { grid-column: 3; }
   }
 </style>

@@ -5,7 +5,7 @@ import {applyBrandIcon} from '../util/branding';
 vi.mock('../api/client',()=>({apiJson:vi.fn(),hasAuthTokens:()=>true}));
 vi.mock('../util/branding',()=>({applyBrandIcon:vi.fn()}));
 let storage:Map<string,string>,style:Map<string,string>,root:{dataset:Record<string,string>;style:Record<string,unknown>};
-const config={branding:{logo_url:'images/org.png'},appearance:{preset:'origin',primary_color:'#006bb8',default_theme:'light'}};
+const config={branding:{logo_url:'images/org.png'},appearance:{preset:'origin',primary_color:'#39458e',default_theme:'light'}};
 beforeEach(()=>{
   vi.clearAllMocks();storage=new Map();style=new Map();
   root={dataset:{},style:{fontSize:'',setProperty:(key:string,value:string)=>style.set(key,value),removeProperty:(key:string)=>style.delete(key),getPropertyValue:(key:string)=>style.get(key)||''}};
