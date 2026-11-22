@@ -91,7 +91,10 @@ async fn authorized(
     ) {
         return Ok(Some(payload.clone()));
     }
-    if matches!(kind, "deployment.updated" | "presence.changed") {
+    if matches!(
+        kind,
+        "deployment.updated" | "presence.changed" | "dashboard.updated"
+    ) {
         return Ok(Some(json!({})));
     }
     if kind == "profile.updated" {

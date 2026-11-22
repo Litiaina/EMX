@@ -92,6 +92,11 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   and private expiring signaling. Membership changes evict participation
   transactionally; older browser sessions cannot alter a replacement. See
   [call-control verification](origin-calls-verification.md), not media qualification.
+- Dashboard configuration, grouped measures, attachment presence, account
+  activity and CSV exports use PostgreSQL. Reports apply current module and
+  field permissions before aggregation. Attachment CSVs identify files by
+  their workspace attachment IDs. CSV exports are limited to 100,000 rows
+  and 32 MiB.
 - A repository-local [compiler/push gate](origin-compiler-quality.md) rejects
   warning-heavy source. Retired SQLite HTTP duplicates are removed and tested
   oracles are test-only. Still-unconnected runtime components keep the gate
@@ -116,7 +121,7 @@ This is a partial business API port, not the complete database/storage swap.
 Native conversations, shared-file transfers and Drive now use PostgreSQL and
 N1 LINK, including resumable uploads, batches, Office versions, metadata copies,
 range reads and scoped sharing. See [Drive verification](origin-drive-verification.md).
-SQLite remains a compiled dependency because imports, reports and other
+SQLite remains a compiled dependency because imports, global search and other
 inherited components still need porting, alongside exercised regression oracles.
 The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
@@ -130,7 +135,7 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Porting remaining inherited SQLite business paths, reports, imports,
+- Porting remaining inherited SQLite business paths, global search, imports,
   backups and updater recovery to PostgreSQL without feature changes.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.

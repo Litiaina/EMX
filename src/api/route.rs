@@ -46,12 +46,7 @@ use crate::origin::workspace::storage_layout::{
 };
 
 use crate::api::backup::{create_backup, download_backup, list_backups, verify_backup};
-use crate::api::dashboard::get_records_revision;
 use crate::api::modules::delete_module;
-use crate::api::reports::{
-    export_report_csv, get_action_rate_report, get_dashboard_config, get_user_performance_report,
-    save_dashboard_config,
-};
 use crate::api::search::global_search;
 use crate::origin::workspace::assets::{
     delete_notification_sound, get_notification_sound, get_notification_sound_info,
@@ -72,6 +67,10 @@ use crate::origin::workspace::conversations::{
     list_channel_files, list_channel_members, list_channels, list_collaboration_people,
     list_messages, mark_channel_read, pin_message, remove_channel_member, search_channel,
     send_message, toggle_message_reaction, unpin_message, update_channel,
+};
+use crate::origin::workspace::dashboard::{
+    export_report_csv, get_action_rate_report, get_dashboard_config, get_records_revision,
+    get_user_performance_report, save_dashboard_config,
 };
 use crate::origin::workspace::live::{get_presence, issue_live_ticket, live_socket};
 use crate::origin::workspace::modules::{

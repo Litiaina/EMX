@@ -553,6 +553,7 @@ fn effective_module_permission_initialized(
         .optional()
 }
 
+#[cfg(test)]
 pub(crate) fn module_can_for_user(
     connection: &rusqlite::Connection,
     module_uid: &str,

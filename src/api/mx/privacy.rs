@@ -61,6 +61,7 @@ pub(crate) fn field_sql(field_alias: &str, record_alias: &str, actor: &str, leve
         literal(actor)
     )
 }
+#[cfg(test)]
 pub(crate) fn scope_sql(scope: &str, record: &str, actor: &str, level: i64) -> String {
     if level == 0 || scope == "module" {
         return "1".into();

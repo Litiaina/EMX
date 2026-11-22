@@ -20,6 +20,9 @@ mod conversation_messages;
 #[cfg(test)]
 mod conversation_tests;
 mod conversations;
+pub(crate) mod dashboard;
+#[cfg(test)]
+mod dashboard_tests;
 pub(crate) mod drive;
 #[cfg(test)]
 mod drive_tests;
@@ -258,6 +261,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
         include_str!("migrations/0023_live_foreground_admission.sql"),
     ),
     (24, include_str!("migrations/0024_calls.sql")),
+    (25, include_str!("migrations/0025_dashboard.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

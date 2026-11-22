@@ -441,6 +441,62 @@ impl Database {
             .fetch_all(&mut *tx)
             .await?;
         let entries=rows.iter().take(limit).map(|r|->Result<Value>{let t:i32=r.try_get("type")?;Ok(if t==0 {json!({"kind":"folder","name":r.try_get::<String,_>("name")?,"prefix":r.try_get::<String,_>("id")?})}else{json!({"kind":"file","file":r.try_get::<sqlx_core::types::Json<Value>,_>("file")?.0})})}).collect::<Result<Vec<_>>>()?;
+        // Resolve labels only from authorized entries already on this page.
+        // Navigation and cursors continue to use the original stable prefixes.
+        let mut records = std::collections::BTreeSet::new();
+        let mut owners = std::collections::BTreeSet::new();
+        for entry in &entries {
+            let path = if entry["kind"] == "folder" {
+                &entry["prefix"]
+            } else {
+                &entry["file"]["folder"]
+            };
+            let mut parts = path.as_str().unwrap_or_default().split('/');
+            match parts.next() {
+                Some("Records") => {
+                    if let Some(uid) = parts.nth(1).filter(|uid| !uid.is_empty()) {
+                        records.insert(uid.to_owned());
+                    }
+                }
+                Some("Drive") => {
+                    if let Some(uid) = parts.next().filter(|uid| !uid.is_empty()) {
+                        owners.insert(uid.to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut labels = serde_json::Map::new();
+        if !records.is_empty() {
+            for row in query("SELECT uid,id FROM mx_workspace.records WHERE uid=ANY($1)")
+                .bind(records.into_iter().collect::<Vec<_>>())
+                .fetch_all(&mut *tx)
+                .await?
+            {
+                labels.insert(
+                    row.try_get("uid")?,
+                    json!(format!("Record #{}", row.try_get::<i64, _>("id")?)),
+                );
+            }
+        }
+        if !owners.is_empty() {
+            for row in query("SELECT uid,name FROM mx_workspace.users WHERE uid=ANY($1)")
+                .bind(owners.into_iter().collect::<Vec<_>>())
+                .fetch_all(&mut *tx)
+                .await?
+            {
+                let uid: String = row.try_get("uid")?;
+                let name: String = row.try_get("name")?;
+                labels.insert(
+                    uid.clone(),
+                    if uid == claims.uid {
+                        json!("My files")
+                    } else {
+                        json!(name)
+                    },
+                );
+            }
+        }
         let next = if rows.len() > limit {
             let r = &rows[limit - 1];
             Some(URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"query":fingerprint,"type":r.try_get::<i32,_>("type")?,"name":r.try_get::<String,_>("name")?,"id":r.try_get::<String,_>("id")?})).map_err(|_|Error::Identity)?))
@@ -449,7 +505,7 @@ impl Database {
         };
         tx.commit().await?;
         Ok(
-            json!({"entries":entries,"next_cursor":next,"scope":a.scope,"can_export":a.can_export,"prefix":q.prefix,"limit":limit}),
+            json!({"entries":entries,"next_cursor":next,"scope":a.scope,"can_export":a.can_export,"prefix":q.prefix,"limit":limit,"labels":labels}),
         )
     }
     pub(crate) async fn pin_browser_files(

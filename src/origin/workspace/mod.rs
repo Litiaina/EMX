@@ -8,6 +8,7 @@ pub(crate) mod calls;
 pub(crate) mod configuration;
 pub(crate) mod conversation_files;
 pub(crate) mod conversations;
+pub(crate) mod dashboard;
 pub(crate) mod drive;
 pub(crate) mod drive_batch;
 pub(crate) mod drive_transfers;
@@ -217,7 +218,17 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
             .strip_prefix("/mx/v1/files/grants/")
             .is_some_and(|s| !s.is_empty() && !s.contains('/'))
             && method == "PUT");
-    let ported = record_ported
+    let dashboard_ported = match path {
+        "/mx/v1/dashboard/config"
+        | "/mx/v1/reports/action-rate"
+        | "/mx/v1/reports/user-performance"
+        | "/mx/v1/reports/export.csv"
+        | "/mx/v1/status/revision" => matches!(method, "GET" | "HEAD"),
+        "/mx/v1/admin/dashboard-config" => method == "PUT",
+        _ => false,
+    };
+    let ported = dashboard_ported
+        || record_ported
         || files_ported
         || drive_ported
         || collaboration_ported

@@ -6,7 +6,6 @@ pub mod backup;
 pub mod books;
 pub mod calls;
 pub mod collaboration;
-pub mod dashboard;
 pub mod deployment;
 pub mod drive;
 pub mod hosting;

@@ -46,19 +46,20 @@ values are not exposed as discovery paths.
 
 ## Everyday use
 
-- Select a source, open folders and use breadcrumbs to navigate. These are
-  virtual business locations, not physical N1 directories.
-- Search file names and visible locations within the selected folder/source.
-  Clear search to return to folder navigation.
-- Select **Include Drive history** for retained versions of accessible Drive
-  items. Current versions are shown by default.
-- Click a file name for a read-only preview. Browser codecs and existing Office
-  conversion/size limits still apply. Unsupported formats remain downloadable.
-  Escape, the close button or an outside click dismisses the preview.
-- Use **Open source** to edit, replace, move, share or delete in the owning
-  workspace. Files intentionally does not bypass those workflows.
-- Select files and choose **Export selected as ZIP**. Navigation/search clears
-  selection so unseen files are not accidentally exported.
+- Choose a location in the left pane. Use Back, Forward, Up and the folder path
+  to navigate between workspace folders.
+- Click once to select an item and inspect it. Double-click or press Enter on
+  the name to open a folder or preview a file. The details pane also offers
+  Open folder or Preview.
+- Right-click an item or use its three-dot button for available actions. To edit
+  or manage a file, open it in Records, Drive or Collaboration from Details.
+- Search within the current location or start from All files. In Drive, enable
+  **Include past Drive versions** to browse previous versions.
+- Select files using checkboxes, Ctrl/Cmd-click or Shift-click, then choose
+  **Export ZIP**. Folder, search and page changes clear the selection.
+- Close a preview with Escape, the close button or by clicking outside it.
+  Browser codecs and Office conversion limits still apply. Download the original
+  when a format cannot be previewed.
 
 Only current published references are discoverable, plus optional Drive history.
 Unfinished uploads, retired assets, deleted records/messages and record-history-

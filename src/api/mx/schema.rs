@@ -1148,18 +1148,6 @@ pub(crate) fn ensure_dynamic_schema(connection: &rusqlite::Connection) -> rusqli
     Ok(())
 }
 
-pub(crate) fn schema_revision_db(connection: &rusqlite::Connection) -> rusqlite::Result<u64> {
-    ensure_dynamic_schema(connection)?;
-
-    let revision: i64 = connection.query_row(
-        "SELECT schema_revision FROM mx_schema_meta WHERE id = 1",
-        [],
-        |row| row.get(0),
-    )?;
-
-    Ok(revision.max(1) as u64)
-}
-
 pub(crate) fn load_module_fields_db(
     connection: &rusqlite::Connection,
     module_uid: &str,

@@ -136,6 +136,7 @@ fn write_audit_batch(
     transaction.commit()
 }
 
+#[cfg(test)]
 pub(crate) fn ensure_audit_schema(
     connection: &rusqlite::Connection,
 ) -> Result<(), rusqlite::Error> {

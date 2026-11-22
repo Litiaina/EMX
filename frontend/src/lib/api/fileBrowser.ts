@@ -7,7 +7,7 @@ export interface BrowserFile {
   record_uid: string | null; module_uid: string | null; drive_uid: string | null; channel_uid: string | null;
 }
 export type BrowserEntry = { kind: 'folder'; name: string; prefix: string } | { kind: 'file'; file: BrowserFile };
-export interface BrowserPage { entries: BrowserEntry[]; next_cursor: string | null; can_export: boolean; scope: FileScope }
+export interface BrowserPage { entries: BrowserEntry[]; next_cursor: string | null; can_export: boolean; scope: FileScope; labels?: Record<string,string> }
 export interface BrowserPolicy { revision: number; enabled: boolean; scope: FileScope; browse_levels: number[]; export_levels: number[] }
 export interface BrowserGrant { can_browse: boolean; can_export: boolean; scope: FileScope }
 export interface BrowserSettings { policy: BrowserPolicy; grants: (BrowserGrant & { user_uid: string; name: string; email: string })[] }
