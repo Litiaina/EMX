@@ -187,10 +187,11 @@ pub(crate) fn validate_catalog(
         ) {
             return Err(fail("INVALID", "Choose a supported workspace view type."));
         }
-        if view.fields.len() > 8 || view.summary_fields.len() > 4 {
+        let field_limit = if view.kind == "records" { 100 } else { 8 };
+        if view.fields.len() > field_limit || view.summary_fields.len() > 4 {
             return Err(fail(
                 "INVALID",
-                "A view may show up to eight card fields and four summary fields.",
+                "A table can show up to 100 fields. Card views allow eight fields and overview views allow four summary fields.",
             ));
         }
         let mut keys = BTreeSet::new();

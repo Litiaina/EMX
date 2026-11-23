@@ -129,6 +129,19 @@ async fn real_postgres_workflow_decisions_queues_replay_and_races() {
             )
             .await;
         }
+        call(
+            &client,
+            &a,
+            Method::PUT,
+            &format!("/mx/v1/modules/{module}/notification-policy"),
+            Some(token),
+            json!({"revision":0,"policy":{
+                "direct_replies":true,"reply_creator":true,"reply_assignee":true,"assignment":true,
+                "decision_creator":true,"review_recipients":"eligible"
+            }}),
+            StatusCode::OK,
+        )
+        .await;
         let path = format!("/mx/v1/modules/{module}");
         let record = call(
             &client,

@@ -34,7 +34,7 @@
   import { windowPieces, mergeWindow, windowAnchor, type RecordViewPosition } from '../util/recordWindow';
   import { recordColumnWidths, snapshotRecordColumns, validColumnSnapshot, type RecordColumnSnapshot } from '../util/recordColumns';
 
-  let { session, accessLevel, moduleUid = '', modulePermission = null, openRecordUid = '', openRequestRevision = 0, focusLinkedAttachments = false, revision = 0, liveMessage = null, recordSingular = 'Record', recordPlural = 'Records',recordSections=[] }: { session: Session; accessLevel: number; moduleUid?: string; modulePermission?: ModulePermission | null; openRecordUid?: string; openRequestRevision?: number; focusLinkedAttachments?: boolean; revision?: number; liveMessage?: LiveMessage | null; recordSingular?: string; recordPlural?: string;recordSections?:RecordSection[] } = $props();
+  let { session, accessLevel, moduleUid = '', modulePermission = null, openRecordUid = '', openRequestRevision = 0, focusLinkedAttachments = false, focusReplyUid = '', revision = 0, liveMessage = null, recordSingular = 'Record', recordPlural = 'Records',recordSections=[],viewColumns=[],viewId='',previewOnly=false }: { session: Session; accessLevel: number; moduleUid?: string; modulePermission?: ModulePermission | null; openRecordUid?: string; openRequestRevision?: number; focusLinkedAttachments?: boolean; focusReplyUid?:string; revision?: number; liveMessage?: LiveMessage | null; recordSingular?: string; recordPlural?: string;recordSections?:RecordSection[];viewColumns?:string[];viewId?:string;previewOnly?:boolean } = $props();
   let schema = $state<SchemaResponse | null>(null);
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let readingOpen = $state(false);
@@ -70,7 +70,6 @@
   let matchMode = $state<'contains' | 'prefix' | 'exact'>('contains');
   let attachmentMode = $state<'with' | 'without' | ''>('');
   let filters = $state<Record<string, string>>({});
-  let selectedKeys = $state<string[]>([]);
   let loading = $state(true); let error = $state('');
   let deletingUid = $state('');
   let rowMenuUid = $state('');
@@ -103,7 +102,11 @@
   const canDelete = $derived(modulePermission ? modulePermission.can_delete : accessLevel <= 1);
   const canAttachments = $derived(modulePermission ? modulePermission.can_attachments : true);
   const eligibleFields = $derived(schema?.fields.filter((field) => field.active && (canAttachments || field.field_type !== 'attachments')).sort((a, b) => a.position - b.position) || []);
-  const visibleFields = $derived(eligibleFields.filter((field) => selectedKeys.includes(field.key)));
+  const defaultColumns = $derived(viewColumns.length ? viewColumns : eligibleFields.filter(field=>field.table_visible).map(field=>field.key));
+  const selectedKeys = $derived([...defaultColumns.filter(key=>!columnOverrides.hidden.includes(key)),...columnOverrides.shown.filter(key=>!defaultColumns.includes(key))]);
+  const visibleFields = $derived(viewColumns.length
+    ? selectedKeys.map(key=>eligibleFields.find(field=>field.key===key)).filter((field):field is (typeof eligibleFields)[number]=>!!field)
+    : eligibleFields.filter(field=>selectedKeys.includes(field.key)));
   const summaryFields = $derived(visibleFields.filter(field => !!field.config.table_summary && field.config.table_summary !== 'none'));
   const searchableFields = $derived(schema?.fields.filter((field) => field.active && field.searchable && field.field_type !== 'attachments').sort((a, b) => a.position - b.position) || []);
   const pinnedRows = $derived([focusedRow, rowMenuUid].filter(Boolean));
@@ -113,8 +116,9 @@
   const renderPieces = $derived(continuous ? windowPieces(rows.map(row=>row.uid),rowHeights,viewportTop,viewportHeight,mobileRows?240:50,pinnedRows)
     : rows.map((row,index)=>({kind:'row' as const,index,key:row.uid})));
 
-  const columnStorageKey = $derived(`mx_record_columns_v3_${moduleUid || 'default'}`);
+  const columnStorageKey = $derived(`mx_record_columns_v3_${moduleUid || 'default'}${viewColumns.length&&viewId?'_'+viewId:''}`);
   onMount(() => {
+    if(previewOnly){void refresh(true);return;}
     try {
       const preferences=JSON.parse(localStorage.getItem(preferenceKey)||'null');
       if(preferences){continuous=preferences.continuous===true;pageSize=[25,50,100,256].includes(preferences.batch)?preferences.batch:50;measuredColumns=preferences.columns||null;}
@@ -124,7 +128,7 @@
         filters=saved.filters;attachmentMode=saved.attachments;page=saved.page||1;
       }
     }catch{/* Storage can be disabled. Browsing remains available. */}
-    try { const saved = JSON.parse(localStorage.getItem(columnStorageKey) || localStorage.getItem('mx_record_columns_v3') || 'null'); if (saved && Array.isArray(saved.shown) && Array.isArray(saved.hidden)) columnOverrides = { shown: saved.shown.filter((key: unknown): key is string => typeof key === 'string'), hidden: saved.hidden.filter((key: unknown): key is string => typeof key === 'string') }; else { const old = JSON.parse(localStorage.getItem('mx_record_columns_v2') || 'null'); if (Array.isArray(old)) legacyColumns = old.filter((key): key is string => typeof key === 'string'); } } catch { /* Use schema defaults. */ }
+    try { const saved = JSON.parse(localStorage.getItem(columnStorageKey) || (!viewColumns.length ? localStorage.getItem('mx_record_columns_v3') : null) || 'null'); if (saved && Array.isArray(saved.shown) && Array.isArray(saved.hidden)) columnOverrides = { shown: saved.shown.filter((key: unknown): key is string => typeof key === 'string'), hidden: saved.hidden.filter((key: unknown): key is string => typeof key === 'string') }; else if (!viewColumns.length) { const old = JSON.parse(localStorage.getItem('mx_record_columns_v2') || 'null'); if (Array.isArray(old)) legacyColumns = old.filter((key): key is string => typeof key === 'string'); } } catch { /* Use schema defaults. */ }
     const closeRowMenu = (event: PointerEvent) => { const target = event.target instanceof Element ? event.target : null; if (!target?.closest('[data-record-actions]')) rowMenuUid = ''; if (!target?.closest('[data-module-import-actions]')) importMenuOpen = false; };
     const closeImportMenuOnFocus = (event: FocusEvent) => { if (importMenuOpen && !(event.target instanceof Element && event.target.closest('[data-module-import-actions]'))) importMenuOpen = false; };
     const closeRowMenuWithKeyboard = (event: KeyboardEvent) => { if (event.key === 'Escape' && rowMenuUid) { event.preventDefault(); closeRowMenuAndFocus(); } if (event.key === 'Escape' && importMenuOpen) { event.preventDefault(); closeImportMenuAndFocus(); } };
@@ -278,7 +282,7 @@
     if(lastAnchor&&tableViewport&&Math.abs(tableViewport.scrollTop-anchorScrollTop)<1&&Math.abs(tableViewport.scrollLeft-anchorScrollLeft)<1)return lastAnchor;
     return currentAnchor();
   }
-  function rememberPosition() { const anchor=currentAnchor();if(anchor)try{sessionStorage.setItem(positionKey,JSON.stringify(anchor));}catch{/* Best effort view state; never record data. */} }
+  function rememberPosition() { if(previewOnly)return;const anchor=currentAnchor();if(anchor)try{sessionStorage.setItem(positionKey,JSON.stringify(anchor));}catch{/* Best effort view state; never record data. */} }
   async function restoreAnchor(anchor?: RecordViewPosition) {
     if(!tableViewport || !anchor)return;
     restoringAnchor=anchor;const epoch=++restoreEpoch;
@@ -397,14 +401,13 @@
         if (sortBy && !nextSchema.fields.some(field => field.key === sortBy && field.active && field.sortable)
           && !nextSchema.system_fields.some(field => field.key === sortBy)) sortBy = '';
         const allowed = new Set(schema.fields.filter((field) => field.active).map((field) => field.key));
-        const defaults = schema.fields.filter((field) => field.active && field.table_visible).sort((a, b) => a.position - b.position).map((field) => field.key);
+        const defaults = defaultColumns;
         columnOverrides = { shown: columnOverrides.shown.filter((key) => allowed.has(key)), hidden: columnOverrides.hidden.filter((key) => allowed.has(key)) };
         if (legacyColumns) {
           const selected = legacyColumns.filter((key) => allowed.has(key));
           columnOverrides = { shown: selected.filter((key) => !defaults.includes(key)), hidden: defaults.filter((key) => !selected.includes(key)) };
           legacyColumns = null; localStorage.removeItem('mx_record_columns_v2'); saveColumnOverrides();
         }
-        selectedKeys = [...defaults.filter((key) => !columnOverrides.hidden.includes(key)), ...columnOverrides.shown.filter((key) => !defaults.includes(key))];
       }
       const sameQuery=anchor && JSON.stringify([anchor.search,anchor.sortBy,anchor.sortDir,anchor.match,anchor.filters,anchor.attachments])===JSON.stringify([search,sortBy,sortDir,matchMode,$state.snapshot(filters),attachmentMode]);
       if(destroyed||pageLeaving||controller.signal.aborted)return;
@@ -482,13 +485,12 @@
   async function goToPage(event: SubmitEvent) { event.preventDefault(); page = Math.min(Math.max(1, Number(pageInput) || 1), Math.max(1, pages)); await refresh(); }
   function saveColumnOverrides() { localStorage.setItem(columnStorageKey, JSON.stringify(columnOverrides)); }
   function toggleColumn(key: string, checked: boolean) {
-    const defaultVisible = schema?.fields.find((field) => field.key === key)?.table_visible === true;
-    selectedKeys = checked ? [...selectedKeys.filter((item) => item !== key), key] : selectedKeys.filter((item) => item !== key);
+    const defaultVisible = defaultColumns.includes(key);
     if (defaultVisible) columnOverrides = { shown: columnOverrides.shown.filter((item) => item !== key), hidden: checked ? columnOverrides.hidden.filter((item) => item !== key) : [...columnOverrides.hidden.filter((item) => item !== key), key] };
     else columnOverrides = { hidden: columnOverrides.hidden.filter((item) => item !== key), shown: checked ? [...columnOverrides.shown.filter((item) => item !== key), key] : columnOverrides.shown.filter((item) => item !== key) };
     saveColumnOverrides();
   }
-  function resetColumns() { columnOverrides = { shown: [], hidden: [] }; selectedKeys = eligibleFields.filter((field) => field.table_visible).map((field) => field.key); saveColumnOverrides(); }
+  function resetColumns() { columnOverrides = { shown: [], hidden: [] }; saveColumnOverrides(); }
   async function changePageSize() { page = 1; await refresh(); }
   async function clearFilters() { filters = {}; search = ''; attachmentMode = ''; sortBy = ''; sortDir = 'asc'; page = 1; await refresh(); }
   function openRecord(row: MxRecord, attachments = false, edit = false) { if (deletedRecordUids.has(row.uid)) return;recordOpenSequence++;editorAnchor=currentAnchor();rememberPosition(); editorChanges=null;rowMenuUid = ''; focusAttachments = attachments; editorWritable = edit && canUpdate; editor = row; }
@@ -604,7 +606,7 @@
   </div>
 {/if}
 
-{#if editor !== undefined && schema}<RecordEditor {schema} {moduleUid} {recordSections} record={editor} initialChanges={editorChanges} canWrite={editor === null ? canCreate : editorWritable && canUpdate} canDelete={editorWritable && canDelete} {canAttachments} allowEdit={editor !== null && canUpdate} {liveMessage} {focusAttachments} recordLabel={recordSingular} onEdit={() => editorWritable = true} onClose={closeEditor} onSaved={() => refresh(true)} />{/if}
+{#if editor !== undefined && schema}<RecordEditor {schema} {moduleUid} {recordSections} record={editor} initialChanges={editorChanges} canWrite={editor === null ? canCreate : editorWritable && canUpdate} canDelete={editorWritable && canDelete} {canAttachments} allowEdit={editor !== null && canUpdate} {liveMessage} {focusAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={recordSingular} onEdit={() => editorWritable = true} onClose={closeEditor} onSaved={() => refresh(true)} />{/if}
 
 {#if readingOpen && schema}<ModuleReadingDialog {moduleUid} moduleName={recordPlural} fields={eligibleFields} onSaved={preferences => $readingPreferences = preferences} onClose={() => readingOpen = false}/>{/if}
 {#if sendRecord}<SendRecordDialog recordUid={sendRecord.uid} recordLabel={recordTitle(sendRecord)} onClose={() => sendRecord = null}/>{/if}

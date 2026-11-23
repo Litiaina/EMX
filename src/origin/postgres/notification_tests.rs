@@ -78,14 +78,66 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
         query("INSERT INTO mx_workspace.module_account_permissions(module_uid,user_uid,can_read,can_update,updated_at) VALUES($1,$2,true,true,0)").bind(module).bind(u.try_get::<String,_>("uid").unwrap()).execute(&db.pool).await.unwrap();
     }
     let muted = users[1].try_get::<String, _>("uid").unwrap();
-    query("INSERT INTO mx_workspace.user_preferences(user_uid,revision,preferences,updated_at) VALUES($1,1,$2,0)").bind(&muted).bind(Json(json!({"notifications":{"record_created":false}}))).execute(&db.pool).await.unwrap();
+    query("INSERT INTO mx_workspace.user_preferences(user_uid,revision,preferences,updated_at) VALUES($1,1,$2,0)").bind(&muted).bind(Json(json!({"notifications":{"mentions":false}}))).execute(&db.pool).await.unwrap();
+    for (key, label, kind, config) in [
+        (
+            "reference",
+            "Request number",
+            "auto_number",
+            json!({"prefix":"REQ-","padding":4}),
+        ),
+        (
+            "private_note",
+            "Private note",
+            "text",
+            json!({"access_scope":"administrators"}),
+        ),
+    ] {
+        call(
+            &c,
+            &base,
+            Method::POST,
+            &format!("/mx/v1/admin/modules/{module}/fields"),
+            Some(at),
+            json!({"label":label,"key":key,"field_type":kind,"searchable":true,"config":config}),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+    let policy_path = format!("/mx/v1/modules/{module}/notification-policy");
+    let policy = json!({
+        "revision":0,
+        "policy":{"direct_replies":true,"reply_creator":true,"reply_assignee":true,
+                  "assignment":false,"decision_creator":true,"review_recipients":"assigned"}
+    });
+    let saved = call(
+        &c,
+        &base,
+        Method::PUT,
+        &policy_path,
+        Some(at),
+        policy.clone(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(saved["revision"], 1);
+    call(
+        &c,
+        &base,
+        Method::PUT,
+        &policy_path,
+        Some(at),
+        policy,
+        StatusCode::CONFLICT,
+    )
+    .await;
     let r = call(
         &c,
         &base,
         Method::POST,
         &format!("/mx/v1/modules/{module}/records"),
         Some(at),
-        json!({"values":{}}),
+        json!({"values":{"private_note":"SECRET-FOR-INBOX"}}),
         StatusCode::CREATED,
     )
     .await;
@@ -96,7 +148,53 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
         .unwrap()
         .try_get("n")
         .unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(
+        count, 0,
+        "ordinary record updates must never populate the inbox"
+    );
+    let reader_uid = users[0].try_get::<String, _>("uid").unwrap();
+    let discussion = format!("/mx/v1/modules/{module}/records/{record}/discussion");
+    call(
+        &c,
+        &base,
+        Method::PUT,
+        &format!("{discussion}/assignment"),
+        Some(at),
+        json!({"revision":0,"assignee_uid":reader_uid}),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(
+        !db.deliver_notification_batch().await.unwrap(),
+        "assignment alerts were turned off"
+    );
+    let reply_uid = uuid::Uuid::new_v4();
+    let entry = json!({"operation_uid":reply_uid,"body":"First response","mention_uid":muted});
+    let saved = call(
+        &c,
+        &base,
+        Method::POST,
+        &discussion,
+        Some(at),
+        entry.clone(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(saved["uid"], reply_uid.to_string());
+    assert_eq!(
+        call(
+            &c,
+            &base,
+            Method::POST,
+            &discussion,
+            Some(at),
+            entry,
+            StatusCode::OK
+        )
+        .await["replayed"],
+        true
+    );
+
     // A last-event failure rolls back inbox writes, watermarks AND job progress.
     sqlx_core::raw_sql::raw_sql("CREATE FUNCTION mx_workspace.fail_inbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.kind='notification.created' THEN RAISE EXCEPTION 'fixture last step' USING ERRCODE='23514'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_inbox BEFORE INSERT ON mx_workspace.events FOR EACH ROW EXECUTE FUNCTION mx_workspace.fail_inbox();").execute(&owner.pool).await.unwrap();
     assert!(other.deliver_notification_batch().await.is_err());
@@ -140,7 +238,7 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
             .unwrap()
             .try_get::<i64, _>("n")
             .unwrap(),
-        2
+        1
     );
     let reader = login(
         &c,
@@ -164,6 +262,51 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
     .await;
     assert_eq!(inbox["unread"], 1);
     assert_eq!(inbox["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(inbox["notifications"][0]["kind"], "record.reply");
+    assert_eq!(inbox["notifications"][0]["record_label"], "REQ-0001");
+    assert_eq!(
+        inbox["notifications"][0]["data"]["reply_uid"],
+        reply_uid.to_string()
+    );
+    for (term, count) in [
+        ("req-0001", 1),
+        ("Administrator", 1),
+        ("SECRET-FOR-INBOX", 0),
+    ] {
+        let found = call(
+            &c,
+            &base,
+            Method::GET,
+            &format!("/mx/v1/notifications?q={term}&category=replies&module_uid={module}"),
+            Some(rt),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(found["notifications"].as_array().unwrap().len(), count);
+    }
+    let thread = call(
+        &c,
+        &base,
+        Method::GET,
+        &format!("{discussion}?focus={reply_uid}"),
+        Some(rt),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(thread["anchored"], true);
+    assert_eq!(thread["replies"][0]["body"], "First response");
+    call(
+        &c,
+        &base,
+        Method::GET,
+        &policy_path,
+        Some(rt),
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     let notice = inbox["notifications"][0]["uid"].as_str().unwrap();
     // Another account cannot acknowledge a private notice.
     call(
@@ -176,7 +319,6 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
         StatusCode::NOT_FOUND,
     )
     .await;
-    let reader_uid = users[0].try_get::<String, _>("uid").unwrap();
     query("UPDATE mx_workspace.module_account_permissions SET can_read=false WHERE user_uid=$1")
         .bind(&reader_uid)
         .execute(&db.pool)
@@ -268,8 +410,7 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
         .await["notifications"],
         json!([])
     );
-    // A 130-recipient job spans three bounded batches. A successful first slice
-    // must survive replacement of the delivering application instance.
+    // Targeted work stays bounded and survives application replacement.
     query("UPDATE mx_workspace.modules SET config='{}' WHERE uid=$1")
         .bind(module)
         .execute(&db.pool)
@@ -277,18 +418,15 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
         .unwrap();
     query("INSERT INTO mx_workspace.users(uid,email,password_hash,name,created_at,access_level) SELECT 'fanout-'||lpad(n::text,4,'0'),'fanout-'||n||'@inbox.test',u.password_hash,'Synthetic recipient',0,2 FROM generate_series(1,130) n CROSS JOIN LATERAL (SELECT password_hash FROM mx_workspace.users WHERE access_level=0 LIMIT 1) u").execute(&db.pool).await.unwrap();
     query("INSERT INTO mx_workspace.module_account_permissions(module_uid,user_uid,can_read,updated_at) SELECT $1,uid,true,0 FROM mx_workspace.users WHERE uid LIKE 'fanout-%'").bind(module).execute(&db.pool).await.unwrap();
-    let source = uuid::Uuid::new_v4();
-    query("INSERT INTO mx_workspace.events(event_uid,actor_uid,kind,payload,created_at) VALUES($1,$2,'record.updated',$3,1)").bind(source).bind(&reader_uid).bind(Json(json!({"module_uid":module,"record_uid":record}))).execute(&db.pool).await.unwrap();
+    query("INSERT INTO mx_workspace.events(event_uid,recipient_uid,kind,payload,created_at)
+           SELECT gen_random_uuid(),uid,'notification.queued',jsonb_set($1::jsonb,'{recipient_uid}',to_jsonb(uid)),1
+           FROM mx_workspace.users WHERE uid LIKE 'fanout-%'")
+        .bind(Json(json!(direct))).execute(&db.pool).await.unwrap();
     assert!(db.deliver_notification_batch().await.unwrap());
     assert_eq!(
-        query("SELECT count(*) AS n FROM mx_workspace.notifications WHERE source_event=$1")
-            .bind(source)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap()
-            .try_get::<i64, _>("n")
-            .unwrap(),
-        64
+        query("SELECT count(*) AS n FROM mx_workspace.notifications WHERE recipient_uid LIKE 'fanout-%'")
+            .fetch_one(&db.pool).await.unwrap().try_get::<i64, _>("n").unwrap(),
+        8
     );
     // Reopen the repository; no local hub or worker memory is required.
     let reopened = Database::connect(&runtime()).await.unwrap();
@@ -303,7 +441,7 @@ async fn real_postgres_notifications_delivery_permissions_replay_and_recovery() 
     for w in work {
         w.await.unwrap();
     }
-    assert_eq!(query("SELECT count(*) AS n FROM mx_workspace.notifications WHERE source_event=$1 AND recipient_uid LIKE 'fanout-%'").bind(source).fetch_one(&db.pool).await.unwrap().try_get::<i64,_>("n").unwrap(),130);
+    assert_eq!(query("SELECT count(*) AS n FROM mx_workspace.notifications WHERE recipient_uid LIKE 'fanout-%'").fetch_one(&db.pool).await.unwrap().try_get::<i64,_>("n").unwrap(),130);
     assert!(!reopened.deliver_notification_batch().await.unwrap());
     // A malformed job stays inspectable, with backoff; a healthy job behind it
     // still delivers. A single bad row must not stall the entire organization.

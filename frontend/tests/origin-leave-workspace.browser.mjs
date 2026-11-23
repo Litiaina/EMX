@@ -109,10 +109,47 @@ try{
   await admin.getByRole('button',{name:'Save process',exact:true}).click();
   await admin.getByText(/Process saved and enabled/).waitFor();
   const navigation=admin.getByRole('navigation',{name:'Module configuration sections'});
+  await navigation.getByRole('button',{name:'Notifications',exact:true}).click();
+  const activePolicy=admin.getByRole('region',{name:'Module notifications'});
+  await activePolicy.getByRole('checkbox',{name:'The person assigned to the record',exact:true}).uncheck();
+  await activePolicy.getByRole('button',{name:'Save notifications',exact:true}).click();
+  await activePolicy.getByText('Notification settings saved.',{exact:true}).waitFor();
+  await admin.screenshot({path:join(artifacts,'module-notifications.png')});
+
   await navigation.getByRole('button',{name:'Views & layout',exact:true}).click();
-  await admin.getByRole('combobox',{name:'Starting layout'}).selectOption('leave');
-  await admin.getByRole('button',{name:'Use starting layout',exact:true}).click();
-  await admin.getByRole('button',{name:'Save workspace layout',exact:true}).click();
+  const builder=admin.getByRole('region',{name:'Module layout builder'});
+  const preview=builder.locator('.preview-surface');
+  const viewName=builder.getByRole('textbox',{name:'View name',exact:true});
+  await builder.getByRole('button',{name:/^Collect information in a form/}).click();
+  await viewName.fill('New request');
+  await preview.locator('h2').filter({hasText:'New request'}).waitFor();
+  await builder.getByRole('button',{name:'Add another screen',exact:true}).click();
+  await builder.getByRole('button',{name:/^List records in a table/}).click();
+  await viewName.fill('Request history');
+  await builder.getByRole('button',{name:'Add another screen',exact:true}).click();
+  await builder.getByRole('button',{name:/^Give reviewers an approval queue/}).click();
+  await viewName.fill('Approvals');
+  await builder.getByRole('button',{name:'Move Approvals earlier',exact:true}).click();
+  await builder.getByRole('button',{name:/Next: choose what to show/}).click();
+  await builder.getByRole('list',{name:'Screens in this module'}).getByRole('button',{name:'Request history',exact:true}).click();
+  for(const field of ['Request title','Start date','Requested days']){
+    await builder.getByRole('checkbox',{name:field,exact:true}).check();
+  }
+  await builder.getByRole('button',{name:'Move Requested days earlier',exact:true}).click();
+  await preview.locator('.records-table thead th').filter({hasText:'Requested days'}).waitFor();
+  const order=await preview.locator('.records-table thead th').allTextContents();
+  assert.ok(order.join(' ').indexOf('Requested days')<order.join(' ').indexOf('Start date'));
+  await builder.getByRole('button',{name:/^New request/}).click();
+  await builder.getByRole('button',{name:'Add a section',exact:true}).click();
+  const section=builder.getByRole('group',{name:'New section',exact:true});
+  await section.getByRole('checkbox',{name:'Start date',exact:true}).check();
+  await section.getByRole('checkbox',{name:'End date',exact:true}).check();
+  await section.getByRole('textbox',{name:'Section name',exact:true}).fill('Request dates');
+  await preview.locator('h3').filter({hasText:'Request dates'}).waitFor();
+  assert.equal((await call(base+'/workspace',{actor:'requester'})).revision,0,'Preview never persists a draft');
+  await builder.getByRole('button',{name:/Next: preview & save/}).click();
+  await admin.screenshot({path:join(artifacts,'layout-builder.png')});
+  await builder.getByRole('button',{name:'Save workspace layout',exact:true}).click();
   await admin.getByText('Workspace saved for Time off requests.',{exact:true}).waitFor();
   const savedLayout=await call(base+'/workspace',{actor:'requester'});
   assert.deepEqual(savedLayout.layout.views.map(view=>view.kind),['form','queue','records']);
@@ -201,8 +238,54 @@ try{
   await reader.getByRole('region',{name:'Approvals',exact:true}).getByText('Granted',{exact:true}).last().waitFor();
   await call(base+'/records',{actor:'reader',method:'POST',data:{values:{title:'Denied test'}},status:403});
 
+  const records=await call(base+'/records',{actor:'admin'});
+  const recordUid=records.data.find(row=>row.values.title==='Example annual leave').uid;
+  const recordUrl=origin.href+moduleHash+'?record='+recordUid;
+  await requester.goto(origin.href+'#dashboard?inbox=1');
+  const inbox=requester.getByRole('region',{name:'My inbox',exact:true});
+  await inbox.waitFor();
+  await inbox.getByRole('searchbox',{name:'Search notifications',exact:true}).fill('example ANNUAL');
+  await inbox.getByRole('button',{name:'Search',exact:true}).click();
+
+  // Route an assignment and a reply through the UI. Only the creator should
+  // receive the reply because the administrator disabled assignee reply alerts.
+  await admin.goto(recordUrl);
+  const details=admin.locator('.record-dialog');
+  await details.getByRole('button',{name:'Discussion',exact:true}).click();
+  const discussion=details.getByRole('region',{name:'Discussion',exact:true});
+  await discussion.getByRole('button',{name:'Assign record',exact:true}).click();
+  await discussion.getByRole('button',{name:'manager',exact:true}).click();
+  await discussion.getByText('Assignment saved.',{exact:true}).waitFor();
+  await discussion.getByRole('textbox',{name:'Write a reply',exact:true}).fill('Please include the confirmation number.');
+  await discussion.getByRole('button',{name:'Post reply',exact:true}).click();
+  await discussion.getByText('Reply posted.',{exact:true}).waitFor();
+  const replyNotice=inbox.getByRole('button',{name:/New reply on your record/});
+  await replyNotice.waitFor();
+  await requester.screenshot({path:join(artifacts,'personal-inbox.png')});
+  await replyNotice.click();
+  await requester.locator('[data-focused-reply="true"]').getByText('Please include the confirmation number.',{exact:true}).waitFor();
+
+  const managerInbox=await call('/mx/v1/notifications',{actor:'manager'});
+  assert.ok(managerInbox.notifications.some(item=>item.kind==='record.assigned'&&item.target_uid===recordUid));
+  assert.ok(managerInbox.notifications.every(item=>item.kind!=='record.reply'));
+  const readerInbox=await call('/mx/v1/notifications',{actor:'reader'});
+  assert.ok(readerInbox.notifications.every(item=>item.target_uid!==recordUid));
+  await requester.goto(origin.href+'#dashboard?inbox=1');
+  await inbox.getByRole('searchbox',{name:'Search notifications',exact:true}).fill('Example annual');
+  await inbox.getByRole('button',{name:'Search',exact:true}).click();
+  await replyNotice.waitFor();
+  assert.equal(await replyNotice.locator('.notification-item-meta i').count(),0,'Read replies are searchable');
+  // Prove the live inbox is quiet for ordinary changes.
+  const before=await call('/mx/v1/notifications',{actor:'requester'});
+  const latest=await call(base+'/records/'+recordUid,{actor:'admin'});
+  await call(base+'/records/'+recordUid,{actor:'admin',method:'PATCH',data:{base_revision:latest.revision,changes:{reason:'Ordinary correction'}}});
+  assert.equal((await call('/mx/v1/notifications',{actor:'requester'})).notifications.length,before.notifications.length);
+
   assert.deepEqual(errors,[]);
-  console.log(`${engine}: guided setup, staff search, conditional form, queued-file retention, three-stage approval, history and create denial passed against PostgreSQL`);
+  for(const context of browser.contexts())await context.close();
+  await browser.close();
+  browser=undefined;
+  console.log(`${engine}: manual layout with live preview, staff search, conditional form, three-stage approval, targeted live inbox, search and deep link passed against PostgreSQL`);
 }catch(error){
   for(const [i,context] of (browser?.contexts()||[]).entries()){
     for(const [j,page] of context.pages().entries()){

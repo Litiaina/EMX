@@ -33,6 +33,7 @@
   import CollaborationCall from './CollaborationCall.svelte';
   import SeminarCall from './SeminarCall.svelte';
   import DashboardView from './DashboardView.svelte';
+  import NotificationCenter from './NotificationCenter.svelte';
   import DisplaySettingsDialog from './DisplaySettingsDialog.svelte';
   import NotificationKindIcon from './NotificationKindIcon.svelte';
   import ModuleWorkspace from './ModuleWorkspace.svelte';
@@ -94,6 +95,8 @@
   let selectedModuleUid = $state('mx-default-records');
   let linkedRecordUid = $state('');
   let linkedRecordFocusAttachments = $state(false);
+  let linkedReplyUid = $state('');
+  let showInbox = $state(false);
   let linkedRecordRequestRevision = $state(0);
   let linkedChannelUid = $state('');
   let linkedDriveItemUid = $state('');
@@ -179,10 +182,13 @@
   }
 
   function selectModuleFromHash() {
+    const [page, queryText] = location.hash.replace(/^#\/?/, '').split('?');
+    showInbox = page === 'dashboard' && new URLSearchParams(queryText || '').get('inbox') === '1';
     const match = location.hash.match(/^#\/?module\/([^/?#]+)/);
     if (!match) {
       linkedRecordUid = '';
       linkedRecordFocusAttachments = false;
+      linkedReplyUid = '';
       const raw = location.hash.replace(/^#\/?/, '');
       linkedChannelUid = raw.split('?')[0] === 'collaboration' ? new URLSearchParams(raw.split('?')[1] || '').get('channel') || '' : '';
       linkedDriveItemUid = raw.split('?')[0] === 'drive' ? new URLSearchParams(raw.split('?')[1] || '').get('item') || '' : '';
@@ -196,6 +202,7 @@
     const parameters = new URLSearchParams(query);
     linkedRecordUid = parameters.get('record') || '';
     linkedRecordFocusAttachments = parameters.get('attachments') === '1';
+    linkedReplyUid = parameters.get('reply') || '';
   }
 
   $effect(() => {
@@ -225,6 +232,10 @@
     if(disposed||pageLeaving)return;
     if(message.type.startsWith('file.browser_')){void refreshFilesAccess();filesRevision++;return;}
     if(message.type==='module.access.changed'){void refreshFilesAccess();filesRevision++;}
+    if(message.type.startsWith('module.')||message.type.startsWith('schema.')||message.type==='record.deleted'||message.type==='record.restored'){
+      notificationRevision+=1;
+      void refreshUnreadCount();
+    }
     if (message.type === 'notification.created' || message.type.startsWith('notification.')) {
       notificationRevision += 1;
       if (message.type === 'notification.created') announceNotification(message);
@@ -247,6 +258,7 @@
       resynchronize();
       return;
     }
+    if(message.type==='record.discussion.changed'){lastRecordEvent=message;return;}
     if (message.type.startsWith('record.') || message.type.startsWith('attachment.') || message.type.startsWith('schema.')) { recordRevision += 1; lastRecordEvent = message; }
     if (message.type.startsWith('record.') || message.type.startsWith('attachment.') || message.type === 'dashboard.updated') dashboardRevision += 1;
     if (message.type === 'deployment.updated') void onDeploymentChanged();
@@ -492,16 +504,18 @@
   }
   function openNotification(item: MxNotification) {
     dismissToast(item.uid);
-    if (!item.read_at) { item.read_at = Date.now(); unreadNotifications = Math.max(0, unreadNotifications - 1); notificationRevision += 1; void markNotificationRead(item.uid); }
+    if (!item.read_at) { item.read_at = Date.now(); unreadNotifications = Math.max(0, unreadNotifications - 1); notificationRevision += 1; void markNotificationRead(item.uid).catch(()=>void refreshUnreadCount()); }
     const recordIntent = recordNotificationIntent(item);
     if (recordIntent) {
       selectedModuleUid = recordIntent.moduleUid;
       linkedRecordUid = recordIntent.recordUid;
       linkedRecordFocusAttachments = recordIntent.focusAttachments;
+      const data = item.data;
+      linkedReplyUid = data && typeof data==='object' && !Array.isArray(data) && typeof data.reply_uid==='string' ? data.reply_uid : '';
       linkedRecordRequestRevision += 1;
       view = 'records';
       mobileOpen = false;
-      location.hash = `module/${encodeURIComponent(recordIntent.moduleUid)}?record=${encodeURIComponent(recordIntent.recordUid)}${recordIntent.focusAttachments ? '&attachments=1' : ''}`;
+      location.hash = `module/${encodeURIComponent(recordIntent.moduleUid)}?record=${encodeURIComponent(recordIntent.recordUid)}${recordIntent.focusAttachments ? '&attachments=1' : ''}${linkedReplyUid ? '&reply='+encodeURIComponent(linkedReplyUid) : ''}`;
     }
     else if (item.target_type === 'channel' && item.target_uid) location.hash = `collaboration?channel=${encodeURIComponent(item.target_uid)}`;
     else if (item.module_uid) location.hash = `module/${encodeURIComponent(item.module_uid)}`;
@@ -669,8 +683,10 @@
   <main class="main-stage">
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
-    {#if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} />
-    {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
+    {#if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications}>
+      {#snippet inbox()}<NotificationCenter embedded revision={notificationRevision} {modules} onOpen={openNotification} onUnread={count=>unreadNotifications=count}/>{/snippet}
+    </DashboardView>
+    {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} focusReplyUid={linkedReplyUid} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
     {:else if view === 'records'}<section class="panel module-access-empty">
       {#if session.access_level === 0}
         <h2>Create your first module</h2><p>This workspace starts empty. Define your own modules and fields before entering records.</p>

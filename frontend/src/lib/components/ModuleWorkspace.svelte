@@ -3,7 +3,7 @@
  import type {ModuleDefinition,ModulePermission,MxRecord,SchemaResponse} from '../api/domain';
  import type {Session} from '../api/types';
  import type {LiveMessage} from '../live/client';
- import {loadModuleWorkspace,type ModuleWorkspaceConfiguration,type ModuleView} from '../api/moduleViews';
+ import {loadModuleWorkspace,type ModuleLayout,type ModuleWorkspaceConfiguration,type ModuleView} from '../api/moduleViews';
  import {getRecord,loadModuleSchema} from '../api/workspace';
  import RecordsView from './RecordsView.svelte';
  import RecordEditor from './RecordEditor.svelte';
@@ -22,25 +22,27 @@
  import Settings2 from '@lucide/svelte/icons/settings-2';
  import Plus from '@lucide/svelte/icons/plus';
  import Info from '@lucide/svelte/icons/info';
- let {session,module,modulePermission=null,openRecordUid='',openRequestRevision=0,focusLinkedAttachments=false,revision=0,liveMessage=null}:{session:Session;module:ModuleDefinition;modulePermission?:ModulePermission|null;openRecordUid?:string;openRequestRevision?:number;focusLinkedAttachments?:boolean;revision?:number;liveMessage?:LiveMessage|null}=$props();
+ let {session,module,modulePermission=null,openRecordUid='',openRequestRevision=0,focusLinkedAttachments=false,focusReplyUid='',revision=0,liveMessage=null,preview}:{session:Session;module:ModuleDefinition;modulePermission?:ModulePermission|null;openRecordUid?:string;openRequestRevision?:number;focusLinkedAttachments?:boolean;focusReplyUid?:string;revision?:number;liveMessage?:LiveMessage|null;preview?:{layout:ModuleLayout;viewId:string;schema:SchemaResponse}}=$props();
  const reading=getContext<Writable<ModuleReadingMap>>(moduleReadingContext)||writable<ModuleReadingMap>({});
- let configuration=$state<ModuleWorkspaceConfiguration|null>(null);let schema=$state<SchemaResponse|null>(null);let loading=$state(true);let error=$state('');let selected=$state('');let editor=$state<MxRecord|null|undefined>(undefined);let editing=$state(false);let importer=$state(false);let readingOpen=$state(false);let recordRevision=$state(0);
+ let configuration=$state<ModuleWorkspaceConfiguration|null>(null);let savedSchema=$state<SchemaResponse|null>(null);let loading=$state(true);let error=$state('');let selected=$state('');let editor=$state<MxRecord|null|undefined>(undefined);let editing=$state(false);let importer=$state(false);let readingOpen=$state(false);let recordRevision=$state(0);
  let descriptionOpen=$state(false);
  let openedForms=$state<string[]>([]);
  let savedForms=$state<Record<string,string>>({});
  let savedFormActions=$state<Record<string,HTMLButtonElement>>({});
  let controller:AbortController|undefined;let sequence=0;let dead=false;let editorSequence=0;let linked='';let linkedRequest=-1;let lastLayoutEvent:LiveMessage|null=null;
- const active=$derived(configuration?.layout.views.find(v=>v.id===selected)||configuration?.layout.views.find(v=>v.id===configuration?.layout.default_view)||configuration?.layout.views[0]||null);
+ const layout=$derived(preview?.layout||configuration?.layout);
+ const schema=$derived(preview?.schema||savedSchema);
+ const active=$derived(layout?.views.find(v=>v.id===(preview?.viewId||selected))||layout?.views.find(v=>v.id===layout?.default_view)||layout?.views[0]||null);
  const canCreate=$derived(modulePermission?.can_create??session.access_level<=2);const canUpdate=$derived(modulePermission?.can_update??session.access_level<=2);const canDelete=$derived(modulePermission?.can_delete??session.access_level<=1);const canAttachments=$derived(modulePermission?.can_attachments??true);
  const fields=$derived(schema?.fields.filter(f=>f.active&&(!['administrators'].includes(String(f.config.access_scope))||session.access_level===0))||[]);
- $effect(()=>{module.uid;untrack(()=>void load());});
+ $effect(()=>{module.uid;if(!preview)untrack(()=>void load());});
  $effect(()=>{
   if(active?.kind==='form'&&!openedForms.includes(active.id))openedForms.push(active.id);
  });
  $effect(()=>{const message=liveMessage;untrack(()=>{if(message&&message!==lastLayoutEvent&&(message.type.startsWith('module.')||message.type.startsWith('schema.'))){lastLayoutEvent=message;void load();}});});
  $effect(()=>{const uid=openRecordUid;const request=openRequestRevision;if(!uid){linked='';linkedRequest=-1;}else if(configuration?.layout.views.length&&active&&active.kind!=='records'&&(uid!==linked||request!==linkedRequest)){linked=uid;linkedRequest=request;untrack(()=>void open(uid));}});
  onDestroy(()=>{dead=true;sequence++;editorSequence++;controller?.abort();});
- async function load(){controller?.abort();const request=new AbortController();controller=request;const current=++sequence;loading=true;error='';try{const [config,structure]=await Promise.all([loadModuleWorkspace(module.uid,request.signal),loadModuleSchema(module.uid,request.signal)]);if(dead||current!==sequence)return;configuration=config;schema=structure;if(!selected)selected=config.layout.default_view;else if(!config.layout.views.some(v=>v.id===selected))selected=config.layout.default_view;}catch(e){if(!request.signal.aborted&&!dead)error=e instanceof Error?e.message:String(e);}finally{if(current===sequence)loading=false;}}
+ async function load(){controller?.abort();const request=new AbortController();controller=request;const current=++sequence;loading=true;error='';try{const [config,structure]=await Promise.all([loadModuleWorkspace(module.uid,request.signal),loadModuleSchema(module.uid,request.signal)]);if(dead||current!==sequence)return;configuration=config;savedSchema=structure;if(!selected)selected=config.layout.default_view;else if(!config.layout.views.some(v=>v.id===selected))selected=config.layout.default_view;}catch(e){if(!request.signal.aborted&&!dead)error=e instanceof Error?e.message:String(e);}finally{if(current===sequence)loading=false;}}
  async function open(uid:string){const current=++editorSequence;error='';try{const result=await getRecord(uid,module.uid);if(!dead&&current===editorSequence){editor=result;editing=false;}}catch(e){if(!dead&&current===editorSequence)error=e instanceof Error?e.message:String(e);}}
  function close(){editorSequence++;editor=undefined;editing=false;if(openRecordUid)location.hash=`module/${encodeURIComponent(module.uid)}`;}
  function choose(view:ModuleView){selected=view.id;descriptionOpen=false;}
@@ -54,21 +56,21 @@
  }
 </script>
 {#if error}<div class="workspace-page"><div class="notice error" role="alert">{error}<button class="button" onclick={load}>Retry workspace</button></div></div>{/if}
-{#if loading&&!configuration}<div class="workspace-page" role="status">Loading module workspace…</div>
-{:else if configuration&&!configuration.layout.views.length}
- <RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name}/>
-{:else if configuration&&active}
-<div class="module-workspace" style={`--module-color:${module.color}`}>
+{#if loading&&!layout}<div class="workspace-page" role="status">Loading module workspace…</div>
+{:else if layout&&!layout.views.length}
+ <RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name}/>
+{:else if layout&&active}
+<div class="module-workspace" class:layout-preview={!!preview} style={`--module-color:${module.color}`}>
  <header class="module-workspace-heading">
   <div class="module-identity"><span class="module-identity-icon" aria-hidden="true"><ModuleIcon name={module.icon} size={18}/></span><h1>{module.name}</h1>
    {#if module.description||active.description}<button class="module-about-button" type="button" title="Module and view information" aria-label={`About ${module.name}`} aria-expanded={descriptionOpen} aria-controls={`module-about-${module.uid}`} onclick={()=>descriptionOpen=!descriptionOpen}><Info size={15}/></button>{/if}
   </div>
   <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate&&active.kind!=='form'}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
  </header>
- {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
- <div class="module-view-bar"><nav class="segments" aria-label="Module views">{#each configuration.layout.views as view}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
+ {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen&&!preview}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
+ <div class="module-view-bar"><nav class="segments" aria-label="Module views">{#each layout.views as view}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
  <div class="module-view-body">{#key active.id}
-  {#if active.kind==='records'}<RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} revision={revision+recordRevision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} recordSections={configuration.layout.sections}/>
+  {#if active.kind==='records'}<RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} revision={revision+recordRevision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} recordSections={layout.sections} viewColumns={active.fields} viewId={active.id} previewOnly={!!preview}/>
   {:else if active.kind==='board'}<ModulePipeline moduleUid={module.uid} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='overview'}<ModuleOverview moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='ledger'||active.kind==='inventory'}<ModuleBooks moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} initialTab={active.kind==='ledger'?'journals':'items'}/>
@@ -78,7 +80,7 @@
   {:else}<ModuleCollection moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} {canAttachments} onOpen={uid=>void open(uid)}/>{/if}
  {/key}</div>
  {#if canCreate&&schema}
-  {#each configuration.layout.views.filter(view=>view.kind==='form'&&openedForms.includes(view.id)) as view (view.id)}
+  {#each layout.views.filter(view=>view.kind==='form'&&openedForms.includes(view.id)) as view (view.id)}
    <div hidden={active.id!==view.id}>
     {#if savedForms[view.id]}
      <section class="panel form-saved">
@@ -89,18 +91,19 @@
       </div>
      </section>
     {:else}
-     <RecordEditor {schema} moduleUid={module.uid} record={null} canWrite canDelete={false} {canAttachments} {liveMessage} recordLabel={module.singular_name} recordSections={configuration.layout.sections} formTitle={view.name} formDescription={view.description} draftScope={`workspace-form:${view.id}`} onClose={()=>undefined} onSaved={uid=>savedForm(view.id,uid)}/>
+     <RecordEditor {schema} moduleUid={module.uid} record={null} canWrite canDelete={false} {canAttachments} {liveMessage} recordLabel={module.singular_name} recordSections={layout.sections} previewOnly={!!preview} formTitle={view.name} formDescription={view.description} draftScope={`workspace-form:${view.id}`} onClose={()=>undefined} onSaved={uid=>savedForm(view.id,uid)}/>
     {/if}
    </div>
   {/each}
  {/if}
 </div>
 {/if}
-{#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} recordLabel={module.singular_name} recordSections={configuration?.layout.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
+{#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={module.singular_name} recordSections={layout?.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
 {#if importer&&schema}<ImportRecords {schema} moduleUid={module.uid} onClose={()=>importer=false} onChanged={saved}/>{/if}
 {#if readingOpen&&schema}<ModuleReadingDialog moduleUid={module.uid} moduleName={module.name} {fields} onSaved={preferences=>$reading=preferences} onClose={()=>readingOpen=false}/>{/if}
 <style>
  .module-workspace{padding:var(--page-inset) var(--shell-gutter) 1.65rem;min-width:0;width:100%;max-width:none;box-sizing:border-box}
+ .layout-preview{padding:1rem}.layout-preview .module-workspace-heading{flex-wrap:wrap}
  .module-workspace-heading{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:1.15rem;min-height:2.6rem}
  .module-identity{display:flex;align-items:center;gap:.55rem;min-width:0}
  .module-identity-icon{width:2.5rem;height:2.5rem;flex:none;display:grid;place-items:center;border-radius:var(--control-radius);color:var(--primary-text);background:color-mix(in srgb,var(--module-color) 15%,var(--surface))}

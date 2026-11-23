@@ -49,9 +49,12 @@ try {
     assert.equal(leaked.length,0,'creator-only records are filtered before shared delivery');
   }
   await Promise.all(records.map((r,i)=>request(i%2?b:a,admin,`/mx/v1/modules/${moduleUid}/records/${r.uid}`,'PATCH',{base_revision:1,changes:{status:'Reviewed'}})));
-  const notices=await Promise.all(records.map((r,i)=>wait(()=>group[i].messages.find(m=>m.type==='notification.created'&&m.payload.target_uid===r.uid&&m.payload.kind==='record.updated'),`hydrated private notification ${i}`)));
+  await Promise.all(records.map((r,i)=>wait(()=>group[i].messages.find(m=>m.type==='record.updated'&&m.payload.record_uid===r.uid),`silent update ${i}`)));
+  assert.ok(group.every(client=>client.messages.every(m=>m.type!=='notification.created')),'ordinary updates only refresh records');
+  await Promise.all(records.map((r,i)=>request(i%2?b:a,admin,`/mx/v1/modules/${moduleUid}/records/${r.uid}/discussion`,'POST',{operation_uid:crypto.randomUUID(),body:'Reviewed request'})));
+  const notices=await Promise.all(records.map((r,i)=>wait(()=>group[i].messages.find(m=>m.type==='notification.created'&&m.payload.target_uid===r.uid&&m.payload.kind==='record.reply'),`hydrated private reply ${i}`)));
   for(let i=0;i<group.length;i++){
-    assert.ok(notices[i].payload.uid&&notices[i].payload.title&&notices[i].payload.body,'native notice has the full existing UI/OS envelope');
+    assert.ok(notices[i].payload.uid&&notices[i].payload.title&&notices[i].payload.data.reply_uid,'native notice has the full existing UI/OS envelope');
     assert.equal(group[i].messages.filter(m=>m.type==='notification.created'&&m.payload.uid===notices[i].payload.uid).length,1,'no duplicate delivery across publishers');
     assert.ok(group[i].messages.filter(m=>m.type==='notification.created').every(m=>m.payload.target_uid===records[i].uid),'private notices never cross accounts');
   }

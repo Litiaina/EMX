@@ -6,6 +6,7 @@
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import RecordWorkflow from './RecordWorkflow.svelte';
+  import RecordDiscussion from './RecordDiscussion.svelte';
   import ModuleBooks from './ModuleBooks.svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import DownloadIcon from '@lucide/svelte/icons/download';
@@ -40,8 +41,8 @@
   import {orderedRecordFields,sectionHeading} from '../util/moduleViews';
   import {focusDialog} from '../util/focusDialog';
 
-  let { schema, moduleUid = '', record, canWrite, canDelete, canAttachments = true, allowEdit = false, liveMessage = null, focusAttachments = false, recordLabel = 'Record', initialChanges = null, submitCreate, draftScope = '', recordSections=[], formTitle, formDescription, onEdit = () => undefined, onClose, onSaved }:
-    { schema: SchemaResponse; moduleUid?: string; record: MxRecord | null; canWrite: boolean; canDelete: boolean; canAttachments?: boolean; allowEdit?: boolean; liveMessage?: LiveMessage | null; focusAttachments?: boolean; recordLabel?: string; initialChanges?:Record<string,JsonValue>|null; submitCreate?: (values: Record<string, JsonValue>) => Promise<MxRecord>; draftScope?: string; recordSections?:RecordSection[]; formTitle?:string; formDescription?:string; onEdit?: () => void; onClose: () => void; onSaved: (uid?:string) => Promise<void> } = $props();
+  let { schema, moduleUid = '', record, canWrite, canDelete, canAttachments = true, allowEdit = false, liveMessage = null, focusAttachments = false, focusReplyUid = '', previewOnly = false, recordLabel = 'Record', initialChanges = null, submitCreate, draftScope = '', recordSections=[], formTitle, formDescription, onEdit = () => undefined, onClose, onSaved }:
+    { schema: SchemaResponse; moduleUid?: string; record: MxRecord | null; canWrite: boolean; canDelete: boolean; canAttachments?: boolean; allowEdit?: boolean; liveMessage?: LiveMessage | null; focusAttachments?: boolean; focusReplyUid?:string; previewOnly?:boolean; recordLabel?: string; initialChanges?:Record<string,JsonValue>|null; submitCreate?: (values: Record<string, JsonValue>) => Promise<MxRecord>; draftScope?: string; recordSections?:RecordSection[]; formTitle?:string; formDescription?:string; onEdit?: () => void; onClose: () => void; onSaved: (uid?:string) => Promise<void> } = $props();
   const titleId=$props.id();
 
   type PreviewEntry = { key: string; name: string; mimeType: string; detail: string; storedUid?: string; pendingFile?: File };
@@ -49,6 +50,7 @@
   let values = $state<Record<string, JsonValue>>({});
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let sendOpen = $state(false);
+  let discussionOpen = $state(false);
   let destroyed=false;onDestroy(()=>destroyed=true);
   const relationshipRequests = new Map<string,AbortController>();
   let relationshipLoading = $state<Record<string,boolean>>({});
@@ -88,6 +90,7 @@
   let historyButtonElement = $state<HTMLButtonElement>();
   let focusedAttachments = false;
   const current = $derived(persisted || record);
+  $effect(()=>{if(focusReplyUid)discussionOpen=true;});
   const attachmentCount = $derived(current?.attached_files.length || 0);
   const previewEntries = $derived.by(() => {
     const entries: PreviewEntry[] = [];
@@ -102,7 +105,7 @@
   let attachmentProblem = $state('');
   let attachmentPolicyBusy = $state(false);
   let attachmentPolicyRequest: Promise<number> | null = null;
-  const attachmentLimitLabel = $derived(attachmentMaxBytes === null ? 'Checking server upload limit…' : attachmentMaxBytes === 0 ? 'No file-size limit' : `Up to ${attachmentMaxBytes / 1024 ** 2} MiB per file`);
+  const attachmentLimitLabel = $derived(previewOnly ? 'Upload limit follows workspace settings' : attachmentMaxBytes === null ? 'Checking server upload limit…' : attachmentMaxBytes === 0 ? 'No file-size limit' : `Up to ${attachmentMaxBytes / 1024 ** 2} MiB per file`);
   async function refreshAttachmentLimit(): Promise<number> {
     if (attachmentPolicyRequest) return attachmentPolicyRequest;
     attachmentPolicyBusy = true;
@@ -116,7 +119,7 @@
     finally { if (attachmentPolicyRequest === request) { attachmentPolicyRequest = null; attachmentPolicyBusy = false; } }
   }
   onMount(() => {
-    if (!canAttachments || !schema.fields.some(field => field.active && field.field_type === 'attachments')) return;
+    if (previewOnly || !canAttachments || !schema.fields.some(field => field.active && field.field_type === 'attachments')) return;
     const refresh = () => { void refreshAttachmentLimit().catch(reason => { if (!destroyed) attachmentProblem = reason instanceof Error ? reason.message : 'The upload limit could not be checked. Retry before attaching files.'; }); };
     refresh(); window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
@@ -137,7 +140,7 @@
     let restoredSubmission: typeof createSubmission = null;
     recoveredRelationshipPending = new Set();
     try {
-      const saved = canWrite ? JSON.parse(sessionStorage.getItem(draftStorageKey()) || 'null') as { values?: Record<string, JsonValue>; original?: Record<string, JsonValue>; base_revision?: number; create_submission?: {uid:string;values:Record<string,JsonValue>}; relationship_pending?:string[] } | null : null;
+      const saved = canWrite && !previewOnly ? JSON.parse(sessionStorage.getItem(draftStorageKey()) || 'null') as { values?: Record<string, JsonValue>; original?: Record<string, JsonValue>; base_revision?: number; create_submission?: {uid:string;values:Record<string,JsonValue>}; relationship_pending?:string[] } | null : null;
       recoveredRelationshipPending = new Set(Array.isArray(saved?.relationship_pending)?saved.relationship_pending:[]);
       if (!record && saved?.create_submission?.uid) restoredSubmission = saved.create_submission;
       if (saved?.values && typeof saved.values === 'object') {
@@ -264,7 +267,7 @@
   }
 
   function persistDraft() {
-    if (!canWrite) return;
+    if (!canWrite || previewOnly) return;
     const changed = schema.fields.some((field) => !['attachments', 'auto_number', 'formula', 'lookup', 'rollup'].includes(field.field_type) && JSON.stringify(values[field.key] ?? null) !== JSON.stringify(original[field.key] ?? null));
     try {
       if (changed || createSubmission) sessionStorage.setItem(draftStorageKey(), JSON.stringify({ values: cloneJson(values), original: cloneJson(original), base_revision: workingRevision, create_submission: createSubmission, relationship_pending:fields.filter(f=>relationshipLoading[f.key]||relationshipErrors[f.key]).map(f=>f.key), saved_at: Date.now() }));
@@ -418,7 +421,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!canWrite || deletedRemotely || busy || attachmentPolicyBusy) return;
+    if (previewOnly || !canWrite || deletedRemotely || busy || attachmentPolicyBusy) return;
     if(relationshipPending||relationshipFailed){error='Wait for linked fields to load, or retry the failed selection before saving.';return;}
     if (driveCopying) { error = 'Wait for the Drive file to finish copying before saving.'; return; }
     if (conflicts.length) { error = 'Resolve the live field conflicts before saving.'; return; }
@@ -664,12 +667,13 @@
   {:else}
     <header class="dialog-head">
       <div><p class="eyebrow">{current ? (canWrite ? 'Edit existing' : 'View existing') : 'Create new'}</p><h2 id={titleId}>{current ? `${canWrite ? 'Edit' : 'View'} ${recordLabel}` : `New ${recordLabel}`}</h2>{#if current}<p class="muted record-dialog-context">{canWrite ? 'Editing' : 'Viewing'} {recordIdentity(current)}</p>{/if}</div>
-      <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if fields.some((field) => field.field_type === 'attachments') || unassignedFiles.length}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
+      <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current && moduleUid && !canWrite}<button class="button small" type="button" aria-expanded={discussionOpen} onclick={()=>discussionOpen=!discussionOpen}>Discussion</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if fields.some((field) => field.field_type === 'attachments') || unassignedFiles.length}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
     </header>
   {/if}
     {#if error}<div class="notice error" role="alert">{error}</div>{/if}
     {#if liveNotice}<div class="notice live-notice">{liveNotice}</div>{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<RecordWorkflow {moduleUid} recordUid={current.uid} recordRevision={workingRevision} liveRevision={workflowSignal} onReload={()=>refreshOpenRecord('Latest record values loaded. Review them before taking action.')} onChanged={onSaved} onSnapshot={async uid=>{await openHistory();try{selectedVersion=await getRecordVersion(current!.uid,uid,moduleUid);}catch(reason){historyError=reason instanceof Error?reason.message:String(reason);}}}/>{/key}{/if}
+    {#if discussionOpen&&current&&moduleUid&&!canWrite}{#key current.uid}<RecordDiscussion {moduleUid} recordUid={current.uid} focusUid={focusReplyUid} {liveMessage}/>{/key}{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<ModuleBooks {moduleUid} moduleName={recordLabel} revision={workflowSignal} source={{record_uid:current.uid,record_revision:workingRevision}}/>{/key}{/if}
     {#if conflicts.length}<section class="conflict-panel"><strong>Resolve concurrent changes</strong><p>Another user saved these fields after you opened the record.</p>{#each conflicts as conflict}<div class="conflict-row"><div><strong>{conflict.label}</strong><small>Latest: {String(conflict.current_value ?? 'Empty')} · Yours: {String(conflict.your_value ?? 'Empty')}</small></div><div class="inline-actions"><button class="button small" type="button" onclick={() => useLatest(conflict)}>Use latest</button><button class="button primary small" type="button" onclick={() => keepMine(conflict)}>Keep mine</button></div></div>{/each}</section>{/if}
     <form class="record-form" novalidate onsubmit={submit}>

@@ -17,6 +17,15 @@ use sqlx_core::{acquire::Acquire, row::Row, transaction::Transaction, types::Jso
 use sqlx_postgres::{PgRow, Postgres};
 use uuid::Uuid;
 
+// Older broadcast notifications stay stored but are outside the personal inbox.
+const PERSONAL: &str = "n.kind NOT IN ('record.created','record.updated','record.restored','record.deleted','attachment.received')";
+// Match the leading zeros and prefix displayed by record Auto-number fields.
+const SEARCH_FIELD_TEXT: &str = r#"CASE WHEN f.field_type='auto_number' THEN
+    coalesce(f.config->>'prefix','') || repeat('0', greatest(0,
+      CASE WHEN f.config->>'padding' ~ '^[0-9]{1,2}$'
+           THEN least((f.config->>'padding')::integer,12) ELSE 0 END - length(v.value#>>'{}')))
+      || (v.value#>>'{}') ELSE v.value#>>'{}' END"#;
+
 // Arguments $1/$2 are the CURRENT account and role. Filtering happens before
 // LIMIT and counts; neither a stale token nor an old queued event grants access.
 fn visible(alias: &str) -> String {
@@ -37,7 +46,7 @@ fn visible(alias: &str) -> String {
           AND (NOT ({alias}.data ? 'attachment_field_uid') OR (p.can_attachments AND g.can_attachments))))))
     AND ({alias}.target_type IS DISTINCT FROM 'record' OR EXISTS(
       SELECT FROM mx_workspace.records r JOIN mx_workspace.modules m ON m.uid=r.module_uid
-      WHERE r.uid={alias}.target_uid AND r.module_uid={alias}.module_uid
+      WHERE r.uid={alias}.target_uid AND r.module_uid={alias}.module_uid AND r.deleted_at IS NULL
       AND ($2=0 OR coalesce(m.config->>'record_visibility','module')='module' OR r.creator_uid=$1)
       AND (NOT ({alias}.data ? 'attachment_field_uid') OR EXISTS(
         SELECT FROM mx_workspace.fields f WHERE f.uid={alias}.data->>'attachment_field_uid'
@@ -131,7 +140,7 @@ pub(super) async fn live_notification(
     claims: &Claims,
     uid: &str,
 ) -> Result<Option<Value>> {
-    let row=query(&format!("SELECT n.*,u.name AS actor_name,{} AS effective_read_at FROM mx_workspace.notifications n LEFT JOIN mx_workspace.users u ON u.uid=n.actor_uid LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND n.uid=$3 AND {}",effective_read("n"),visible("n"))).bind(&claims.uid).bind(claims.access_level).bind(uid).fetch_optional(&mut **tx).await?;
+    let row=query(&format!("SELECT n.*,u.name AS actor_name,{} AS effective_read_at FROM mx_workspace.notifications n LEFT JOIN mx_workspace.users u ON u.uid=n.actor_uid LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND n.uid=$3 AND {PERSONAL} AND {}",effective_read("n"),visible("n"))).bind(&claims.uid).bind(claims.access_level).bind(uid).fetch_optional(&mut **tx).await?;
     row.filter(|r|r.try_get::<Option<i64>,_>("effective_read_at").ok()==Some(None)).map(|r|->Result<Value>{Ok(json!({"uid":r.try_get::<String,_>("uid")?,"kind":r.try_get::<String,_>("kind")?,"title":r.try_get::<String,_>("title")?,"body":r.try_get::<String,_>("body")?,"actor_uid":r.try_get::<Option<String>,_>("actor_uid")?,"actor_name":r.try_get::<Option<String>,_>("actor_name")?,"target_type":r.try_get::<Option<String>,_>("target_type")?,"target_uid":r.try_get::<Option<String>,_>("target_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"data":r.try_get::<Json<Value>,_>("data")?.0,"created_at":r.try_get::<i64,_>("created_at")?,"read_at":null}))}).transpose()
 }
 async fn deliver_job(
@@ -147,7 +156,6 @@ async fn deliver_job(
     let shared_file = kind == "file.notice";
     let recipient: Option<String> = job.try_get("recipient_uid")?;
     let actor_uid: Option<String> = job.try_get("actor_uid")?;
-    let created_at: i64 = job.try_get("created_at")?;
     let request = if direct {
         let n: NewNotification = serde_json::from_value(payload)
             .map_err(|_| Error::Configuration("invalid queued notification; work retained"))?;
@@ -201,61 +209,9 @@ async fn deliver_job(
             mandatory: false,
         }
     } else {
-        let created = kind == "record.created";
-        let attachment = kind == "attachment.created";
-        let record = payload["record_uid"].as_str().ok_or(Error::Configuration(
-            "record notification is missing its target; work retained",
-        ))?;
-        let module = payload["module_uid"].as_str().ok_or(Error::Configuration(
-            "record notification is missing its module; work retained",
-        ))?;
-        let dedup = if attachment {
-            format!(
-                "attachment-received:{module}:{record}:{}",
-                payload["attachment_uid"]
-                    .as_str()
-                    .ok_or(Error::Configuration("attachment notice has no identity"))?
-            )
-        } else if created {
-            format!("record-created:{module}:{record}")
-        } else {
-            format!(
-                "record-activity:{kind}:{module}:{record}::{}:{}",
-                actor_uid.as_deref().unwrap_or(""),
-                created_at / 300_000
-            )
-        };
-        NewNotification {
-            recipient_uid: String::new(),
-            kind: if attachment {
-                "attachment.received".into()
-            } else {
-                kind.clone()
-            },
-            title: if attachment {
-                "Attachment added"
-            } else if created {
-                "Record created"
-            } else {
-                "Record updated"
-            }
-            .into(),
-            body: if attachment {
-                "A file was attached to a record you can access."
-            } else if created {
-                "A record was added to a module you can access."
-            } else {
-                "Fields changed on a record in a module you can access."
-            }
-            .into(),
-            actor_uid,
-            target_type: Some("record".into()),
-            target_uid: Some(record.into()),
-            module_uid: Some(module.into()),
-            data: payload,
-            dedup_key: Some(dedup),
-            mandatory: false,
-        }
+        return Err(Error::Configuration(
+            "unknown queued notification kind; work retained",
+        ));
     };
     let cursor: String = job.try_get("recipient_cursor")?;
     // Scope before paging, not one authorization round trip for every
@@ -328,17 +284,11 @@ impl Database {
                 .fetch_optional(&mut *tx).await?
             else { break };
             let kind: String = job.try_get("kind")?;
-            let record_activity = matches!(
-                kind.as_str(),
-                "record.created"
-                    | "record.updated"
-                    | "record.restored"
-                    | "record.deleted"
-                    | "attachment.created"
-            );
-            // Channel and direct jobs may lock the current channel membership.
-            // Preserve their original single-slice lock order.
-            if index > 0 && !record_activity {
+            // Record notices have no channel membership lock. Channel
+            // jobs keep their single-slice lock ordering.
+            let record_notice = kind == "notification.queued"
+                && job.try_get::<Json<Value>, _>("payload")?.0["target_type"] == "record";
+            if index > 0 && !record_notice {
                 break;
             }
             let source: Uuid = job.try_get("event_uid")?;
@@ -359,7 +309,7 @@ impl Database {
                     break;
                 }
             }
-            if !record_activity || remaining == 0 {
+            if !record_notice || remaining == 0 {
                 break;
             }
         }
@@ -380,11 +330,53 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         read_actor(&mut tx, claims).await?;
+        let search = q.q.as_deref().unwrap_or_default().trim();
+        if search.chars().count() > 200 {
+            return Err(Error::Validation(
+                "Use up to 200 characters for notification search.".into(),
+            ));
+        }
         let predicate = visible("n");
         let read = effective_read("n");
         let order = if q.after.is_some() { "ASC" } else { "DESC" };
+        let limit = q.limit.unwrap_or(50).clamp(1, 100);
         let sql = format!(
-            "SELECT n.*,u.name AS actor_name,{read} AS effective_read_at FROM mx_workspace.notifications n LEFT JOIN mx_workspace.users u ON u.uid=n.actor_uid LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND {predicate} AND n.created_at<$3 AND ($4::bigint IS NULL OR (n.created_at,n.uid)>($4,$5)) AND (NOT $6 OR {read} IS NULL) ORDER BY n.created_at {order},n.uid {order} LIMIT $7"
+            r#"SELECT n.*,u.name AS actor_name,m.name AS module_name,label.value AS record_label,{read} AS effective_read_at
+                FROM mx_workspace.notifications n
+                LEFT JOIN mx_workspace.users u ON u.uid=n.actor_uid
+                LEFT JOIN mx_workspace.modules m ON m.uid=n.module_uid
+                LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid
+                LEFT JOIN LATERAL (
+                  SELECT left({SEARCH_FIELD_TEXT},180) AS value
+                  FROM mx_workspace.record_values v JOIN mx_workspace.fields f ON f.uid=v.field_uid
+                  WHERE n.target_type='record' AND v.record_uid=n.target_uid
+                    AND f.module_uid=n.module_uid AND f.active AND f.searchable
+                    AND coalesce(f.config->>'access_scope','module')='module'
+                    AND f.field_type IN ('text','auto_number','integer')
+                    AND nullif(v.value#>>'{{}}','') IS NOT NULL
+                  ORDER BY (f.field_type='auto_number') DESC,f.position,f.uid LIMIT 1
+                ) label ON true
+                WHERE n.recipient_uid=$1 AND {PERSONAL} AND {predicate}
+                  AND n.created_at<$3 AND ($4::bigint IS NULL OR (n.created_at,n.uid)>($4,$5))
+                  AND (NOT $6 OR {read} IS NULL)
+                  AND ($8::text IS NULL OR n.module_uid=$8)
+                  AND (CASE $9::text
+                       WHEN 'replies' THEN n.kind IN ('record.reply','mention.record')
+                       WHEN 'mentions' THEN n.kind LIKE 'mention.%'
+                       WHEN 'assignments' THEN n.kind='record.assigned'
+                       WHEN 'approvals' THEN n.kind LIKE 'workflow.%'
+                       WHEN 'messages' THEN n.kind LIKE 'message.%'
+                       ELSE $9 IS NULL END)
+                  AND ($10::bigint IS NULL OR n.created_at >= $10)
+                  AND ($11::bigint IS NULL OR n.created_at < $11)
+                  AND ($12::text='' OR strpos(lower(concat_ws(' ',n.title,n.body,u.name,m.name,n.target_uid)), lower($12))>0
+                       OR (n.target_type='record' AND EXISTS (
+                         SELECT FROM mx_workspace.record_values v JOIN mx_workspace.fields f ON f.uid=v.field_uid
+                         WHERE v.record_uid=n.target_uid AND f.module_uid=n.module_uid AND f.active AND f.searchable
+                           AND coalesce(f.config->>'access_scope','module')='module'
+                           AND f.field_type IN ('text','auto_number','integer','long_text')
+                           AND strpos(lower({SEARCH_FIELD_TEXT}),lower($12))>0)))
+                ORDER BY n.created_at {order},n.uid {order} LIMIT $7"#
         );
         let rows = query(&sql)
             .bind(&claims.uid)
@@ -393,15 +385,21 @@ impl Database {
             .bind(q.after)
             .bind(q.after_uid.unwrap_or_default())
             .bind(q.unread_only.unwrap_or(false))
-            .bind(q.limit.unwrap_or(50).clamp(1, 100) as i64)
+            .bind((limit + 1) as i64)
+            .bind(q.module_uid.as_deref().filter(|v| !v.is_empty()))
+            .bind(q.category.as_deref().filter(|v| !v.is_empty()))
+            .bind(q.from)
+            .bind(q.through)
+            .bind(search)
             .fetch_all(&mut *tx)
             .await?;
-        let notices=rows.into_iter().map(|r| -> Result<Value> {Ok(json!({"uid":r.try_get::<String,_>("uid")?,"kind":r.try_get::<String,_>("kind")?,"title":r.try_get::<String,_>("title")?,"body":r.try_get::<String,_>("body")?,"actor_uid":r.try_get::<Option<String>,_>("actor_uid")?,"actor_name":r.try_get::<Option<String>,_>("actor_name")?,"target_type":r.try_get::<Option<String>,_>("target_type")?,"target_uid":r.try_get::<Option<String>,_>("target_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"data":r.try_get::<Json<Value>,_>("data")?.0,"created_at":r.try_get::<i64,_>("created_at")?,"read_at":r.try_get::<Option<i64>,_>("effective_read_at")?}))}).collect::<Result<Vec<_>>>()?;
-        let unread:i64=query(&format!("SELECT count(*) AS n FROM mx_workspace.notifications n LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND {read} IS NULL AND {predicate}"))
+        let has_more = rows.len() > limit;
+        let notices=rows.into_iter().take(limit).map(|r| -> Result<Value> {Ok(json!({"uid":r.try_get::<String,_>("uid")?,"kind":r.try_get::<String,_>("kind")?,"title":r.try_get::<String,_>("title")?,"body":r.try_get::<String,_>("body")?,"actor_uid":r.try_get::<Option<String>,_>("actor_uid")?,"actor_name":r.try_get::<Option<String>,_>("actor_name")?,"target_type":r.try_get::<Option<String>,_>("target_type")?,"target_uid":r.try_get::<Option<String>,_>("target_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"module_name":r.try_get::<Option<String>,_>("module_name")?,"record_label":r.try_get::<Option<String>,_>("record_label")?,"data":r.try_get::<Json<Value>,_>("data")?.0,"created_at":r.try_get::<i64,_>("created_at")?,"read_at":r.try_get::<Option<i64>,_>("effective_read_at")?}))}).collect::<Result<Vec<_>>>()?;
+        let unread:i64=query(&format!("SELECT count(*) AS n FROM mx_workspace.notifications n LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND {PERSONAL} AND {read} IS NULL AND {predicate}"))
             .bind(&claims.uid).bind(claims.access_level).fetch_one(&mut *tx).await?.try_get("n")?;
         tx.commit().await?;
         Ok(
-            json!({"notifications":notices,"unread":unread,"server_time":chrono::Utc::now().timestamp_millis()}),
+            json!({"notifications":notices,"has_more":has_more,"unread":unread,"server_time":chrono::Utc::now().timestamp_millis()}),
         )
     }
     pub(crate) async fn read_workspace_notification(
@@ -436,7 +434,7 @@ impl Database {
         let s=query("SELECT last_created_at,through_created_at FROM mx_workspace.notification_state WHERE recipient_uid=$1 FOR UPDATE").bind(&claims.uid).fetch_one(&mut *tx).await?;
         let last: i64 = s.try_get("last_created_at")?;
         let through: i64 = s.try_get("through_created_at")?;
-        let count:i64=query(&format!("SELECT count(*) AS n FROM mx_workspace.notifications n LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND n.created_at<=$3 AND {} IS NULL AND {}",effective_read("n"),visible("n"))).bind(&claims.uid).bind(claims.access_level).bind(last).fetch_one(&mut *tx).await?.try_get("n")?;
+        let count:i64=query(&format!("SELECT count(*) AS n FROM mx_workspace.notifications n LEFT JOIN mx_workspace.notification_state s ON s.recipient_uid=n.recipient_uid WHERE n.recipient_uid=$1 AND {PERSONAL} AND n.created_at<=$3 AND {} IS NULL AND {}",effective_read("n"),visible("n"))).bind(&claims.uid).bind(claims.access_level).bind(last).fetch_one(&mut *tx).await?.try_get("n")?;
         if last > through {
             query("UPDATE mx_workspace.notification_state SET through_created_at=$2,read_at=$3 WHERE recipient_uid=$1").bind(&claims.uid).bind(last).bind(chrono::Utc::now().timestamp_millis()).execute(&mut *tx).await?;
         }

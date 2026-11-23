@@ -238,6 +238,7 @@ export interface NotificationPreferences {
   record_created: boolean | null;
   record_updated: boolean | null;
   record_assigned: boolean | null;
+  record_replies?: boolean | null;
   attachment_received: boolean | null;
   workflow_changes: boolean | null;
   task_activity: boolean | null;
@@ -282,6 +283,7 @@ export interface MxNotification {
   uid: string; kind: string; title: string; body: string;
   actor_uid: string | null; actor_name: string | null;
   target_type: string | null; target_uid: string | null; module_uid: string | null;
+  module_name?: string | null; record_label?: string | null;
   data: JsonValue; created_at: number; read_at: number | null;
 }
 

@@ -145,8 +145,13 @@ export async function loadNotificationSound(version?: number) {
   const suffix = version ? `?v=${encodeURIComponent(String(version))}` : '';
   return (await apiFile(`/mx/v1/account/notification-sound${suffix}`)).blob;
 }
-export const loadNotifications = (unreadOnly = false) =>
-  apiJson<{ notifications: MxNotification[]; unread: number;server_time:number }>(`/mx/v1/notifications?unread_only=${unreadOnly}`);
+export const loadNotifications = (unreadOnly = false, signal?:AbortSignal) =>
+  apiJson<{ notifications: MxNotification[]; unread: number;server_time:number }>(`/mx/v1/notifications?unread_only=${unreadOnly}`, {signal});
+export function searchNotifications(filters: {q?:string; module_uid?:string; category?:string; unread_only?:boolean; before?:number; from?:number; through?:number}, signal?:AbortSignal) {
+  const params = new URLSearchParams({limit:'25'});
+  for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') params.set(key, String(value));
+  return apiJson<{notifications:MxNotification[];unread:number;has_more:boolean}>(`/mx/v1/notifications?${params}`,{signal});
+}
 export const loadNotificationUpdates=(after:number,afterUid:string,signal?:AbortSignal)=>apiJson<{notifications:MxNotification[];unread:number;server_time:number}>(`/mx/v1/notifications?limit=100&after=${after}&after_uid=${encodeURIComponent(afterUid)}`,{signal,maxAttempts:1});
 export const markNotificationRead = (uid: string) =>
   apiJson<void>(`/mx/v1/notifications/${encodeURIComponent(uid)}/read`, { method: 'POST' });

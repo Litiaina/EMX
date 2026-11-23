@@ -89,10 +89,11 @@ record revision. **View decision snapshot** opens the existing record-history
 viewer at that exact snapshot, subject to current record/field access checks.
 History is paginated; **Older decisions** replaces the current history page.
 
-The record creator and eligible next reviewers receive durable workflow
-notifications, excluding the actor and honoring their **Workflow changes**
-preference. Existing background-only desktop delivery rules still apply. These
-notifications do not create a Collaboration conversation or send email.
+The module’s **Notifications** settings control workflow alerts. By default,
+the record creator receives decisions and the assigned person is alerted if they
+can take the next action. An administrator can also notify everyone eligible for
+the next action or turn off those alerts. Notifications exclude the actor and
+honor each recipient’s **Workflow changes** preference.
 
 ## Three worked examples
 

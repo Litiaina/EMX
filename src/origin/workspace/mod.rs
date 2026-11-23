@@ -18,6 +18,7 @@ pub(crate) mod lifecycle;
 pub(crate) mod live;
 pub(crate) mod modules;
 pub(crate) mod notifications;
+pub(crate) mod record_activity;
 pub(crate) mod records;
 pub(crate) mod relationships;
 pub(crate) mod schema;
@@ -100,6 +101,16 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                     && p[3] == "workflow"
                     && ((p[4] == "history" && matches!(method, "GET" | "HEAD"))
                         || (p[4] == "actions" && method == "POST"))))
+    });
+    let record_activity_ported = path.strip_prefix("/mx/v1/modules/").is_some_and(|tail| {
+        let segments: Vec<_> = tail.split('/').collect();
+        match segments.as_slice() {
+            [_, "notification-policy"] => matches!(method, "GET" | "HEAD" | "PUT"),
+            [_, "records", _, "discussion"] => matches!(method, "GET" | "HEAD" | "POST"),
+            [_, "records", _, "discussion", "people"] => matches!(method, "GET" | "HEAD"),
+            [_, "records", _, "discussion", "assignment"] => method == "PUT",
+            _ => false,
+        }
     });
     let book_ported = path.strip_prefix("/mx/v1/modules/").is_some_and(|tail| {
         let p: Vec<_> = tail.split('/').collect();
@@ -258,6 +269,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         || book_ported
         || relationship_ported
         || workflow_ported
+        || record_activity_ported
         || matches!(
             path,
             "/ping"

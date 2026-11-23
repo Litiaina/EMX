@@ -62,6 +62,11 @@ pub struct NotificationQuery {
     pub limit: Option<usize>,
     pub after: Option<i64>,
     pub after_uid: Option<String>,
+    pub q: Option<String>,
+    pub module_uid: Option<String>,
+    pub category: Option<String>,
+    pub from: Option<i64>,
+    pub through: Option<i64>,
 }
 
 pub(crate) fn ensure_notification_schema(
@@ -125,6 +130,8 @@ pub(crate) fn optional_notification_preference(
         notification.record_updated
     } else if kind == "record.assigned" {
         notification.record_assigned
+    } else if kind == "record.reply" {
+        notification.record_replies
     } else if kind.starts_with("attachment.") || kind.starts_with("file.") {
         notification.attachment_received
     } else if kind.starts_with("workflow.") {

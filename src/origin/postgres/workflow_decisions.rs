@@ -4,7 +4,9 @@ use super::{
     accounts::actor,
     configuration,
     modules::{can, event},
-    query, records,
+    query,
+    record_activity::{self, ReviewRecipients},
+    records,
     schema::{self, STRUCTURE_LOCK},
 };
 use crate::{
@@ -179,16 +181,31 @@ async fn notify(
     action: &Action,
     event_uid: &str,
 ) -> Result<()> {
+    let (_, policy) = record_activity::policy(tx, module).await?;
+    let assigned = if policy.review_recipients == ReviewRecipients::Assigned {
+        record_activity::assignee(tx, uid).await?
+    } else {
+        None
+    };
     let levels: Vec<i64> = d
         .actions
         .iter()
-        .filter(|a| a.from == action.to)
+        .filter(|a| policy.review_recipients == ReviewRecipients::Eligible && a.from == action.to)
         .flat_map(|a| a.access_levels.iter().copied())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let candidates = query("SELECT uid,access_level FROM mx_workspace.users WHERE uid<>$1 AND (uid=$2 OR access_level=ANY($3)) ORDER BY uid")
-        .bind(&claims.uid).bind(creator).bind(levels).fetch_all(&mut **tx).await?;
+    let candidates = query(
+        "SELECT uid,access_level FROM mx_workspace.users WHERE uid<>$1
+        AND (($2::boolean AND uid=$3) OR uid=$4 OR access_level=ANY($5)) ORDER BY uid",
+    )
+    .bind(&claims.uid)
+    .bind(policy.decision_creator)
+    .bind(creator)
+    .bind(&assigned)
+    .bind(levels)
+    .fetch_all(&mut **tx)
+    .await?;
     for candidate in candidates {
         let mut recipient = claims.clone();
         recipient.uid = candidate.try_get("uid")?;
@@ -201,8 +218,11 @@ async fn notify(
             Err(e) => return Err(e),
             Ok(_) => {}
         }
-        let is_creator = recipient.uid == creator;
-        let can_act = can(tx, &recipient, module, "update").await?
+        let is_creator = recipient.uid == creator && policy.decision_creator;
+        let can_act = policy.review_recipients != ReviewRecipients::Off
+            && (policy.review_recipients == ReviewRecipients::Eligible
+                || assigned.as_deref() == Some(recipient.uid.as_str()))
+            && can(tx, &recipient, module, "update").await?
             && d.actions.iter().any(|a| {
                 a.from == action.to && workflows::actor_allowed(a, &recipient, Some(creator))
             });
@@ -212,7 +232,11 @@ async fn notify(
         let notification = NewNotification {
             recipient_uid: recipient.uid.clone(),
             kind: "workflow.changed".into(),
-            title: format!("{} · {}", d.name, workflows::state_name(d, &action.to)),
+            title: if can_act {
+                "Your review is requested".to_owned()
+            } else {
+                format!("{} · {}", d.name, workflows::state_name(d, &action.to))
+            },
             body: format!(
                 "{} was recorded. Open the saved record to review its process and decision history.",
                 action.name
@@ -227,14 +251,7 @@ async fn notify(
         };
         // Durable recipient-scoped delivery intent. The shared notification
         // consumer is a separate held gate; committing this is not delivery.
-        event(
-            tx,
-            claims,
-            Some(&recipient.uid),
-            "notification.queued",
-            json!(notification),
-        )
-        .await?;
+        record_activity::queue(tx, claims, notification).await?;
     }
     Ok(())
 }

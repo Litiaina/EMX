@@ -26,7 +26,7 @@ serde_json = {  version = "1.0.127", features = ["preserve_order"] }
 futures = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 dotenv = "0.15.0"
-uuid = { version = "1.16.0", features = ["v4"] }
+uuid = { version = "1.16.0", features = ["v4", "serde"] }
 axum-server = { version = "0.7", features = ["tls-rustls"] }
 axum-extra = { version = "0.10", features = ["typed-header"] }
 jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto"]}

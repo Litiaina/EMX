@@ -55,8 +55,8 @@ use crate::origin::workspace::assets::{
 use crate::origin::workspace::assets::{get_deployment_logo, upload_deployment_logo};
 use crate::origin::workspace::audit::{audit_request, get_audit_log};
 use crate::origin::workspace::calls::{
-    get_call_state, issue_seminar_token, join_call, leave_call, list_active_calls, relay_call_signal,
-    update_call_participant,
+    get_call_state, issue_seminar_token, join_call, leave_call, list_active_calls,
+    relay_call_signal, update_call_participant,
 };
 use crate::origin::workspace::conversation_files::{
     download_message_file, issue_message_file_preview_ticket, preview_message_file,
@@ -98,6 +98,7 @@ pub fn api_route() -> Router {
         .merge(crate::origin::workspace::relationships::routes())
         .merge(crate::api::mx::imports::routes())
         .merge(crate::origin::workspace::workflows::routes())
+        .merge(crate::origin::workspace::record_activity::routes())
         .merge(crate::origin::workspace::books::routes())
         .merge(crate::origin::workspace::file_browser::routes())
         .merge(crate::origin::workspace::file_browser::public_routes())
@@ -130,10 +131,22 @@ fn public_routes() -> Router {
         )
         .route("/mx/v1/records/media/{ticket}", get(stream_mx_attachment))
         .route("/mx/v1/live", any(live_socket))
-        .route("/mx/v1/seminar/rtc", any(crate::origin::workspace::seminar::signal))
-        .route("/mx/v1/seminar/rtc/validate", get(crate::origin::workspace::seminar::validate))
-        .route("/mx/v1/seminar/rtc/v1", any(crate::origin::workspace::seminar::signal))
-        .route("/mx/v1/seminar/rtc/v1/validate", get(crate::origin::workspace::seminar::validate))
+        .route(
+            "/mx/v1/seminar/rtc",
+            any(crate::origin::workspace::seminar::signal),
+        )
+        .route(
+            "/mx/v1/seminar/rtc/validate",
+            get(crate::origin::workspace::seminar::validate),
+        )
+        .route(
+            "/mx/v1/seminar/rtc/v1",
+            any(crate::origin::workspace::seminar::signal),
+        )
+        .route(
+            "/mx/v1/seminar/rtc/v1/validate",
+            get(crate::origin::workspace::seminar::validate),
+        )
 }
 
 fn bootstrap_routes() -> Router {

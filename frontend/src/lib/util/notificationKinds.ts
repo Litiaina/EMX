@@ -27,6 +27,7 @@ export function notificationPresentation(item: Pick<MxNotification, 'kind' | 'ta
   if (kind === 'record.created') return { category: 'record-created', label: 'Record created' };
   if (kind === 'record.deleted') return { category: 'record-deleted', label: 'Record deleted' };
   if (kind === 'record.assigned') return { category: 'assignment', label: 'Assignment' };
+  if (kind === 'record.reply') return { category: 'message', label: 'Reply' };
   if (kind.startsWith('record.')) return { category: 'record-updated', label: kind === 'record.restored' ? 'Record restored' : 'Record change' };
   if (kind.startsWith('workflow.')) return { category: 'workflow', label: 'Workflow' };
   if (kind.startsWith('task.')) return { category: 'task', label: 'Task' };

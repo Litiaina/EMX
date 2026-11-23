@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
   import type { ActionRateRow, DashboardWidget, ModuleDefinition, PresenceResponse, UserPerformanceRow } from '../api/domain';
   import { actionRate, exportReport, loadDashboardConfig, loadModules, loadPresence, userPerformance } from '../api/workspace';
   import ReportChart from './ReportChart.svelte';
 
-  let { isAdmin, revision = 0, dashboardLabel = 'Dashboard', recordSingular = 'Record', recordPlural = 'Records' }: { isAdmin: boolean; revision?: number; dashboardLabel?: string; recordSingular?: string; recordPlural?: string } = $props();
+  let { isAdmin, revision = 0, dashboardLabel = 'Dashboard', recordSingular = 'Record', recordPlural = 'Records', showInbox=false, inbox, inboxCount=0 }: { isAdmin: boolean; revision?: number; dashboardLabel?: string; recordSingular?: string; recordPlural?: string; showInbox?:boolean; inbox?:Snippet; inboxCount?:number } = $props();
   let widgets = $state<DashboardWidget[]>([]);
   let modules = $state<ModuleDefinition[]>([]); let exportModuleUid = $state('mx-default-records');
   let widgetRows = $state<Record<string, ActionRateRow[]>>({});
@@ -97,6 +97,13 @@
 
 <section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
   <header class="dashboard-hero"><h1 id="dashboard-title">{dashboardLabel}</h1></header>
+  {#if inbox}<nav class="segments dashboard-sections" aria-label="Dashboard sections">
+    <a class="button" class:active={!showInbox} aria-current={!showInbox?'page':undefined} href="#dashboard">Overview</a>
+    <a class="button" class:active={showInbox} aria-current={showInbox?'page':undefined} href="#dashboard?inbox=1">My inbox{inboxCount?' · '+inboxCount+' unread':''}</a>
+  </nav>{/if}
+  {#if showInbox&&inbox}
+    {@render inbox()}
+  {:else}
 
   <div class="filter-strip"><label>Reporting period<select bind:value={period} onchange={changePeriod}><option value="all">All records</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="month">This month</option><option value="year">This year</option><option value="custom">Custom range</option></select></label>{#if period === 'custom'}<label>From<input type="date" bind:value={dateFrom} /></label><label>To<input type="date" bind:value={dateTo} /></label><button class="button primary" onclick={refresh}>Apply range</button>{/if}<button class="button" onclick={() => { period = '30d'; void changePeriod(); }}>Reset</button><button class="button" onclick={refresh} disabled={loading}>Refresh data</button></div>
   {#if error}<div class="notice error">{error}</div>{/if}
@@ -133,4 +140,10 @@
   <section class="panel section-panel"><div class="panel-heading"><div><h2>Data exports</h2><p class="muted">{modules.length ? 'Download CSV files for the selected module.' : 'Create a module before exporting records or attachments.'}</p></div>{#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}</div><div class="button-row"><button class="button" disabled={!modules.length} onclick={() => void downloadReport('records')}>Detailed records</button><button class="button" disabled={!modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>{#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}</div></section>
 
   {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {periodLabel().toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
+{/if}
 </section>
+
+<style>
+  .dashboard-sections{margin-bottom:1rem;width:fit-content;max-width:100%}
+  .dashboard-sections a.active{background:var(--surface-3);font-weight:650}
+</style>

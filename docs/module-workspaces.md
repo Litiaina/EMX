@@ -8,12 +8,12 @@ Existing modules keep their Records interface until a layout is explicitly saved
 
 ## Configure a workspace
 
-1. Open **Administration → Modules & fields**, find the intended module and check **You are configuring**.
-2. Configure its fields and permissions first. For a pipeline, enable **Process & actions**. For accounting or stock, enable the appropriate book under **Accounting & stock**. A document library needs a File Attachment field.
-3. Open **Views & layout**. Choose an optional starting layout and click **Use starting layout**. This changes the draft only.
-4. Rename, add, remove and reorder views. Select the **Opening view**. Configure directory titles, card information and optional overview summaries.
-5. Optionally group record fields into named sections. Unassigned fields remain available under Other information; they are not silently hidden.
-6. Click **Save workspace layout**, then **Open this module**. Another administrator’s intervening changes produce a revision conflict rather than overwriting their configuration.
+1. Go to **Administration → Modules & fields** and select your module. Use **Fields** to define what people enter. Then open **Views & layout**.
+2. **Add screens.** Choose one job people need to do, such as **Browse people or items as cards** for a customer directory. Rename the screen and add another for the next job. Drag to reorder or use the arrow buttons. Select the screen that should **Open first**.
+3. **Choose what to show.** Choose a screen in the list, then select its columns, card details, or totals. For a form, expand **Arrange the form and record details**, add a section, and choose the fields in it. For example, put Start date and End date under Request dates.
+4. **Preview & save.** Select each screen to see its draft in the live preview. This uses the actual workspace screens and the records you can access as administrator. Select **Save workspace layout** when it is ready, then **Open this module** to see the saved workspace.
+
+For a pipeline or approval queue, set up the stages under **Process & actions**. A document library needs a File Attachment field. Accounting and inventory screens use the corresponding book under **Accounting & stock**. Available screens depend on module setup. Other users’ record access still follows their own permissions.
 
 ## Available views
 
@@ -37,9 +37,17 @@ Starting layouts are editable arrangements of these views. CRM opens a pipeline;
 2. Configure a **Time off requests** module. In **Fields**, add a relationship to Staff and point its display field at Full name. Add a request category with **Leave** and **Time off**, a leave type, start date, end date, requested days, reason and attachments. Use **Form rules** to show the leave type only for Leave. Use a Decimal field for entered days if the organization accepts half-days.
 3. Under **Process & actions**, load the **Leave & time off** draft. Choose a searchable text or auto-number field for the queue title. Set the fields required by **Submit request**, review the permitted roles, then enable and save the process. The draft gives team managers and administrators the first two review actions and administrators the final decision. A creator cannot review their own request. The two review stages can be taken by the same eligible reviewer under these defaults.
 4. Open **Permissions** and give requesters and reviewers the module access they need. A reviewer needs access to the specific record and Update permission. Creator-only records are accessible to their creator and administrators, so a non-admin reviewer cannot review another user’s creator-only record. Check access under separate requester and reviewer accounts.
-5. In **Views & layout**, select **Leave & time off** as the starting layout and save. Use **New request** to file a record, **Open saved record → Submit request** to send it for review, and **Approvals** to filter by stage and open records to review. Each saved decision appears in the record’s history. **Request history** keeps the searchable register available.
+5. In **Views & layout**, add a form named **New request**, an approval queue named **Approvals**, and a table named **Request history**. Select **New request** to open first. Preview and save. To file a record, use **Open saved record → Submit request** after saving it. Reviewers find it in **Approvals** and decisions appear in the record’s history.
 
-The draft configures presentation and staged review. Requested days are entered as a field. Date-based duration, employment-specific allocations, accrual and posting approved deductions to balances require their own rules. Existing relationship rollups filter on saved fields, so a process decision alone does not change a balance.
+The example uses an entered value for requested days. Date-based duration, accrual, and deductions from balances require separate rules. Existing relationship rollups filter on saved fields.
+
+## Personal notifications
+
+1. Open the module’s **Notifications** settings. Choose who receives replies, assignments, and approval updates, then select **Save notifications**.
+2. Open a saved record and select **Discussion**. Post a reply, reply directly to a person, mention an account with access, or assign the record to someone who can edit it.
+3. Open **Dashboard → My inbox**. Search for a record number, title, or sender. Use **Filters** to narrow by module, type, date, or unread state. Open a reply notification to go to that reply.
+
+By default, reply notifications go to the creator, assigned person, and anyone directly replied to or mentioned. Approval actions notify the creator and request review from the assignee when they are eligible. Choose **Everyone who can take the next action** for a shared review queue. Regular field edits refresh the module and appear in record history. They do not create personal alerts. Inbox results recheck current access, including for earlier notifications.
 
 ## Pipeline decisions and scalability
 

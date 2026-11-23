@@ -10,8 +10,6 @@ mod books;
 #[cfg(test)]
 mod call_tests;
 pub(crate) mod calls;
-#[cfg(test)]
-mod seminar_tests;
 pub(crate) mod configuration;
 #[cfg(test)]
 mod configuration_tests;
@@ -47,6 +45,7 @@ pub(crate) mod modules;
 mod notification_tests;
 pub(crate) mod notifications;
 mod payloads;
+pub(crate) mod record_activity;
 mod record_history;
 mod record_lifecycle;
 mod record_list;
@@ -60,6 +59,8 @@ pub(crate) mod runtime;
 pub(crate) mod schema;
 #[cfg(test)]
 mod schema_tests;
+#[cfg(test)]
+mod seminar_tests;
 pub(crate) mod settings;
 pub(crate) mod setup;
 mod storage_layout;
@@ -265,6 +266,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (24, include_str!("migrations/0024_calls.sql")),
     (25, include_str!("migrations/0025_dashboard.sql")),
     (26, include_str!("migrations/0026_seminars.sql")),
+    (
+        27,
+        include_str!("migrations/0027_personal_record_notifications.sql"),
+    ),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an
