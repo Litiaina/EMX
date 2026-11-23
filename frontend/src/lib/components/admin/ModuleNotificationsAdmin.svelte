@@ -44,7 +44,7 @@
 <section class="panel module-notification-settings" aria-label="Module notifications">
   <header><h2>Notifications for {moduleName}</h2><p>Choose whose inbox gets a notification when someone takes an action in this module.</p></header>
   {#if settings}
-    <form onsubmit={save}>
+    <form class="workspace-enter" onsubmit={save}>
       <fieldset disabled={busy}>
         <legend>Someone posts a reply</legend>
         <label><input type="checkbox" bind:checked={settings.policy.direct_replies}/> The person replied to or mentioned</label>
@@ -67,7 +67,7 @@
         </label>
       </fieldset>
       {#if error}<p class="notice error" role="alert">{error}</p>{/if}
-      {#if notice}<p class="notice success" role="status">{notice}</p>{/if}
+      {#if notice}<p class="notice success workspace-enter" role="status">{notice}</p>{/if}
       <footer><small>{dirty?'Unsaved changes':'Current settings'} · Each recipient needs access to the record.</small>
         <button class="button" type="button" disabled={busy} onclick={()=>{if(settings){settings.policy=JSON.parse(baseline);dirty=false;}}}>Reset changes</button>
         {#if error}<button class="button" type="button" disabled={busy} onclick={load}>Reload saved settings</button>{/if}

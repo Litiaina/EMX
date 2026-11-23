@@ -23,6 +23,33 @@ const call=async(path,{actor,method='GET',data,status=200}={})=>{
   return response.json();
 };
 const email=role=>`${role}@preview.invalid`;
+async function changeAnimatedTab(button, panelSelector, direction) {
+  const motion = await button.evaluate(async (tab, { panelSelector, direction }) => {
+    const track = tab.closest('.tab-track');
+    const marker = () => new DOMMatrixReadOnly(getComputedStyle(track, '::before').transform);
+    const previous = marker();
+    tab.focus();
+    tab.click();
+    let markerMoved = false;
+    let panelMoved = false;
+    const started = performance.now();
+    while (performance.now() - started < 500) {
+      await new Promise(requestAnimationFrame);
+      const frame = marker();
+      const target = Math.hypot(frame.m41 - tab.offsetLeft, frame.m42 - tab.offsetTop);
+      const travelled = Math.hypot(frame.m41 - previous.m41, frame.m42 - previous.m42);
+      markerMoved ||= travelled > 1 && target > 1;
+      const panel = document.querySelector(panelSelector);
+      if (panel) {
+        const position = new DOMMatrixReadOnly(getComputedStyle(panel).transform).m41 * direction;
+        panelMoved ||= position > 1 && position < 20;
+      }
+      if (markerMoved && panelMoved) break;
+    }
+    return { markerMoved, panelMoved };
+  }, { panelSelector, direction });
+  assert.deepEqual(motion, { markerMoved: true, panelMoved: true }, 'Tab selection moves the marker and the incoming panel');
+}
 let browser;
 try{
   const status=await call('/mx/v1/auth/bootstrap/status');
@@ -86,7 +113,7 @@ try{
     ...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{}),
   });
   async function openAs(actor,hash){
-    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
+    const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900},reducedMotion:'no-preference'});
     const page=await context.newPage();
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin.href);
@@ -116,7 +143,7 @@ try{
   await activePolicy.getByText('Notification settings saved.',{exact:true}).waitFor();
   await admin.screenshot({path:join(artifacts,'module-notifications.png')});
 
-  await navigation.getByRole('button',{name:'Views & layout',exact:true}).click();
+  await changeAnimatedTab(navigation.getByRole('button',{name:'Views & layout',exact:true}),'.module-section-content',-1);
   const builder=admin.getByRole('region',{name:'Module layout builder'});
   const preview=builder.locator('.preview-surface');
   const viewName=builder.getByRole('textbox',{name:'View name',exact:true});
@@ -130,7 +157,8 @@ try{
   await builder.getByRole('button',{name:/^Give reviewers an approval queue/}).click();
   await viewName.fill('Approvals');
   await builder.getByRole('button',{name:'Move Approvals earlier',exact:true}).click();
-  await builder.getByRole('button',{name:/Next: choose what to show/}).click();
+  const steps=builder.getByRole('navigation',{name:'Layout steps'});
+  await changeAnimatedTab(steps.getByRole('button',{name:'Choose what to show',exact:true}),'.step-content',1);
   await builder.getByRole('list',{name:'Screens in this module'}).getByRole('button',{name:'Request history',exact:true}).click();
   for(const field of ['Request title','Start date','Requested days']){
     await builder.getByRole('checkbox',{name:field,exact:true}).check();
@@ -178,9 +206,24 @@ try{
     name:'queue-persistence.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic file kept in the unsaved form'),
   });
   const tabs=requester.getByRole('navigation',{name:'Module views'});
-  await tabs.getByRole('button',{name:'Approvals',exact:true}).click();
+  await changeAnimatedTab(tabs.getByRole('button',{name:'Approvals',exact:true}),'.module-workspace > .tab-panel',1);
   await requester.getByRole('region',{name:'Approvals',exact:true}).waitFor();
-  await tabs.getByRole('button',{name:'New request',exact:true}).click();
+  await changeAnimatedTab(tabs.getByRole('button',{name:'New request',exact:true}),'.module-workspace > .tab-panel',-1);
+  for (const via of ['app', 'system']) {
+    if (via==='app') await requester.evaluate(()=>document.documentElement.dataset.reducedMotion='true');
+    else await requester.emulateMedia({reducedMotion:'reduce'});
+    const queueTab=tabs.getByRole('button',{name:'Approvals',exact:true});
+    assert.equal(await queueTab.evaluate(async tab=>{
+      tab.click();
+      await new Promise(requestAnimationFrame);
+      const panel=document.querySelector('.module-workspace > .tab-panel');
+      const marker=getComputedStyle(tab.closest('.tab-track'),'::before');
+      return panel.getAnimations().length===0 && Number.parseFloat(marker.transitionDuration)<0.001;
+    }),true,`Tabs respect ${via} reduced motion`);
+    await tabs.getByRole('button',{name:'New request',exact:true}).click();
+    if(via==='app') await requester.evaluate(()=>document.documentElement.dataset.reducedMotion='false');
+    else await requester.emulateMedia({reducedMotion:'no-preference'});
+  }
   assert.equal(await form.getByRole('textbox',{name:/Request title/}).inputValue(),'Example annual leave');
   await form.getByText('queue-persistence.txt',{exact:false}).waitFor();
   await form.getByRole('button',{name:'Remove queue-persistence.txt',exact:true}).click();
@@ -281,6 +324,9 @@ try{
   await call(base+'/records/'+recordUid,{actor:'admin',method:'PATCH',data:{base_revision:latest.revision,changes:{reason:'Ordinary correction'}}});
   assert.equal((await call('/mx/v1/notifications',{actor:'requester'})).notifications.length,before.notifications.length);
 
+  await details.getByRole('button',{name:'Close',exact:true}).click();
+  const sidebar=admin.getByRole('navigation',{name:'Main navigation'});
+  await changeAnimatedTab(sidebar.getByRole('button',{name:'Administration',exact:true}),'.main-stage > .admin-page',1);
   assert.deepEqual(errors,[]);
   for(const context of browser.contexts())await context.close();
   await browser.close();

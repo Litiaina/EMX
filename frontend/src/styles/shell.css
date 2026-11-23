@@ -82,6 +82,8 @@
   .main-nav button > span, .utility-nav button > svg, .quick-actions button > i { display: grid; place-items: center; justify-self: center; }
   .main-nav button b, .utility-nav button b, .quick-actions button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; font-weight: 560; }
   .main-nav button.active b, .utility-nav button.active b { font-weight: 680; }
+  .main-nav[data-tab-marker]::before { box-shadow: inset 2px 0 var(--primary); }
+  .sidebar .main-nav[data-tab-marker] > button.active { background: transparent; }
   .quick-actions { margin-top: .85rem; padding-top: .78rem; border-top: 1px solid var(--line); }
   .quick-actions button > i { color: currentColor; background: transparent; }
   .quick-actions > span { display: block; margin: 0 .6rem .2rem; color: var(--muted); font-size: .74rem; font-weight: 650; }

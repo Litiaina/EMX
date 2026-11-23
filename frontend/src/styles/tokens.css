@@ -74,6 +74,8 @@
     --motion-fast: 120ms;
     --motion-enter: 160ms;
     --ease-out: cubic-bezier(.2,.7,.2,1);
+    --motion-tab: 290ms;
+    --ease-tab: cubic-bezier(.22,.75,.24,1);
     --corner-radius: .72rem;
     --control-radius: min(var(--corner-radius), .5rem);
     --card-radius: min(var(--corner-radius), .75rem);

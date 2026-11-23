@@ -10,6 +10,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import type { Session } from '../api/types';
+  import { tabIndicator, tabPanel } from '../util/tabIndicator';
   import AccountsAdmin from './admin/AccountsAdmin.svelte';
   import DashboardAdmin from './admin/DashboardAdmin.svelte';
   import FilesAccessAdmin from './admin/FilesAccessAdmin.svelte';
@@ -20,6 +21,17 @@
   import UploadLimitsSettings from './admin/UploadLimitsSettings.svelte';
   let { session, revision = 0, refreshRevision = 0, administrationLabel = 'Administration', dashboardLabel = 'Dashboard', onFilesAccessChanged = () => {} }: { session: Session; revision?: number; refreshRevision?: number; administrationLabel?: string; dashboardLabel?: string; onFilesAccessChanged?: () => void } = $props();
   let tab = $state<'accounts' | 'files-access' | 'schema' | 'dashboard' | 'trash' | 'deployment' | 'backups' | 'updates' | 'audit'>('accounts');
+  const tabs = $derived([
+    { id: 'accounts', label: 'Accounts', icon: UsersRound },
+    { id: 'files-access', label: 'Files access', icon: FolderKey },
+    { id: 'schema', label: 'Modules & fields', title: 'Modules and fields', icon: Blocks },
+    { id: 'dashboard', label: dashboardLabel, icon: LayoutDashboard },
+    { id: 'trash', label: 'Trash', icon: Trash2 },
+    { id: 'deployment', label: 'Deployment', icon: ServerCog },
+    { id: 'backups', label: 'Backups', icon: Archive },
+    { id: 'updates', label: 'Updates', icon: RefreshCw },
+    { id: 'audit', label: 'Audit', icon: ScrollText },
+  ] as const);
   // A live reconnect is not permission to discard a form. Read-only lists may
   // reload in the background; editor panels remount only on explicit Refresh.
   const panelRevision = $derived(tab === 'audit' || tab === 'trash' ? revision : refreshRevision);
@@ -41,8 +53,14 @@
 
 <section class="workspace-page admin-page" aria-labelledby="administration-title">
   <h1 id="administration-title">{administrationLabel}</h1>
-  <nav class="admin-subnav segments" aria-label={`${administrationLabel} sections`}><button aria-pressed={tab === 'accounts'} onclick={() => setTab('accounts')} title="Accounts"><UsersRound size={15} /><span>Accounts</span></button><button aria-pressed={tab === 'files-access'} onclick={() => setTab('files-access')}><FolderKey size={15}/><span>Files access</span></button><button aria-pressed={tab === 'schema'} onclick={() => setTab('schema')} title="Modules and fields"><Blocks size={15} /><span>Modules & fields</span></button><button aria-pressed={tab === 'dashboard'} onclick={() => setTab('dashboard')} title={dashboardLabel}><LayoutDashboard size={15} /><span>{dashboardLabel}</span></button><button aria-pressed={tab === 'trash'} onclick={() => setTab('trash')} title="Trash"><Trash2 size={15} /><span>Trash</span></button><button aria-pressed={tab === 'deployment'} onclick={() => setTab('deployment')} title="Deployment"><ServerCog size={15} /><span>Deployment</span></button><button aria-pressed={tab === 'backups'} onclick={() => setTab('backups')} title="Backups"><Archive size={15} /><span>Backups</span></button><button aria-pressed={tab === 'updates'} onclick={() => setTab('updates')} title="Updates"><RefreshCw size={15} /><span>Updates</span></button><button aria-pressed={tab === 'audit'} onclick={() => setTab('audit')} title="Audit"><ScrollText size={15} /><span>Audit</span></button></nav>
-  <div class="admin-content">
+  <nav class="admin-subnav segments tab-track" use:tabIndicator aria-label={`${administrationLabel} sections`}>
+    {#each tabs as item (item.id)}
+      <button type="button" aria-pressed={tab === item.id} onclick={() => setTab(item.id)} title={'title' in item ? item.title : item.label}>
+        <item.icon size={15} /><span>{item.label}</span>
+      </button>
+    {/each}
+  </nav>
+  <div class="admin-content tab-panel" use:tabPanel={tabs.findIndex(item => item.id === tab)}>
     {#if tab === 'deployment'}<UploadLimitsSettings />{/if}
     {#if tab === 'updates'}<UpdatesAdmin {revision} />{:else}
       {#key panelRevision}

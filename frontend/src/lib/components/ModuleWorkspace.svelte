@@ -18,6 +18,7 @@
  import {writable,type Writable} from 'svelte/store';
  import type {ModuleReadingMap} from '../api/domain';
  import {moduleReadingContext} from '../util/readingPreferences';
+ import {tabIndicator,tabPanel} from '../util/tabIndicator';
  import ModuleIcon from './ModuleIcon.svelte';
  import Settings2 from '@lucide/svelte/icons/settings-2';
  import Plus from '@lucide/svelte/icons/plus';
@@ -68,8 +69,10 @@
   <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate&&active.kind!=='form'}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
  </header>
  {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen&&!preview}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
- <div class="module-view-bar"><nav class="segments" aria-label="Module views">{#each layout.views as view}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
- <div class="module-view-body">{#key active.id}
+ <div class="module-view-bar"><nav class="segments tab-track" use:tabIndicator aria-label="Module views">{#each layout.views as view (view.id)}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
+ <div class="tab-panel" use:tabPanel={layout.views.indexOf(active)}>
+ {#key active.id + ':' + active.kind}
+ <div class="module-view-body">
   {#if active.kind==='records'}<RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} revision={revision+recordRevision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} recordSections={layout.sections} viewColumns={active.fields} viewId={active.id} previewOnly={!!preview}/>
   {:else if active.kind==='board'}<ModulePipeline moduleUid={module.uid} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='overview'}<ModuleOverview moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
@@ -78,7 +81,8 @@
   {:else if active.kind==='form'}
    {#if !canCreate}<p class="notice">Your account can view this module. Ask its administrator for permission to create a {module.singular_name.toLocaleLowerCase()}.</p>{/if}
   {:else}<ModuleCollection moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} {canAttachments} onOpen={uid=>void open(uid)}/>{/if}
- {/key}</div>
+ </div>
+ {/key}
  {#if canCreate&&schema}
   {#each layout.views.filter(view=>view.kind==='form'&&openedForms.includes(view.id)) as view (view.id)}
    <div hidden={active.id!==view.id}>
@@ -96,6 +100,7 @@
    </div>
   {/each}
  {/if}
+ </div>
 </div>
 {/if}
 {#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={module.singular_name} recordSections={layout?.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
@@ -116,6 +121,7 @@
  .module-view-bar{display:flex;align-items:center;gap:.65rem;justify-content:space-between;margin-bottom:1.15rem}
  .module-view-bar nav{min-width:0}
  .module-view-body{min-width:0}
+ .module-view-body:empty{display:none}
  .form-saved{width:min(100%,64rem);margin-inline:auto;padding:1.25rem;box-sizing:border-box}
  .form-saved h2{font-size:1.15rem;margin:0 0 .75rem}
  .view-options{position:relative;flex-shrink:0}.view-options>summary{min-height:2rem;padding:.35rem .55rem;border-color:transparent;background:transparent;font-size:.75rem;color:var(--muted)}

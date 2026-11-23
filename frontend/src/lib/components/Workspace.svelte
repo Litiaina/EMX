@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tabPanel } from '../util/tabIndicator';
   import { onMount, onDestroy, untrack, setContext } from 'svelte';
   import { writable } from 'svelte/store';
   import type { ModuleReadingMap } from '../api/domain';
@@ -44,6 +45,7 @@
   let { session, deployment, onSessionChanged, onSessionEnded, onDeploymentChanged }:
     { session: Session; deployment: DeploymentConfig; onSessionChanged: () => Promise<unknown>; onSessionEnded: (message: string) => void; onDeploymentChanged: () => Promise<void> } = $props();
   type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
+  const viewOrder: View[] = ['dashboard', 'records', 'collaboration', 'files', 'drive', 'admin', 'account'];
   let filesAvailable=$state(false), filesRevision=$state(0);
   async function refreshFilesAccess(){try{const a=await fileBrowserAccess();if(!disposed)filesAvailable=a.can_browse;}catch{if(!disposed)filesAvailable=false;}}
   const readingPreferences = writable<ModuleReadingMap>({});
@@ -680,7 +682,11 @@
 
 <div class="application" class:expanded-navigation={desktop && desktopOpen}>
   <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} onToggle={toggleNavigation} onOpenSettings={openDisplaySettings} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
-  <main class="main-stage">
+  <main class="main-stage" use:tabPanel={{
+    index: viewOrder.indexOf(view),
+    key: view === 'records' ? `records:${selectedModuleUid}` : view,
+    childSelector: ':scope > :is(.workspace-page,.module-workspace,.account-page,.module-access-empty,.drive,.files-workspace)'
+  }}>
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
     {#if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications}>

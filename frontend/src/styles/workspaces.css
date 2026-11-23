@@ -705,9 +705,9 @@
     .online-presence-card .panel-heading { align-items: flex-start; gap: .6rem; }
     .online-presence-list { display: grid; grid-template-columns: 1fr; }
     .online-person { width: 100%; min-width: 0; }
-    .dashboard-page > .empty-state { min-height: 0; padding: 2rem 1rem; }
-    .dashboard-page > .empty-state h2 { font-size: calc(1rem * var(--font-scale)); }
-    .dashboard-page > .empty-state p { max-width: 28rem; font-size: calc(.76rem * var(--font-scale)); }
+    .dashboard-page > .tab-panel > .empty-state { min-height: 0; padding: 2rem 1rem; }
+    .dashboard-page > .tab-panel > .empty-state h2 { font-size: calc(1rem * var(--font-scale)); }
+    .dashboard-page > .tab-panel > .empty-state p { max-width: 28rem; font-size: calc(.76rem * var(--font-scale)); }
 
     /* The collaboration directory and thread each own the full remaining viewport. */
     .workspace-page.collaboration-page,

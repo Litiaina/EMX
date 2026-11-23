@@ -31,6 +31,7 @@
   import { fieldKeyFailure, generatedFieldKey, type FieldKeyConflict } from '../../api/fieldKeys';
   import SchemaErrorDialog from './SchemaErrorDialog.svelte';
   import { requestConfirmation } from '../../confirmation';
+  import { tabIndicator, tabPanel } from '../../util/tabIndicator';
   import { MODULE_ICON_OPTIONS, normaliseModuleIcon } from '../../util/moduleIcons';
 
   let { session }: { session: Session } = $props();
@@ -258,11 +259,11 @@
   async function saveLayout() { try { const result = await saveStorageLayout(folders, prefix || null, selectedModuleUid); preview = result.preview; storageRoot = result.root; frozen = result.frozen_records; storageRevision = result.revision; storageConfigured = result.configured; savedFolders = [...folders]; savedPrefix = prefix; notice = `Independent N1 layout saved for ${result.module_name}.`; } catch (reason) { fail(reason); } }
 </script>
 
-{#if notice}<div class="notice success">{notice}</div>{/if}
+{#if notice}<div class="notice success workspace-enter" role="status">{notice}</div>{/if}
 {#if errorPopup}<SchemaErrorDialog title={errorPopup.title} message={errorPopup.message} conflict={errorPopup.conflict} onClose={()=>void closeError()} onUseKey={value=>void useAvailableKey(value)} onOpenField={conflict=>void viewKeyOwner(conflict)} />{/if}
 {#if !selectedModule}
   <div class="module-workbench-heading"><div><p class="eyebrow">Workspace configuration</p><h2>Modules & fields</h2><p>Create a new module, or choose an existing module to configure. Nothing is selected automatically.</p></div><button class="button primary" type="button" disabled={loading} onclick={()=>void openModuleCreate()}><Plus size={16}/>New module</button></div>
-  <section class="module-library" aria-label="Module library">
+  <section class="module-library workspace-enter" aria-label="Module library">
     <label class="module-library-search"><Search size={17}/><input type="search" aria-label="Find a module" bind:value={moduleSearch} placeholder="Find a module…"/></label>
     {#if loading}<p role="status">Loading modules…</p>{:else}<div class="module-library-grid">{#each matchingModules as module (module.uid)}<button class="module-library-card" type="button" aria-label={`Configure ${module.name}`} onclick={()=>void switchModule(module.uid)}><span class="module-library-icon" style={`--module-accent:${module.color}`}><ModuleIcon name={module.icon} size={24}/></span><span class="module-library-copy"><strong>{module.name}</strong><small>{module.description || 'No description yet'}</small><span>{module.active?'Active':'Archived'} · Configure module →</span></span></button>{:else}<p class="muted">{modules.length?'No modules match your search.':'No modules yet. Create your first module to begin.'}</p>{/each}</div>{/if}
   </section>
@@ -270,10 +271,10 @@
 
 {#if selectedModule}
 <section class="module-workbench-scope" aria-label="Current module configuration scope"><button class="button small" type="button" disabled={loading} onclick={()=>void switchModule('')}><ArrowLeft size={16}/>All modules</button><span class="module-library-icon" style={`--module-accent:${selectedModule.color}`}><ModuleIcon name={selectedModule.icon} size={22}/></span><div><small>You are configuring</small><h2>{selectedModule.name}</h2></div><span class="scope-status">{moduleWorkspaceDirty?'Unsaved changes':'Existing module'}</span><button class="button" type="button" disabled={loading} onclick={()=>void openModuleCreate()}><Plus size={16}/>New module</button></section>
-<nav class="module-section-nav" aria-label="Module configuration sections">{#each sections as item}<button type="button" class:active={section===item.id} aria-current={section===item.id?'page':undefined} onclick={()=>void switchSection(item.id)}>{item.name}</button>{/each}</nav>
+<nav class="module-section-nav tab-track" use:tabIndicator aria-label="Module configuration sections">{#each sections as item}<button type="button" class:active={section===item.id} aria-current={section===item.id?'page':undefined} onclick={()=>void switchSection(item.id)}>{item.name}</button>{/each}</nav>
 {#if section!=='setup'}<p class="module-section-description">{sections.find(item=>item.id===section)?.description}</p>{/if}
 {#if loading}<p role="status">Loading {selectedModule.name} settings…</p>{/if}
-<div class="module-section-content" inert={loading} aria-busy={loading}>
+<div class="module-section-content tab-panel" use:tabPanel={sections.findIndex(item=>item.id===section)} inert={loading} aria-busy={loading}>
 {#if section==='setup'}
   <section class="panel module-setup">
     <header><div><h2>Set up {selectedModule.name}</h2><p>Start with the information people enter, then decide how they review it and which screens they use.</p></div><a class="button" href={`#module/${encodeURIComponent(selectedModuleUid)}`}>Open module</a></header>
@@ -430,7 +431,7 @@
   .module-library{border:1px solid var(--line);background:var(--surface);border-radius:.8rem;padding:1.2rem;margin-bottom:1rem;}.module-library-search{display:flex;align-items:center;gap:.6rem;max-width:28rem;margin-bottom:1rem;}.module-library-search input{flex:1;min-width:0;}.module-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.8rem;}
   .module-library-card{display:flex;align-items:flex-start;gap:.9rem;padding:1.1rem;border:1px solid var(--line);border-radius:.65rem;text-align:left;background:var(--surface);color:var(--text);font:inherit;cursor:pointer;min-width:0;}.module-library-card:hover,.module-library-card:focus-visible{border-color:var(--primary);background:var(--surface-2);}.module-library-icon{display:grid;place-items:center;width:2.75rem;height:2.75rem;flex:0 0 auto;border-radius:.6rem;color:var(--module-accent);background:color-mix(in srgb,var(--module-accent) 12%,var(--surface));}.module-library-copy{display:grid;gap:.35rem;min-width:0;overflow-wrap:anywhere;}.module-library-copy strong{font-size:1rem;}.module-library-copy small{font-size:.8rem;color:var(--muted);font-weight:400;line-height:1.5;}.module-library-copy>span{font-size:.75rem;color:var(--primary-text);margin-top:.4rem;}
   .module-workbench-scope{display:flex;align-items:center;gap:.8rem;padding:1rem;border:1px solid var(--line);border-radius:.75rem;background:var(--surface);}.module-workbench-scope>div{flex:1;min-width:0;}.module-workbench-scope h2{margin:0;font-size:1.2rem;overflow-wrap:anywhere;}.module-workbench-scope small,.scope-status{font-size:.75rem;color:var(--muted);}.scope-status{margin-left:auto;}
-  .module-section-nav{display:flex;gap:.3rem;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:1rem;padding-bottom:.45rem;}.module-section-nav button{font:inherit;font-size:.875rem;padding:.65rem .85rem;border:1px solid transparent;border-radius:.4rem;background:transparent;color:var(--muted);cursor:pointer;}.module-section-nav button:hover{background:var(--surface-2);color:var(--text);}.module-section-nav button.active{background:color-mix(in srgb,var(--primary) 10%,var(--surface));border-color:color-mix(in srgb,var(--primary) 35%,var(--line));color:var(--primary-text);font-weight:650;}.module-section-description{font-size:.85rem;color:var(--muted);line-height:1.5;margin:1rem 0;}
+  .module-section-nav{display:flex;gap:.3rem;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:1rem;padding-bottom:.45rem;}.module-section-nav button{font:inherit;font-size:.875rem;padding:.65rem .85rem;border:1px solid transparent;border-radius:.4rem;background:transparent;color:var(--muted);cursor:pointer;}.module-section-nav button:hover{background:var(--surface-2);color:var(--text);}.module-section-nav button.active{color:var(--primary-text);font-weight:650;}.module-section-nav:not(:global([data-tab-marker])) button.active{background:color-mix(in srgb,var(--primary) 10%,var(--surface));border-color:color-mix(in srgb,var(--primary) 35%,var(--line));}.module-section-nav:global([data-tab-marker]) button.active:hover{background:transparent;}.module-section-description{font-size:.85rem;color:var(--muted);line-height:1.5;margin:1rem 0;}
   .module-fields-grid{grid-template-columns:minmax(17rem,22rem) minmax(0,1fr);align-items:start;}.module-fields-grid>.admin-span{grid-column:auto;}.module-section-content{min-width:0;container-type:inline-size;}.module-section-content[aria-busy=true]{opacity:.5;}.module-fields-grid .storage-layout-panel{grid-column:1/-1;}
   @container(max-width:60rem){.module-fields-grid{grid-template-columns:minmax(0,1fr);}}
   .schema-card-head{flex-wrap:wrap;}.schema-field-title{min-width:0;overflow-wrap:anywhere;}.module-fields-grid :global(label){overflow-wrap:anywhere;}.module-fields-grid :global(.button){white-space:normal;max-width:100%;overflow-wrap:anywhere;}

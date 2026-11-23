@@ -1,5 +1,7 @@
 <script lang="ts">
   import {onMount,onDestroy,tick} from 'svelte';
+  import {flip} from 'svelte/animate';
+  import {cubicOut} from 'svelte/easing';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -11,6 +13,7 @@
   import type {Session} from '../../api/types';
   import {loadModuleWorkspace,saveModuleWorkspace,type ModuleLayout,type ModuleViewKind,type RecordSection} from '../../api/moduleViews';
   import {moduleView,presetLayout,viewNames,type LayoutPreset} from '../../util/moduleViews';
+  import {reduceMotion,tabIndicator,tabPanel} from '../../util/tabIndicator';
   import {requestConfirmation} from '../../confirmation';
   import ModuleWorkspace from '../ModuleWorkspace.svelte';
 
@@ -37,10 +40,13 @@
   let widePreview=$state(false);
   let drag=$state('');
   let busy=$state(true);
+  let saving=$state(false);
   let error=$state('');
   let notice=$state('');
   let preset=$state<LayoutPreset>('information');
+  let exampleRevision=$state(0);
   let heading=$state<HTMLElement>();
+  let stepPanel=$state<HTMLElement>();
   let controller:AbortController|undefined;
   let disposed=false;
   const active=$derived(layout.views.find(view=>view.id===selected));
@@ -51,6 +57,8 @@
     ...layout.views.filter(view=>!view.name.trim()).map(()=> 'Give each screen a name.'),
     ...layout.sections.filter(section=>!section.name.trim()||!section.fields.length).map(()=> 'Give each form section a name and add at least one field.'),
   ]);
+
+  const reorderMotion={duration:()=>reduceMotion()?0:180,easing:cubicOut};
 
   $effect(()=>{dirty=!!baseline&&JSON.stringify(layout)!==baseline;});
   onMount(()=>void load());
@@ -119,10 +127,17 @@
     if(kind!=='overview')active.summary_fields=[];
   }
   async function go(next:number){
-    if(next>0&&!layout.views.length)return;
+    if(next===step||(next>0&&!layout.views.length))return;
     step=next;notice='';
     await tick();
-    heading?.focus();
+    heading?.focus({preventScroll:true});
+    if(heading&&stepPanel){
+      const {top,bottom}=heading.getBoundingClientRect();
+      const topbar=document.querySelector('.workspace-topbar');
+      if(top<(topbar?.getBoundingClientRect().bottom??0)||bottom>window.innerHeight){
+        stepPanel.scrollIntoView({block:'start',behavior:reduceMotion()?'instant':'smooth'});
+      }
+    }
   }
   async function applyPreset(){
     if(layout.views.length&&!await requestConfirmation({
@@ -132,18 +147,19 @@
     }))return;
     layout=presetLayout(preset);
     selected=layout.default_view;choosing=false;
+    exampleRevision++;
     notice='Example added to your draft. Select a screen to change it.';
   }
   async function save(){
     if(busy||issues.length||!layout.views.length)return;
-    busy=true;error='';notice='';
+    busy=true;saving=true;error='';notice='';
     try{
       const result=await saveModuleWorkspace(module.uid,revision,$state.snapshot(layout));
       if(disposed)return;
       install(result.layout,result.revision);
       notice='Workspace saved for '+module.name+'.';
     }catch(reason){if(!disposed)error=reason instanceof Error?reason.message:'Could not save the workspace.';}
-    finally{busy=false;}
+    finally{busy=false;saving=false;}
   }
   async function reload(){
     if(!dirty||await requestConfirmation({
@@ -159,7 +175,7 @@
     <div><h2>Views & layout</h2><p>Build the screens people will use in {module.name}.</p></div>
     <button class="button" type="button" disabled={busy||!dirty} onclick={()=>void reload()}>Reload saved layout</button>
   </header>
-  <nav class="builder-steps" aria-label="Layout steps">
+  <nav class="builder-steps tab-track" use:tabIndicator aria-label="Layout steps">
     {#each steps as name,index}
       <button type="button" class:current={step===index} aria-current={step===index?'step':undefined} disabled={busy||(index>0&&!layout.views.length)} onclick={()=>void go(index)}>
         <span aria-hidden="true">{index+1}</span>{name}
@@ -170,15 +186,17 @@
   {#if busy&&!baseline}<p role="status">Loading your workspace…</p>
   {:else if !baseline}<p class="notice error" role="alert">{error} <button class="button" type="button" onclick={load}>Retry</button></p>
   {:else}
-    <div class="builder-body" class:review={step===2} class:wide-preview={widePreview}>
+    <div class="builder-body workspace-enter" class:wide-preview={widePreview}>
       <div class="builder-controls">
-        <section class="panel step-panel" aria-labelledby="layout-step-heading" inert={busy} aria-busy={busy}>
+        <section class="panel step-panel" bind:this={stepPanel} aria-labelledby="layout-step-heading" aria-busy={busy}>
+          <div class="step-content tab-panel" use:tabPanel={step} inert={busy}>
+          {#key step}
           {#if step===0}
             <h3 id="layout-step-heading" bind:this={heading} tabindex="-1">What should people be able to do?</h3>
             <p>Add a screen for each job. Call the screens whatever makes sense to your team.</p>
-            {#if layout.views.length}{@render tabs(true)}{/if}
+            {#if layout.views.length}{#key exampleRevision}{@render tabs(true)}{/key}{/if}
             {#if choosing}
-              <div class="screen-choices" aria-label="Screen types">
+              <div class="screen-choices workspace-enter" aria-label="Screen types">
                 {#each Object.entries(screens) as [kind,option]}
                   <button type="button" disabled={busy||layout.views.length>=12} onclick={()=>add(kind as ModuleViewKind)}>
                     <strong>{option.task}</strong><small>{option.help}</small>
@@ -187,12 +205,16 @@
               </div>
             {:else}<button class="button" type="button" disabled={busy||layout.views.length>=12} onclick={()=>choosing=true}><Plus size={15}/>Add another screen</button>{/if}
             {#if active}
+              {#key active.id}
+              <div class="screen-settings workspace-enter">
               <label>View name<input maxlength="60" bind:value={active.name}/></label>
               <label>What kind of screen?<select value={active.kind} onchange={event=>changeViewType(event.currentTarget.value as ModuleViewKind)}>{#each Object.entries(viewNames) as [kind,label]}<option value={kind}>{label}</option>{/each}</select></label>
               <div class="screen-actions">
                 <button class="button small" type="button" disabled={active.id===layout.default_view} onclick={()=>{if(active)layout.default_view=active.id;}}>Open this screen first</button>
                 <button class="button small danger-text" type="button" onclick={()=>{if(active)remove(active.id);}}>Remove this screen</button>
               </div>
+              </div>
+              {/key}
             {/if}
             <details class="example-layout"><summary>Optional examples</summary>
               <p>Use an example as a starting arrangement for your screens.</p>
@@ -203,6 +225,8 @@
             <h3 id="layout-step-heading" bind:this={heading} tabindex="-1">Choose what people see</h3>
             <p>Select a screen to choose its information.</p>
             {@render tabs(false)}
+            {#key active.id}
+            <div class="screen-settings workspace-enter">
             <h4>{active.name||'Untitled screen'}</h4>
             <p>{screens[active.kind].help}</p>
             {#if ['cards','documents','overview'].includes(active.kind)}
@@ -226,6 +250,8 @@
               </fieldset>
             {/if}
             <label>Instructions on this screen<textarea maxlength="300" rows="2" bind:value={active.description} placeholder="For example, enter the request dates before saving."></textarea></label>
+            </div>
+            {/key}
             <details class="form-sections" open={active.kind==='form'}>
               <summary>Arrange the form and record details</summary>
               <p>Group related fields together, such as Contact details or Request dates.</p>
@@ -242,26 +268,33 @@
             <p>First screen <strong>{layout.views.find(view=>view.id===layout.default_view)?.name}</strong></p>
             {#if issues.length}<ul class="notice error">{#each new Set(issues) as issue}<li>{issue}</li>{/each}</ul>{/if}
           {/if}
+          {/key}
+          </div>
           <footer class="step-actions">
             {#if step>0}<button class="button" type="button" disabled={busy} onclick={()=>void go(step-1)}><ArrowLeft size={15}/>Back</button>{/if}
             {#if step<2}<button class="button primary" type="button" disabled={busy||!layout.views.length} onclick={()=>void go(step+1)}>{step===0?'Next: choose what to show':'Next: preview & save'}<ArrowRight size={15}/></button>
-            {:else}<button class="button primary" type="button" disabled={busy||!dirty||!!issues.length} onclick={()=>void save()}>{busy?'Saving…':'Save workspace layout'}</button>{/if}
+            {:else}<button class="button primary" type="button" disabled={busy||!dirty||!!issues.length} onclick={()=>void save()}>{saving?'Saving…':'Save workspace layout'}</button>{/if}
           </footer>
-          {#if error}<p class="notice error" role="alert">{error}</p>{/if}
-          {#if notice}<p class="notice success" role="status">{notice}</p>{/if}
-          {#if step===2&&!dirty&&layout.views.length}<a class="button small" href={`#module/${encodeURIComponent(module.uid)}`}>Open this module</a>{/if}
+          {#if error}<p class="notice error workspace-enter" role="alert">{error}</p>{/if}
+          {#if notice}<p class="notice success workspace-enter" role="status">{notice}</p>{/if}
+          {#if step===2&&!busy&&!dirty&&layout.views.length}<a class="button small workspace-enter" href={`#module/${encodeURIComponent(module.uid)}`}>Open this module</a>{/if}
         </section>
       </div>
 
       <aside class="panel preview-panel" aria-label="Workspace preview">
-        <header><div><h3>Live preview</h3><p>Preview as administrator · {dirty?'Draft changes':'Saved layout'}</p></div>{#if layout.views.length}<button class="button small widen" type="button" aria-pressed={widePreview} onclick={()=>widePreview=!widePreview}>{widePreview?'Side-by-side preview':'Widen preview'}</button>{/if}</header>
+        <header><div><h3>Live preview</h3><p>Preview as administrator</p></div>
+          <div class="preview-actions">
+            <span class="preview-state" class:unsaved={dirty}><span aria-hidden="true"></span>{saving?'Saving…':dirty?'Unsaved changes':'Saved layout'}</span>
+            {#if layout.views.length}<button class="button small widen" type="button" aria-pressed={widePreview} onclick={()=>widePreview=!widePreview}>{widePreview?'Side-by-side preview':'Widen preview'}</button>{/if}
+          </div>
+        </header>
         {#if layout.views.length}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the preview while its controls are inert.) -->
-          <div class="preview-surface" role="region" aria-label="Scrollable preview" tabindex="0">
+          <div class="preview-surface workspace-enter" role="region" aria-label="Scrollable preview" tabindex="0">
             <div inert aria-hidden="true"><ModuleWorkspace {module} {session} preview={{layout,viewId:selected,schema}}/></div>
           </div>
         {:else}
-          <div class="preview-empty"><h4>Your first screen appears here</h4><p>Choose how you want people to work with the module.</p></div>
+          <div class="preview-empty workspace-enter"><h4>Your first screen appears here</h4><p>Choose how you want people to work with the module.</p></div>
         {/if}
       </aside>
     </div>
@@ -271,7 +304,7 @@
 {#snippet tabs(reorder:boolean)}
   <div class="screen-list" role="list" aria-label="Screens in this module">
     {#each layout.views as view,index (view.id)}
-      <div class="screen-line" class:selected={view.id===selected} role="listitem"
+      <div class="screen-line workspace-enter" class:selected={view.id===selected} role="listitem" animate:flip={reorderMotion}
         ondragover={event=>{if(drag)event.preventDefault();}} ondrop={event=>drop(event,index)}>
         <button type="button" class="screen-select" aria-pressed={view.id===selected} draggable={reorder} ondragstart={event=>{
           if(!reorder)return;
@@ -291,7 +324,7 @@
   {#if keys.length>1}
     <ol class="field-order" aria-label="Display order">
       {#each keys as key,index (key)}
-        <li><span>{fieldName(key)}</span><div class="reorder-buttons"><button type="button" class="icon-button" disabled={!index} aria-label={'Move '+fieldName(key)+' earlier'} onclick={()=>moveEntry(keys,index,-1)}><ArrowUp size={15}/></button><button type="button" class="icon-button" disabled={index===keys.length-1} aria-label={'Move '+fieldName(key)+' later'} onclick={()=>moveEntry(keys,index,1)}><ArrowDown size={15}/></button></div></li>
+        <li animate:flip={reorderMotion}><span>{fieldName(key)}</span><div class="reorder-buttons"><button type="button" class="icon-button" disabled={!index} aria-label={'Move '+fieldName(key)+' earlier'} onclick={()=>moveEntry(keys,index,-1)}><ArrowUp size={15}/></button><button type="button" class="icon-button" disabled={index===keys.length-1} aria-label={'Move '+fieldName(key)+' later'} onclick={()=>moveEntry(keys,index,1)}><ArrowDown size={15}/></button></div></li>
       {/each}
     </ol>
   {/if}
@@ -309,18 +342,22 @@
 {/snippet}
 
 <style>
-  .layout-builder{min-width:0}
+  .layout-builder{min-width:0;container-type:inline-size;container-name:layout-builder}
   .builder-heading,.step-actions,.screen-actions{display:flex;justify-content:space-between;align-items:center;gap:.65rem;flex-wrap:wrap}
   .builder-heading h2{font-size:1.25rem;margin:0}
   p{margin:.35rem 0 .65rem;color:var(--muted);line-height:1.45}
   .builder-steps{display:flex;gap:.45rem;flex-wrap:wrap;padding:.8rem 0}
-  .builder-steps button{display:flex;align-items:center;gap:.45rem;border:1px solid var(--line);border-radius:var(--control-radius);padding:.4rem .65rem;background:var(--surface);color:var(--text-2);font:inherit}
-  .builder-steps button.current{background:var(--surface-3);color:var(--text);border-color:var(--line-strong);font-weight:650}
-  .builder-steps span{border-radius:50%;min-width:1.3rem;height:1.3rem;background:var(--surface-2);display:grid;place-items:center;font-size:.8em}
+  .builder-steps button{display:flex;align-items:center;gap:.45rem;border:1px solid var(--line);border-radius:var(--control-radius);padding:.4rem .65rem;background:var(--surface);color:var(--text-2);font:inherit;font-weight:600}
+  .builder-steps:global([data-tab-marker]) button{background:transparent;}
+  .builder-steps button:hover:not(:disabled,.current){background:var(--surface-2);border-color:var(--line-strong)}
+  .builder-steps button.current{color:var(--primary-text)}
+  .builder-steps:not(:global([data-tab-marker])) button.current{background:color-mix(in srgb,var(--primary) 10%,var(--surface));border-color:color-mix(in srgb,var(--primary) 40%,var(--line))}
+  .builder-steps:global([data-tab-marker]) button.current{border-color:transparent}
+  .builder-steps span{border-radius:50%;min-width:1.35em;height:1.35em;background:var(--surface-2);display:grid;place-items:center;font-size:.8em}
+  .builder-steps .current span{background:color-mix(in srgb,var(--primary) 18%,var(--surface))}
   .builder-body{display:grid;grid-template-columns:minmax(18rem,1fr) minmax(23rem,1.6fr);gap:1rem;align-items:start}
-  .builder-body.review{grid-template-columns:minmax(16rem,1fr) minmax(24rem,2.4fr)}
   .builder-controls,.preview-panel,.preview-surface{min-width:0}
-  .step-panel{padding:1rem}
+  .step-panel{padding:1rem;scroll-margin-block-start:calc(var(--topbar-height) + 1rem)}
   h3,h4{margin:0 0 .35rem;font-size:1.05rem}
   h4{margin-top:.8rem}
   label:not(.checkbox){display:grid;gap:.25rem;margin-top:.7rem;font-weight:560}
@@ -335,6 +372,7 @@
   .screen-list,.field-order{display:grid;gap:.32rem;margin:.7rem 0}
   .screen-line,.field-order li{display:flex;align-items:center;justify-content:space-between;gap:.25rem;border:1px solid var(--line);border-radius:var(--control-radius)}
   .screen-line.selected{background:var(--surface-3);border-color:var(--line-strong)}
+  .screen-line:hover:not(.selected){background:var(--surface-2)}
   .screen-select{display:flex;flex:1;align-items:center;gap:.4rem;min-width:0;border:0;background:none;padding:.45rem .55rem}
   .screen-select small{display:inline-flex;align-items:center;gap:.2rem;color:var(--muted);font-size:.8em}
   .screen-actions{justify-content:flex-start;margin:.7rem 0}
@@ -351,8 +389,15 @@
   .preview-panel>header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;border-bottom:1px solid var(--line)}
   .builder-body.wide-preview{grid-template-columns:1fr}.wide-preview .preview-panel{position:static}
   .preview-panel>header p{margin:0;font-size:.82em}
+  .preview-actions{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+  .preview-state{display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:.82em}
+  .preview-state>span{width:.42rem;height:.42rem;border-radius:50%;background:var(--success)}
+  .preview-state.unsaved>span{background:var(--primary)}
+  .builder-steps button,.builder-steps span,.screen-line,.screen-choices button,.preview-state>span{
+    transition:background-color var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out),color var(--motion-fast) var(--ease-out)
+  }
   .preview-surface{overflow:auto;max-height:min(41rem,72dvh);background:var(--surface-2)}
   .preview-empty{padding:2rem 1.25rem;background:var(--surface-2)}
   .preview-empty h4{margin:0}
-  @media(max-width:1100px){.builder-body,.builder-body.review{grid-template-columns:1fr}.preview-panel{position:static}.widen{display:none}}
+  @container layout-builder (max-width:43rem){.builder-body{grid-template-columns:1fr}.preview-panel{position:static}.widen{display:none}}
 </style>

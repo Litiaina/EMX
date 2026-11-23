@@ -34,17 +34,23 @@
   .column-value:not([data-tone='none']) { color: var(--value-text, var(--text)); }
   .column-value.column-badge { display: inline-block; vertical-align: middle; padding: .12rem .5rem; border: 1px solid color-mix(in srgb, var(--value-text) 18%, var(--value-bg)); border-radius: 999px; background: var(--value-bg, var(--surface-2)); font-size: .8125rem; line-height: 1.5; white-space: normal; text-align: start; }
 
-  /* Incoming content only: no exit delays, duplicate views or scroll animation. */
-  @keyframes mx-content-enter { from { opacity: .65; } to { opacity: 1; } }
+  /* Entry-only motion keeps the next screen interactive as soon as it mounts. */
+  @keyframes mx-content-enter { from { opacity: .45; } to { opacity: 1; } }
   @keyframes mx-dialog-enter { from { opacity: .4; } to { opacity: 1; } }
-  .main-stage > :is(.workspace-page,.module-workspace,.account-page,.module-access-empty),
-  .module-view-body > :first-child, .admin-content > :first-child { animation: mx-content-enter var(--motion-enter) var(--ease-out); }
+  .workspace-enter { animation: mx-content-enter var(--motion-enter) var(--ease-out); }
+  .tab-panel { min-width: 0; }
+  /* A fixed dialog must stay attached to the viewport when opened mid-transition. */
+  [data-motion-panel]:has([aria-modal='true']), html[data-reduced-motion='true'] [data-motion-panel] {
+    transform: none !important;
+    opacity: 1 !important;
+  }
   .overlay > .dialog, .module-browser-backdrop > .module-browser { animation: mx-dialog-enter var(--motion-enter) var(--ease-out); }
-  .button, .icon-button, .main-nav button, .module-view-bar nav button, .subnav button {
+  .button, .icon-button, .main-nav button, .module-view-bar nav button, .module-section-nav button, .subnav button {
     transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
   }
   @media(prefers-reduced-motion:reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+    [data-motion-panel] { transform: none !important; opacity: 1 !important; }
   }
   .eyebrow { margin-bottom: .3rem; color: var(--muted); font-size: calc(.64rem * var(--font-scale)); font-weight: 750; letter-spacing: .075em; text-transform: uppercase; }
 
@@ -246,6 +252,30 @@
   .segments > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .38rem; min-height: 2.05rem; padding: .35rem .65rem; border: 1px solid transparent; border-radius: .44rem; background: transparent; color: var(--muted); font: inherit; font-size: .84rem; white-space: nowrap; }
   .segments > button:hover { color: var(--text); background: var(--surface-3); }
   .segments > button:is([aria-pressed='true'], [aria-current='page']) { color: var(--text); background: var(--surface-raised); border-color: var(--line); box-shadow: var(--shadow-control); font-weight: 650; }
+
+  .tab-track { position: relative; isolation: isolate; }
+  .tab-track[data-tab-marker]::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: -1;
+    width: var(--tab-marker-width);
+    height: var(--tab-marker-height);
+    transform: translate3d(var(--tab-marker-x), var(--tab-marker-y), 0);
+    pointer-events: none;
+    border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--line));
+    border-radius: var(--control-radius);
+    background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+    box-shadow: inset 0 -2px var(--primary);
+    transition: transform var(--motion-tab) var(--ease-tab),
+      width var(--motion-tab) var(--ease-tab), height var(--motion-tab) var(--ease-tab);
+  }
+  .tab-track[data-tab-marker] > :is([aria-current]:not([aria-current='false']), [aria-pressed='true']) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--primary-text);
+  }
 
   .auth-page { min-height: 100dvh; display: grid; place-items: center; padding: clamp(1rem, 4vw, 3rem); background: var(--sidebar); }
   .auth-shell { width: min(60rem, 100%); display: grid; min-height: auto; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); box-shadow: var(--shadow-popover); overflow: hidden; }
