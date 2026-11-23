@@ -1,10 +1,10 @@
 import { apiJson, hasAuthTokens } from '../api/client';
 import type { DeploymentResponse, PreferencesResponse } from '../api/domain';
-import { DEFAULT_APPEARANCE, usesProductAccent, validAccentColor, applyPrimaryAccent } from '../util/appearance';
+import { DEFAULT_APPEARANCE, usesProductAccent, validAccentColor, applyPrimaryAccent, applyUiFont, cornerSizes, textSize, workspaceFont } from '../util/appearance';
 import { applyBrandIcon } from '../util/branding';
 
 const KEY = 'mx_office_appearance';
-interface OfficeAppearance { theme:'light'|'dark'|'system'; accent:string; fontPercent:number; reducedMotion:boolean; logo:string }
+interface OfficeAppearance { theme:'light'|'dark'|'system'; accent:string; fontPercent:number; fontFamily?:string; radius?:string; reducedMotion:boolean; logo:string }
 function valid(value: unknown): OfficeAppearance | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as Partial<OfficeAppearance>;
@@ -13,7 +13,7 @@ function valid(value: unknown): OfficeAppearance | null {
 }
 export function rememberOfficeAppearance(): void {
   const root = document.documentElement;
-  const snapshot = valid({ theme:root.dataset.theme || 'light', accent:root.style.getPropertyValue('--primary').trim(), fontPercent:parseFloat(root.style.fontSize) || 100, reducedMotion:root.dataset.reducedMotion === 'true', logo:document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href || '' });
+  const snapshot = valid({ theme:root.dataset.theme || 'light', accent:root.style.getPropertyValue('--primary').trim(), fontPercent:parseFloat(root.style.fontSize) || 100, fontFamily:root.dataset.fontFamily, radius:Object.keys(cornerSizes).find(key=>cornerSizes[key]===root.style.getPropertyValue('--corner-radius')), reducedMotion:root.dataset.reducedMotion === 'true', logo:document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href || '' });
   try { if (snapshot) sessionStorage.setItem(KEY, JSON.stringify(snapshot)); } catch { /* Storage restrictions must never stop opening a file. */ }
 }
 function apply(snapshot: OfficeAppearance): void {
@@ -21,6 +21,8 @@ function apply(snapshot: OfficeAppearance): void {
   root.dataset.theme = snapshot.theme; root.dataset.reducedMotion = String(snapshot.reducedMotion);
   root.style.fontSize = `${snapshot.fontPercent}%`;
   applyPrimaryAccent(snapshot.accent, !snapshot.accent);
+  applyUiFont(snapshot.fontFamily);
+  root.style.setProperty('--corner-radius', cornerSizes[snapshot.radius || ''] || cornerSizes.subtle);
   applyBrandIcon(snapshot.logo);
 }
 export function initializeOfficeAppearance(): void {
@@ -44,13 +46,21 @@ export function initializeOfficeAppearance(): void {
     const snapshot:OfficeAppearance = {
       theme:preferredTheme==='dark'||preferredTheme==='system'?preferredTheme:'light',
       accent:usesProductAccent(appearance.preset, appearance.primary_color, preferences?.accent_color) ? '' : accent,
-      fontPercent:Math.max(62.5,Math.min(200,(preferences?.font_size_px ?? 16*(preferences?.font_scale_percent ?? 100)/100)/16*100)),
+      fontPercent:textSize(preferences?.font_size_px ?? (preferences?.font_scale_percent == null ? appearance.font_size_px : 16*preferences.font_scale_percent/100))/16*100,
+      fontFamily:workspaceFont(preferences?.font_family || appearance.font_family).value,
+      radius:preferences?.radius || appearance.radius,
       reducedMotion:preferences?.reduced_motion ?? cached?.reducedMotion ?? false,
       logo:deployment?.branding.logo_url ?? cached?.logo ?? ''
     };
     // If one service failed, preserve the known effective personal appearance.
-    if (!preferences && cached) { snapshot.theme=cached.theme;snapshot.accent=cached.accent;snapshot.fontPercent=cached.fontPercent; }
+    if (!preferences && cached) { snapshot.theme=cached.theme;snapshot.accent=cached.accent;snapshot.fontPercent=cached.fontPercent;snapshot.fontFamily=cached.fontFamily;snapshot.radius=cached.radius; }
     if (!deployment && !validAccentColor(preferences?.accent_color) && cached) snapshot.accent=cached.accent;
+    if (!deployment && cached && preferences) {
+      if (!preferences.theme) snapshot.theme=cached.theme;
+      if (!preferences.font_family) snapshot.fontFamily=cached.fontFamily;
+      if (!preferences.radius) snapshot.radius=cached.radius;
+      if (preferences.font_size_px == null && preferences.font_scale_percent == null) snapshot.fontPercent=cached.fontPercent;
+    }
     apply(snapshot);
     try { sessionStorage.setItem(KEY,JSON.stringify(snapshot)); } catch { /* Non-fatal. */ }
   });

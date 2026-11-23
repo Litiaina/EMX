@@ -6,7 +6,7 @@
  import {listRecords,previewAttachment,download} from '../api/workspace';
  import {recordFieldText} from '../util/moduleViews';
  import {fieldState} from '../util/formRules';
- import {fieldIsBold,moduleReadingContext} from '../util/readingPreferences';
+ import {columnPresentation,columnTone,fieldIsBold,moduleReadingContext,optionTone} from '../util/readingPreferences';
  import FilePreview from './FilePreview.svelte';
  import RecordAttachmentThumbnail from './RecordAttachmentThumbnail.svelte';
  import {officeExtension} from '../office/formats';
@@ -29,7 +29,14 @@
  {#each result?.data||[] as record (record.uid)}<article data-record-uid={record.uid}>
   {#if view.kind==='documents'}<div class="document-cover">{#if record.attached_files[0]}<RecordAttachmentThumbnail recordUid={record.uid} file={record.attached_files[0]} onOpen={()=>preview={record,file:record.attached_files[0]}}/>{/if}<span>{record.attached_files.length} file{record.attached_files.length===1?'':'s'}</span></div>{/if}
   <div class="collection-card-heading">{#if view.kind!=='documents'}<div class="directory-avatar" aria-hidden="true">{title(record).slice(0,2).toLocaleUpperCase()}</div>{/if}<button class="collection-title" class:bold={fieldIsBold($reading,moduleUid,fields.find(f=>f.key===view.title_field)?.uid||'')} onclick={()=>onOpen(record.uid)}>{title(record)}</button></div>
-  <dl>{#each cardFields as field}<div class:bold={fieldIsBold($reading,moduleUid,field.uid)}><dt>{field.label}</dt><dd>{text(record,field.key)}</dd></div>{/each}</dl>
+  <dl>{#each cardFields as field}
+    {@const value=record.values[field.key]}
+    {@const visible=value!=null&&value!==''&&!record.restricted_fields?.includes(field.key)&&fieldState(field,record.values).visible}
+    {@const presentation=columnPresentation($reading,moduleUid,field)}
+    <div class:bold={fieldIsBold($reading,moduleUid,field.uid)}><dt>{field.label}</dt><dd>
+      <span class="column-value" class:column-badge={visible&&presentation.style==='badge'} data-tone={visible?columnTone(presentation,value,field.field_type,optionTone(field,value)):'none'}>{text(record,field.key)}</span>
+    </dd></div>
+  {/each}</dl>
   {#if view.kind==='documents'}<ul class="document-files">{#each record.attached_files as file}<li><button class="file-link" onclick={()=>preview={record,file}}>{file.file_name}</button>{#if officeExtension(file.file_name)}<button class="button small" onclick={()=>{if(!openRecordOffice(record.uid,file.uid,moduleUid))error='Allow pop-ups for MX to open this document.';}}>Open in Office</button>{/if}</li>{/each}</ul>{/if}
   <button class="button card-open" onclick={()=>onOpen(record.uid)}>Open {view.kind==='documents'?'document record':'details'}</button>
  </article>{/each}

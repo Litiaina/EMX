@@ -164,7 +164,7 @@ export interface RecordPage {
 
 export interface DeploymentConfig {
   branding: { display_name: string; subtitle: string; organization_name: string; logo_url: string };
-  appearance: { preset: string; primary_color: string; sidebar_color: string; radius: string; density: string; default_theme: string; content_width: string };
+  appearance: { preset: string; primary_color: string; sidebar_color: string; radius: string; density: string; default_theme: string; content_width: string; font_family?: string; font_size_px?: number };
   terminology: { record_singular: string; record_plural: string; dashboard_label: string; administration_label: string };
   navigation: { show_dashboard: boolean; show_records: boolean; show_quick_actions: boolean; default_workspace: string };
   collaboration: { message_page_size: number };
@@ -256,7 +256,7 @@ export interface NotificationSoundInfo {
   url?: string;
 }
 
-export type ColumnTone = 'auto' | 'slate' | 'blue' | 'green' | 'amber' | 'violet' | 'rose';
+export type ColumnTone = 'auto' | 'slate' | 'blue' | 'green' | 'amber' | 'violet' | 'rose' | 'red' | 'teal';
 export interface ColumnPresentation { style: 'text' | 'badge'; tone: ColumnTone }
 export interface ModuleReadingPreferences { bold_fields: string[]; columns?: Record<string, ColumnPresentation> }
 export type ModuleReadingMap = Record<string, ModuleReadingPreferences>;
@@ -267,6 +267,8 @@ export interface UserPreferences {
   auto_scale: boolean | null;
   ui_scale_percent: number | null;
   font_size_px: number | null;
+  font_family?: string | null;
+  radius?: string | null;
   font_scale_percent: number | null;
   density: 'compact' | 'normal' | 'comfortable' | null;
   content_width: 'standard' | 'wide' | 'full' | null;

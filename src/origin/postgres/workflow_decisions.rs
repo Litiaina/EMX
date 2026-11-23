@@ -140,14 +140,14 @@ pub(super) fn describe(
         return json!({"enabled":false,"configuration_revision":cfg.revision});
     }
     if !d.enabled {
-        return json!({"enabled":false,"has_history":p.revision>0,"name":d.name,"kind":d.kind,"configuration_revision":cfg.revision,"workflow_revision":p.revision,"record_revision":revision,"state_name":workflows::state_name(d,&p.state),"changed_since_action":p.changed,"restarted":p.restarted,"actions":[]});
+        return json!({"enabled":false,"has_history":p.revision>0,"name":d.name,"kind":d.kind,"configuration_revision":cfg.revision,"workflow_revision":p.revision,"record_revision":revision,"state_name":workflows::state_name(d,&p.state),"state_tone":workflows::state_tone(d,&p.state),"changed_since_action":p.changed,"restarted":p.restarted,"actions":[]});
     }
     let actions:Vec<_>=d.actions.iter().filter(|a| editable && a.from==p.state && a.access_levels.contains(&claims.access_level)).map(|a| {
         let blocked=if workflows::actor_allowed(a,claims,Some(creator)) {None} else if a.creator_policy=="not_creator" {Some("A different person from the record creator must take this action.")} else {Some("Only the record creator may take this action.")};
         let missing:Vec<_>=missing.iter().filter(|(key,_)| a.required_fields.contains(key)).map(|(_,label)|label).collect();
         json!({"key":a.key,"name":a.name,"to":a.to,"to_name":workflows::state_name(d,&a.to),"note_required":a.note_required,"missing_fields":missing,"blocked_reason":blocked})
     }).collect();
-    json!({"enabled":true,"name":d.name,"kind":d.kind,"state":p.state,"state_name":workflows::state_name(d,&p.state),"workflow_revision":p.revision,"configuration_revision":cfg.revision,"record_revision":revision,"changed_since_action":p.changed,"restarted":p.restarted,"actions":actions})
+    json!({"enabled":true,"name":d.name,"kind":d.kind,"state":p.state,"state_name":workflows::state_name(d,&p.state),"state_tone":workflows::state_tone(d,&p.state),"workflow_revision":p.revision,"configuration_revision":cfg.revision,"record_revision":revision,"changed_since_action":p.changed,"restarted":p.restarted,"actions":actions})
 }
 pub(super) async fn status(
     tx: &mut Transaction<'_, Postgres>,

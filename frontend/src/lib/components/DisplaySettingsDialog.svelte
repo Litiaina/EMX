@@ -1,4 +1,6 @@
 <script lang="ts">
+  import AccentPicker from './AccentPicker.svelte';
+  import { cornerSizes, textSize, workspaceFont, workspaceFonts } from '../util/appearance';
   import X from '@lucide/svelte/icons/x';
   import { focusDialog } from '../util/focusDialog';
   import type { DeploymentConfig } from '../api/domain';
@@ -7,7 +9,6 @@
     deployment,
     error,
     busy,
-    accentPresets,
     theme = $bindable(),
     accentColor = $bindable(),
     density = $bindable(),
@@ -15,6 +16,8 @@
     autoScale = $bindable(),
     scale = $bindable(),
     fontScale = $bindable(),
+    fontFamily = $bindable(),
+    radius = $bindable(),
     reducedMotion = $bindable(),
     autoRefresh = $bindable(),
     recommendedScale,
@@ -27,14 +30,15 @@
     deployment: DeploymentConfig;
     error: string;
     busy: boolean;
-    accentPresets: string[];
     theme: string;
     accentColor: string;
     density: string;
     contentWidth: string;
     autoScale: boolean;
     scale: number;
-    fontScale: number;
+    fontScale: number | null;
+    fontFamily: string;
+    radius: string;
     reducedMotion: boolean;
     autoRefresh: number;
     recommendedScale: () => number;
@@ -45,10 +49,8 @@
     onSave: () => Promise<void>;
   } = $props();
 
-  function chooseAccent(color: string) {
-    accentColor = color;
-    onAppearanceChange();
-  }
+  const effectiveFont = $derived(workspaceFont(fontFamily || deployment.appearance.font_family));
+  const effectiveSize = $derived(textSize(fontScale ?? deployment.appearance.font_size_px));
 </script>
 
 <svelte:window onkeydown={event=>{if(event.key==='Escape'&&!busy){event.preventDefault();onClose();}}}/>
@@ -79,28 +81,21 @@
 
       <fieldset class="personal-accent">
         <legend>Accent color</legend>
-        <div class="accent-swatches">
-          <button class:active={!accentColor} type="button" style={`--swatch:${deployment.appearance.primary_color}`} onclick={() => chooseAccent('')} title="Use administrator default" aria-label="Use administrator default accent"><i></i></button>
-          {#each accentPresets as color}
-            <button class:active={accentColor === color} type="button" style={`--swatch:${color}`} onclick={() => chooseAccent(color)} title={color} aria-label={`Use accent ${color}`}><i></i></button>
-          {/each}
-          <label class="accent-custom" title="Choose a custom accent">
-            <input type="color" value={accentColor || deployment.appearance.primary_color} style={`background:${accentColor || deployment.appearance.primary_color}`} oninput={(event) => chooseAccent(event.currentTarget.value)} />
-            <span>Custom</span>
-          </label>
-        </div>
-        <small>{accentColor ? `Personal override · ${accentColor}` : 'Using the administrator default'}</small>
+        <AccentPicker bind:value={accentColor} fallback={deployment.appearance.primary_color} inherit />
       </fieldset>
 
+      <label>Corner style<select bind:value={radius}><option value="">Use administrator default</option>
+        {#each Object.keys(cornerSizes) as shape}<option value={shape}>{shape[0].toUpperCase()+shape.slice(1)}</option>{/each}</select></label>
       <label>Density<select bind:value={density} onchange={onAppearanceChange}><option value="">Use administrator default</option><option value="compact">Compact</option><option value="normal">Normal</option><option value="comfortable">Comfortable</option></select></label>
       <label>Content width<select bind:value={contentWidth} onchange={onAppearanceChange}><option value="">Use administrator default</option><option value="standard">Standard</option><option value="wide">Wide</option><option value="full">Full width</option></select></label>
       <label class="checkbox setting-checkbox"><input type="checkbox" bind:checked={autoScale} onchange={onScaleChange} /> Automatically fit the interface to this screen</label>
       <label>Interface size: {autoScale ? `${recommendedScale()}% recommended` : `${scale}%`}<input type="range" min="85" max="160" step="5" bind:value={scale} disabled={autoScale} oninput={onScaleChange} /><small>Changes control height, spacing, and navigation geometry without shrinking the workspace.</small></label>
-      <fieldset class="text-size-settings"><legend>Text size</legend>
+      <fieldset class="text-size-settings"><legend>Typography</legend>
+        <label>Interface font<select bind:value={fontFamily}><option value="">Use administrator default ({workspaceFont(deployment.appearance.font_family).label})</option>{#each workspaceFonts as font}<option value={font.value}>{font.label}</option>{/each}</select></label>
         <p>Enlarges navigation, tables, forms and administration together. Controls grow with the text; document contents keep their own formatting.</p>
-        <div class="text-size-presets" role="group" aria-label="Text size presets">{#each [[16,'Standard'],[20,'Large'],[24,'Extra large'],[32,'200%']] as [size,name]}<button class="button" class:active={fontScale===size} type="button" aria-pressed={fontScale===size} onclick={()=>{fontScale=Number(size);onScaleChange();}}>{name}</button>{/each}</div>
-        <label>Base text size<input class="font-size-input" type="number" min="10" max="32" step="1" bind:value={fontScale} oninput={onScaleChange} /><small>10–32, relative to a standard base of 16. Your browser's text-size preference is also respected.</small></label>
-        <div class="text-size-preview"><strong>Readable at a glance</strong><span>Employee · Request · Status</span><small>This is a live preview of your interface text.</small></div>
+        <div class="text-size-presets" role="group" aria-label="Text size presets"><button class="button" type="button" aria-pressed={fontScale == null} onclick={()=>{fontScale=null;onScaleChange();}}>Use administrator text size</button>{#each [[16,'Standard'],[20,'Large'],[24,'Extra large'],[32,'200%']] as [size,name]}<button class="button" class:active={fontScale===size} type="button" aria-pressed={fontScale===size} onclick={()=>{fontScale=Number(size);onScaleChange();}}>{name}</button>{/each}</div>
+        <label>Base text size<input class="font-size-input" type="number" min="10" max="32" step="1" value={fontScale ?? ''} placeholder={`Administrator · ${effectiveSize}px`} oninput={event=>{fontScale=event.currentTarget.valueAsNumber||null;onScaleChange();}} /><small>Choose 10–32. An empty value inherits the administrator's text size.</small></label>
+        <div class="text-size-preview" style:font-family={effectiveFont.stack}><strong>Readable at a glance</strong><span>Employee · Request · Status</span><small>This is a live preview of your interface text.</small></div>
         <p>To emphasize particular record fields, open a module and choose <strong>Reading settings</strong>.</p>
       </fieldset>
       <label class="checkbox setting-checkbox"><input type="checkbox" bind:checked={reducedMotion} onchange={onAppearanceChange} /> Reduce animation and motion</label>
@@ -119,6 +114,6 @@
   .settings-dialog{max-height:calc(100dvh - 2rem);overflow:auto;min-width:0;}
   .text-size-settings{display:grid;gap:.8rem;padding:1rem;border:1px solid var(--line);border-radius:.65rem;min-width:0;}
   .text-size-settings legend{font-weight:700;}.text-size-settings p{margin:0;color:var(--muted);font-size:.85rem;line-height:1.55;}
-  .text-size-presets{display:flex;gap:.45rem;flex-wrap:wrap;}.text-size-presets .active{border-color:var(--primary);color:var(--primary-text);background:color-mix(in srgb,var(--primary) 9%,var(--surface));}
+  .text-size-presets{display:flex;gap:.45rem;flex-wrap:wrap;}.text-size-presets [aria-pressed='true']{border-color:var(--primary);color:var(--primary-text);background:color-mix(in srgb,var(--primary) 9%,var(--surface));}
   .text-size-preview{display:grid;gap:.35rem;padding:1rem;background:var(--surface-2);border-radius:.45rem;}.text-size-preview strong{font-size:1rem;}.text-size-preview span{font-size:.9rem;}.text-size-preview small{font-size:.8rem;color:var(--muted);}
 </style>

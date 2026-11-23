@@ -6,14 +6,47 @@ export interface AppearanceScale {
 // Default Origin palette. Deployment and personal branding can override it.
 export const DEFAULT_APPEARANCE = {
   preset: 'origin', primary_color: '#39458e', sidebar_color: '#242a40',
-  radius: 'subtle', density: 'normal', default_theme: 'light', content_width: 'wide'
+  radius: 'subtle', density: 'normal', default_theme: 'light', content_width: 'wide',
+  font_family: 'system', font_size_px: 16
 };
 export const APPEARANCE_PRESETS: Record<string, [string, string]> = {
   origin: [DEFAULT_APPEARANCE.primary_color, DEFAULT_APPEARANCE.sidebar_color],
   blue: ['#1d4ed8', '#0f172a'],
   emerald: ['#047857', '#064e3b'], violet: ['#6d28d9', '#2e1065'],
-  amber: ['#b45309', '#451a03'], rose: ['#be123c', '#4c0519'], slate: ['#475569', '#0f172a']
+  amber: ['#b45309', '#451a03'], rose: ['#be123c', '#4c0519'], slate: ['#475569', '#0f172a'],
+  teal: ['#0f766e', '#183933'], ocean: ['#036989', '#173445'], copper: ['#98532e', '#3b2821'],
+  berry: ['#8b3a77', '#392338'], olive: ['#52641f', '#2e3422'], crimson: ['#b42318', '#452726']
 };
+
+export const appearancePalettes = Object.entries(APPEARANCE_PRESETS).map(([key, [accent, sidebar]]) => ({
+  key, accent, sidebar, label: key === 'origin' ? 'Origin' : key[0].toUpperCase() + key.slice(1)
+}));
+
+export const workspaceFonts = [
+  {value:'system',label:'System sans',stack:'Inter, ui-sans-serif, system-ui, sans-serif'},
+  {value:'humanist',label:'Humanist sans',stack:'"Segoe UI", "Trebuchet MS", Arial, sans-serif'},
+  {value:'verdana',label:'Verdana · wide letters',stack:'Verdana, Tahoma, sans-serif'},
+  {value:'serif',label:'Georgia · serif',stack:'Georgia, Cambria, "Times New Roman", serif'},
+  {value:'mono',label:'Monospace',stack:'ui-monospace, Consolas, "Liberation Mono", monospace'}
+] as const;
+
+export const cornerSizes: Readonly<Record<string,string>> = {
+  square:'3px', subtle:'7px', rounded:'12px', soft:'18px'
+};
+
+export function workspaceFont(value?: string | null) {
+  return workspaceFonts.find(font => font.value === value) ?? workspaceFonts[0];
+}
+
+export function textSize(value?: number | null) {
+  return Math.min(32, Math.max(10, Number(value) || DEFAULT_APPEARANCE.font_size_px));
+}
+
+export function applyUiFont(value?: string | null) {
+  const font = workspaceFont(value);
+  document.documentElement.dataset.fontFamily = font.value;
+  document.documentElement.style.setProperty('--workspace-font', font.stack);
+}
 
 export function appearanceScale(interfacePercent: number, fontPercent: number): AppearanceScale {
   const interfaceRatio = Math.min(1.6, Math.max(.85, Number(interfacePercent) / 100 || 1));

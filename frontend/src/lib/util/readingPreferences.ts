@@ -1,4 +1,5 @@
-import type { ColumnPresentation, ColumnTone, ModuleReadingMap } from '../api/domain';
+import type { ColumnPresentation, ColumnTone, FieldDefinition, JsonValue, ModuleReadingMap } from '../api/domain';
+import { equal, optionDetails } from './formRules';
 
 // A separate context is created per signed-in Workspace, never a global account cache.
 export const moduleReadingContext = Symbol('mx.personal-module-reading');
@@ -16,19 +17,28 @@ export function withBoldFields(preferences: ModuleReadingMap, moduleUid: string,
   return result;
 }
 
-export const columnTones: ColumnTone[] = ['auto', 'slate', 'blue', 'green', 'amber', 'violet', 'rose'];
+const automaticTones = ['slate', 'blue', 'green', 'amber', 'violet', 'rose'] as const;
+export const statusTones = [...automaticTones, 'red', 'teal'] as const;
+export const columnTones: ColumnTone[] = ['auto', ...statusTones];
+
+export function optionTone(field: FieldDefinition, value: JsonValue | undefined) {
+  if (field.field_type !== 'select' || value == null) return undefined;
+  const tone = optionDetails(field).find(option => equal(option.value, value))?.tone;
+  return tone && statusTones.includes(tone) ? tone : undefined;
+}
 export function columnPresentation(preferences: ModuleReadingMap, moduleUid: string, field: {uid: string; field_type: string}): ColumnPresentation {
   return preferences[moduleUid || 'mx-default-records']?.columns?.[field.uid]
     || { style: ['select', 'boolean'].includes(field.field_type) ? 'badge' : 'text', tone: 'auto' };
 }
 // Stable category colors, not guessed business meanings. No raw HTML or arbitrary CSS.
-export function columnTone(presentation: ColumnPresentation, value: unknown, fieldType: string): ColumnTone | 'none' {
+export function columnTone(presentation: ColumnPresentation, value: unknown, fieldType: string, sharedTone?: Exclude<ColumnTone,'auto'>): ColumnTone | 'none' {
   if (presentation.tone !== 'auto') return columnTones.includes(presentation.tone) ? presentation.tone : 'slate';
+  if (sharedTone) return sharedTone;
   if (presentation.style !== 'badge') return 'none';
   if (fieldType === 'boolean') return value === true ? 'green' : 'slate';
   let hash = 0;
   for (const character of String(value ?? '')) hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
-  return columnTones[1 + hash % (columnTones.length - 1)];
+  return automaticTones[hash % automaticTones.length];
 }
 
 export function withColumnPresentation(preferences: ModuleReadingMap, moduleUid: string, columns: Record<string, ColumnPresentation>): ModuleReadingMap {

@@ -43,6 +43,8 @@ pub struct AppearanceConfig {
     pub density: String,
     pub default_theme: String,
     pub content_width: String,
+    pub font_family: String,
+    pub font_size_px: u16,
 }
 
 impl Default for AppearanceConfig {
@@ -55,6 +57,8 @@ impl Default for AppearanceConfig {
             density: "normal".to_string(),
             default_theme: "light".to_string(),
             content_width: "wide".to_string(),
+            font_family: "system".into(),
+            font_size_px: 16,
         }
     }
 }
@@ -320,6 +324,14 @@ fn clean_logo_url(value: String) -> String {
     }
 }
 
+pub(crate) fn valid_font_family(value: &str) -> bool {
+    matches!(value, "system" | "humanist" | "verdana" | "serif" | "mono")
+}
+
+pub(crate) fn valid_corner_style(value: &str) -> bool {
+    matches!(value, "square" | "subtle" | "rounded" | "soft")
+}
+
 pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig {
     config.branding.display_name =
         clean_text(config.branding.display_name, DEFAULT_DISPLAY_NAME, 80);
@@ -328,8 +340,8 @@ pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig
     config.branding.logo_url = clean_logo_url(config.branding.logo_url);
 
     config.appearance.preset = match config.appearance.preset.as_str() {
-        "origin" | "sage" | "blue" | "emerald" | "violet" | "amber" | "rose" | "slate"
-        | "custom" => config.appearance.preset,
+        "origin" | "sage" | "blue" | "emerald" | "violet" | "amber" | "rose" | "slate" | "teal"
+        | "ocean" | "copper" | "berry" | "olive" | "crimson" | "custom" => config.appearance.preset,
         _ => "origin".to_string(),
     };
 
@@ -351,10 +363,13 @@ pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig
         config.appearance.sidebar_color = DEFAULT_SIDEBAR.into();
     }
 
-    config.appearance.radius = match config.appearance.radius.as_str() {
-        "square" | "subtle" | "rounded" | "soft" => config.appearance.radius,
-        _ => "rounded".to_string(),
-    };
+    if !valid_corner_style(&config.appearance.radius) {
+        config.appearance.radius = "rounded".into();
+    }
+    if !valid_font_family(&config.appearance.font_family) {
+        config.appearance.font_family = "system".into();
+    }
+    config.appearance.font_size_px = config.appearance.font_size_px.clamp(10, 32);
 
     config.appearance.density = match config.appearance.density.as_str() {
         "compact" | "normal" | "comfortable" => config.appearance.density,

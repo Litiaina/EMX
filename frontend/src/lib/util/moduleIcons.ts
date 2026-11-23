@@ -15,10 +15,23 @@ export const MODULE_ICON_OPTIONS = [
   { value: 'graduation-cap', label: 'Education' },
   { value: 'shield-check', label: 'Compliance' },
   { value: 'wrench', label: 'Operations' },
+  { value: 'badge-check', label: 'Verified' },
+  { value: 'circle-x', label: 'Decisions' },
+  { value: 'contact', label: 'Directory' },
+  { value: 'workflow', label: 'Workflow' },
+  { value: 'chart-no-axes-column', label: 'Reports' },
+  { value: 'wallet', label: 'Finance' },
+  { value: 'ticket', label: 'Tickets' },
+  { value: 'truck', label: 'Logistics' },
+  { value: 'timer', label: 'Timekeeping' },
 ] as const;
+
+export type ModuleIconName = typeof MODULE_ICON_OPTIONS[number]['value'];
 
 export function normaliseModuleIcon(value: string | null | undefined) {
   const icon = value?.trim().toLowerCase();
-  if (!icon || icon === '▤' || !MODULE_ICON_OPTIONS.some((option) => option.value === icon)) return 'file-text';
-  return icon;
+  // Early Origin previews truncated persisted identifiers at 12 characters.
+  return MODULE_ICON_OPTIONS.find(option => option.value === icon)?.value
+    ?? (icon?.length === 12 ? MODULE_ICON_OPTIONS.find(option => option.value.startsWith(icon))?.value : undefined)
+    ?? 'file-text';
 }

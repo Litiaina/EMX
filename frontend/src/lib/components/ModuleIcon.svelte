@@ -15,26 +15,47 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Users from '@lucide/svelte/icons/users';
   import Wrench from '@lucide/svelte/icons/wrench';
-  import { normaliseModuleIcon } from '../util/moduleIcons';
+  import BadgeCheck from '@lucide/svelte/icons/badge-check';
+  import CircleX from '@lucide/svelte/icons/circle-x';
+  import Contact from '@lucide/svelte/icons/contact';
+  import Workflow from '@lucide/svelte/icons/workflow';
+  import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column';
+  import Wallet from '@lucide/svelte/icons/wallet';
+  import Ticket from '@lucide/svelte/icons/ticket';
+  import Truck from '@lucide/svelte/icons/truck';
+  import Timer from '@lucide/svelte/icons/timer';
+  import { normaliseModuleIcon, type ModuleIconName } from '../util/moduleIcons';
 
   let { name, size = 16, strokeWidth = 2 }:
     { name?: string | null; size?: number; strokeWidth?: number } = $props();
-  const icon = $derived(normaliseModuleIcon(name));
+  const icons = {
+    'file-text': FileText,
+    'folder': Folder,
+    'inbox': Inbox,
+    'clipboard-list': ClipboardList,
+    'database': Database,
+    'users': Users,
+    'building-2': Building2,
+    'briefcase-business': BriefcaseBusiness,
+    'calendar-days': CalendarDays,
+    'package': Package,
+    'landmark': Landmark,
+    'scale': Scale,
+    'heart-pulse': HeartPulse,
+    'graduation-cap': GraduationCap,
+    'shield-check': ShieldCheck,
+    'wrench': Wrench,
+    'badge-check': BadgeCheck,
+    'circle-x': CircleX,
+    'contact': Contact,
+    'workflow': Workflow,
+    'chart-no-axes-column': ChartNoAxesColumn,
+    'wallet': Wallet,
+    'ticket': Ticket,
+    'truck': Truck,
+    'timer': Timer
+  } satisfies Record<ModuleIconName, typeof FileText>;
+  const Icon = $derived(icons[normaliseModuleIcon(name)]);
 </script>
 
-{#if icon === 'folder'}<Folder {size} {strokeWidth} />
-{:else if icon === 'inbox'}<Inbox {size} {strokeWidth} />
-{:else if icon === 'clipboard-list'}<ClipboardList {size} {strokeWidth} />
-{:else if icon === 'database'}<Database {size} {strokeWidth} />
-{:else if icon === 'users'}<Users {size} {strokeWidth} />
-{:else if icon === 'building-2'}<Building2 {size} {strokeWidth} />
-{:else if icon === 'briefcase-business'}<BriefcaseBusiness {size} {strokeWidth} />
-{:else if icon === 'calendar-days'}<CalendarDays {size} {strokeWidth} />
-{:else if icon === 'package'}<Package {size} {strokeWidth} />
-{:else if icon === 'landmark'}<Landmark {size} {strokeWidth} />
-{:else if icon === 'scale'}<Scale {size} {strokeWidth} />
-{:else if icon === 'heart-pulse'}<HeartPulse {size} {strokeWidth} />
-{:else if icon === 'graduation-cap'}<GraduationCap {size} {strokeWidth} />
-{:else if icon === 'shield-check'}<ShieldCheck {size} {strokeWidth} />
-{:else if icon === 'wrench'}<Wrench {size} {strokeWidth} />
-{:else}<FileText {size} {strokeWidth} />{/if}
+<Icon {size} {strokeWidth} />

@@ -1,11 +1,12 @@
 import {apiJson,jsonRequest} from './client';
+import type {ColumnTone} from './domain';
 export type ProcessKind='custom'|'crm'|'erp'|'accounting';
-export interface WorkflowState {key:string;name:string}
+export interface WorkflowState {key:string;name:string;tone?:Exclude<ColumnTone,'auto'>}
 export interface WorkflowAction {key:string;name:string;from:string;to:string;access_levels:number[];creator_policy:'any'|'creator'|'not_creator';required_fields:string[];note_required:boolean}
 export interface WorkflowDefinition {enabled:boolean;name:string;kind:ProcessKind;initial_state:string;title_field:string;restart_on_edit:boolean;states:WorkflowState[];actions:WorkflowAction[]}
 export interface WorkflowConfiguration {revision:number;definition:WorkflowDefinition;existing_records?:number|null}
 export interface AvailableAction {key:string;name:string;to:string;to_name:string;note_required:boolean;missing_fields:string[];blocked_reason?:string|null}
-export interface WorkflowStatus {enabled:boolean;has_history?:boolean;name?:string;kind?:ProcessKind;state?:string;state_name?:string;workflow_revision?:number;configuration_revision:number;record_revision?:number;changed_since_action?:boolean;restarted?:boolean;actions?:AvailableAction[]}
+export interface WorkflowStatus {enabled:boolean;has_history?:boolean;name?:string;kind?:ProcessKind;state?:string;state_name?:string;state_tone?:Exclude<ColumnTone,'auto'>|null;workflow_revision?:number;configuration_revision:number;record_revision?:number;changed_since_action?:boolean;restarted?:boolean;actions?:AvailableAction[]}
 export interface WorkQueue {enabled:boolean;name?:string;states?:WorkflowState[];configuration_revision?:number;items:(WorkflowStatus & {uid:string;title:string})[];total?:number|null;stage_totals?:{state:string;total:number}[];has_next:boolean;next_cursor:string|null}
 export interface WorkflowEvent {uid:string;sequence:number;action_name:string;from_name:string;to_name:string;actor_uid:string;actor_name:string;note:string;record_revision:number;snapshot_uid:string;created_at:number;configuration_revision:number}
 export interface WorkflowHistory {items:WorkflowEvent[];has_next:boolean;next_cursor:number|null}

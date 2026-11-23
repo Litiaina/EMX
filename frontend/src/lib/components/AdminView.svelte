@@ -69,3 +69,47 @@
     {/if}
   </div>
 </section>
+
+<style>
+  .admin-page > .admin-subnav {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: .125rem .25rem;
+    overflow: visible;
+    padding: 0 0 .125rem;
+    margin-bottom: .8rem;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+  }
+  .admin-subnav > button {
+    width: auto;
+    min-width: 0;
+    min-height: calc(2.4rem * var(--interface-factor));
+    padding: .4rem .65rem;
+    font-size: calc(.81rem * var(--font-scale));
+    color: var(--muted);
+  }
+  .admin-subnav > button > span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .admin-subnav > button[aria-pressed='true'] {
+    color: var(--primary-text);
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .admin-subnav:not(:global([data-tab-marker])) > button[aria-pressed='true'] {
+    box-shadow: inset 0 -2px var(--primary);
+  }
+  .admin-subnav:global([data-tab-marker])::before {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: inset 0 -2px var(--primary);
+  }
+</style>

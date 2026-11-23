@@ -1,8 +1,8 @@
 <script lang="ts">
  import {onDestroy,untrack} from 'svelte';
- import {loadWorkflow,loadWorkQueue,type WorkflowConfiguration,type WorkQueue} from '../api/workflows';
+ import {loadWorkflow,loadWorkQueue,type WorkflowConfiguration,type WorkflowState,type WorkQueue} from '../api/workflows';
  let {moduleUid,revision=0,onOpen}:{moduleUid:string;revision?:number;onOpen:(uid:string)=>void}=$props();
- type Lane={key:string;name:string;total:number;data:WorkQueue|null;after:string;previous:string[];loading:boolean;error:string};
+ type Lane=WorkflowState&{total:number;data:WorkQueue|null;after:string;previous:string[];loading:boolean;error:string};
  let lanes=$state<Lane[]>([]);let config=$state<WorkflowConfiguration|null>(null);let search=$state('');let applied=$state('');let actionable=$state(false);let loading=$state(true);let error=$state('');let changed=$state(false);
  let controller:AbortController|undefined;let generation=0;let dead=false;let seenRevision:number|undefined;
  $effect(()=>{const uid=moduleUid;untrack(()=>void initialize(uid));});
@@ -24,7 +24,7 @@
 {#if !config&&loading}<p role="status">Loading process stages…</p>{:else if config&&!config.definition.enabled}<div class="empty-state"><h2>Pipeline unavailable</h2><p>An administrator must enable this module’s Process & actions. Records and their history have not been changed.</p></div>{:else}
 <div class="pipeline-board" aria-label={config?.definition.name||'Pipeline board'} role="region">
  {#each lanes as lane (lane.key)}<section class="pipeline-lane" aria-label={lane.name}>
-  <header><h2>{lane.name}</h2><span class="stage-count" aria-label={`${lane.name} count`}>{lane.total}</span></header>
+  <header><h2><span class:column-value={!!lane.tone} class:column-badge={!!lane.tone} data-tone={lane.tone}>{lane.name}</span></h2><span class="stage-count" aria-label={`${lane.name} count`}>{lane.total}</span></header>
   <div class="lane-cards" aria-busy={lane.loading}>{#if lane.error}<p class="notice error" role="alert">{lane.error}<button class="button small" onclick={()=>void loadLane(lane)}>Retry stage</button></p>{/if}
    {#each lane.data?.items||[] as item (item.uid)}<article class="pipeline-card" data-record-uid={item.uid}><button class="card-title" onclick={()=>onOpen(item.uid)}>{item.title}</button>{#if item.restarted}<p class="review-badge">Changed · review required</p>{/if}
     <div class="card-process"><span>{item.actions?.length?item.actions.map(a=>a.name).join(' · '):'View details'}</span>{#if item.actions?.some(a=>a.missing_fields.length)}<span class="missing">Information needed</span>{/if}</div>

@@ -73,6 +73,8 @@ pub struct UserPreferences {
     pub auto_scale: Option<bool>,
     pub ui_scale_percent: Option<u16>,
     pub font_size_px: Option<u16>,
+    pub font_family: Option<String>,
+    pub radius: Option<String>,
     #[serde(default)]
     pub font_scale_percent: Option<u16>,
     pub density: Option<String>,
@@ -130,6 +132,13 @@ fn valid_clock(value: &str) -> bool {
         && value[3..].parse::<u8>().is_ok_and(|minute| minute < 60)
 }
 
+pub(crate) fn valid_status_tone(tone: &str) -> bool {
+    matches!(
+        tone,
+        "slate" | "blue" | "green" | "amber" | "violet" | "rose" | "red" | "teal"
+    )
+}
+
 pub(crate) fn validate(preferences: &UserPreferences) -> Result<(), &'static str> {
     if preferences
         .theme
@@ -156,6 +165,20 @@ pub(crate) fn validate(preferences: &UserPreferences) -> Result<(), &'static str
         .is_some_and(|value| !(10..=32).contains(&value))
     {
         return Err("font size must be between 10 and 32 pixels");
+    }
+    if preferences
+        .font_family
+        .as_deref()
+        .is_some_and(|family| !super::deployment::valid_font_family(family))
+    {
+        return Err("font family must be one of the workspace font choices or unset");
+    }
+    if preferences
+        .radius
+        .as_deref()
+        .is_some_and(|radius| !super::deployment::valid_corner_style(radius))
+    {
+        return Err("corner style must be a supported shape or unset");
     }
     if preferences
         .font_scale_percent
@@ -228,10 +251,7 @@ pub(crate) fn validate(preferences: &UserPreferences) -> Result<(), &'static str
                 || reading.columns.iter().any(|(id, column)| {
                     !valid_id(id)
                         || !matches!(column.style.as_str(), "text" | "badge")
-                        || !matches!(
-                            column.tone.as_str(),
-                            "auto" | "slate" | "blue" | "green" | "amber" | "violet" | "rose"
-                        )
+                        || (column.tone != "auto" && !valid_status_tone(&column.tone))
                 })
         })
     {

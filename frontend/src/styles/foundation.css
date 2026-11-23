@@ -31,6 +31,8 @@
   .column-value[data-tone='amber'] { --value-text: var(--tag-amber-text); --value-bg: var(--tag-amber-bg); }
   .column-value[data-tone='violet'] { --value-text: var(--tag-violet-text); --value-bg: var(--tag-violet-bg); }
   .column-value[data-tone='rose'] { --value-text: var(--tag-rose-text); --value-bg: var(--tag-rose-bg); }
+  .column-value[data-tone='red'] { --value-text: var(--tag-red-text); --value-bg: var(--tag-red-bg); }
+  .column-value[data-tone='teal'] { --value-text: var(--tag-teal-text); --value-bg: var(--tag-teal-bg); }
   .column-value:not([data-tone='none']) { color: var(--value-text, var(--text)); }
   .column-value.column-badge { display: inline-block; vertical-align: middle; padding: .12rem .5rem; border: 1px solid color-mix(in srgb, var(--value-text) 18%, var(--value-bg)); border-radius: 999px; background: var(--value-bg, var(--surface-2)); font-size: .8125rem; line-height: 1.5; white-space: normal; text-align: start; }
 

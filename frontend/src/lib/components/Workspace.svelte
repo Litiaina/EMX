@@ -16,7 +16,7 @@
   import { MxLiveClient, type LiveMessage } from '../live/client';
   import { callDisplayName, callFromStartedPayload, mergeCallParticipant, removeCallParticipant } from '../call/activity';
   import { callAlertStrategy, startCallAlertCadence } from '../call/alerts';
-  import { appearanceScale, applyPrimaryAccent, usesProductAccent, validAccentColor } from '../util/appearance';
+  import { appearanceScale, applyPrimaryAccent, applyUiFont, cornerSizes, textSize, usesProductAccent, validAccentColor } from '../util/appearance';
   import { decodeNotificationSound, playNotificationSound, unlockNotificationAudio } from '../util/notificationAudio';
   import { notificationPresentation } from '../util/notificationKinds';
   import { DesktopNotifications } from '../util/desktopNotifications';
@@ -110,9 +110,10 @@
   let callSessionNoticeTimer: number | undefined;
   let ongoingCalls = $state<ActiveCallSummary[]>([]);
   let dismissedCallUids = $state<string[]>([]);
-  let autoScale = $state(true); let scale = $state(100); let fontScale = $state(16); let autoRefresh = $state(0); let theme = $state(''); let accentColor = $state('');
+  let autoScale = $state(true); let scale = $state(100); let fontScale = $state<number | null>(null); let autoRefresh = $state(0); let theme = $state(''); let accentColor = $state('');
+  let fontFamily = $state(''); let radius = $state('');
   let density = $state(''); let contentWidth = $state(''); let reducedMotion = $state(false); let settingsBusy = $state(false); let settingsError = $state('');
-  let appearanceBeforeSettings: {theme:string;accentColor:string;density:string;contentWidth:string;reducedMotion:boolean;autoScale:boolean;scale:number;fontScale:number;autoRefresh:number} | null=null;
+  let appearanceBeforeSettings: {theme:string;accentColor:string;density:string;contentWidth:string;reducedMotion:boolean;autoScale:boolean;scale:number;fontScale:number|null;fontFamily:string;radius:string;autoRefresh:number} | null=null;
   let notificationToasts = $state<MxNotification[]>([]);
   let customNotificationSound: AudioBuffer | null = null;
   const notificationToastTimers = new Map<string, number>();
@@ -120,7 +121,6 @@
   const callBrowserNotifications = new Map<string, Notification>();
   let ringingDirectCallKey = '';
   let stopDirectCallRingtone: (() => void) | null = null;
-  const accentPresets = ['#c94128', '#397653', '#1d4ed8', '#047857', '#6d28d9', '#b45309', '#be123c', '#0e7490'];
   const selectedModule = $derived(modules.find((module) => module.uid === selectedModuleUid) || null);
   const selectedModulePermission = $derived(selectedModule?.effective_permission || selectedModule?.permissions.find((permission) => permission.access_level === session.access_level) || null);
   const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'MX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
@@ -576,7 +576,7 @@
   }
   function applyScale() {
     const value = autoScale ? recommendedScale() : Math.min(160, Math.max(85, Number(scale) || 100));
-    const fontPixels = Math.min(32, Math.max(10, Number(fontScale) || 16));
+    const fontPixels = textSize(fontScale ?? deployment.appearance.font_size_px);
     const font = fontPixels / 16 * 100;
     // Every rem-based component must respond, including scoped Svelte styles.
     // Percentage sizing preserves the browser's own preferred default size.
@@ -595,15 +595,17 @@
     const accent = validAccentColor(accentColor) ? accentColor : deployment.appearance.primary_color;
     applyPrimaryAccent(accent, usesProductAccent(deployment.appearance.preset, deployment.appearance.primary_color, accentColor));
     document.documentElement.dataset.density = density || deployment.appearance.density;
+    applyUiFont(fontFamily || deployment.appearance.font_family);
+    document.documentElement.style.setProperty('--corner-radius', cornerSizes[radius || deployment.appearance.radius] || '12px');
     const width = contentWidth || deployment.appearance.content_width;
     document.documentElement.style.setProperty('--content-max', ({ standard: '76rem', wide: '92rem', full: '120rem' } as Record<string, string>)[width] || '92rem');
     document.documentElement.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
     applyScale();
   }
-  function openDisplaySettings(){appearanceBeforeSettings={theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,autoRefresh};settingsError='';settingsOpen=true;}
+  function openDisplaySettings(){appearanceBeforeSettings={theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,fontFamily,radius,autoRefresh};settingsError='';settingsOpen=true;}
   function cancelDisplaySettings(){
     if(settingsBusy)return;
-    if(appearanceBeforeSettings){({theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,autoRefresh}=appearanceBeforeSettings);applyPersonalAppearance();}
+    if(appearanceBeforeSettings){({theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,fontFamily,radius,autoRefresh}=appearanceBeforeSettings);applyPersonalAppearance();}
     appearanceBeforeSettings=null;settingsOpen=false;
   }
   function resetPersonalAppearance() {
@@ -611,6 +613,9 @@
     readingPreferences.set({});
     document.documentElement.dataset.theme = deployment.appearance.default_theme;
     document.documentElement.dataset.density = deployment.appearance.density;
+    applyUiFont(deployment.appearance.font_family);
+    document.documentElement.style.fontSize = `${textSize(deployment.appearance.font_size_px) / 16 * 100}%`;
+    document.documentElement.style.setProperty('--corner-radius', cornerSizes[deployment.appearance.radius] || '12px');
     document.documentElement.dataset.reducedMotion = 'false';
     applyPrimaryAccent(deployment.appearance.primary_color, usesProductAccent(deployment.appearance.preset, deployment.appearance.primary_color));
     document.documentElement.style.setProperty('--content-max', ({ standard: '76rem', wide: '92rem', full: '120rem' } as Record<string, string>)[deployment.appearance.content_width] || '92rem');
@@ -632,7 +637,9 @@
       autoScale = preferences.auto_scale ?? true;
       scale = preferences.ui_scale_percent ?? 100;
       fontScale = preferences.font_size_px
-        ?? Math.round(16 * (preferences.font_scale_percent ?? 100) / 100);
+        ?? (preferences.font_scale_percent == null ? null : Math.round(16 * preferences.font_scale_percent / 100));
+      fontFamily = preferences.font_family || '';
+      radius = preferences.radius || '';
       autoRefresh = preferences.auto_refresh_seconds ?? 0;
       density = preferences.density || '';
       contentWidth = preferences.content_width || '';
@@ -655,7 +662,7 @@
   }
   async function saveDisplaySettings() {
     scale = Math.min(160, Math.max(85, Number(scale) || 100));
-    fontScale = Math.min(32, Math.max(10, Number(fontScale) || 16));
+    if (fontScale != null) fontScale = textSize(fontScale);
     autoRefresh = Math.max(0, Number(autoRefresh) || 0);
     settingsBusy = true; settingsError = '';
     try {
@@ -664,7 +671,8 @@
         ...current.preferences,
         theme: (theme || null) as UserPreferences['theme'], auto_scale: autoScale,
         accent_color: validAccentColor(accentColor) ? accentColor : null,
-        ui_scale_percent: scale, font_size_px: fontScale, font_scale_percent: null,
+        ui_scale_percent: scale, font_size_px: fontScale ?? null, font_scale_percent: null,
+        font_family: fontFamily || null, radius: radius || null,
         density: (density || null) as UserPreferences['density'],
         content_width: (contentWidth || null) as UserPreferences['content_width'],
         reduced_motion: reducedMotion, auto_refresh_seconds: autoRefresh,
@@ -762,7 +770,6 @@
     {deployment}
     error={settingsError}
     busy={settingsBusy}
-    {accentPresets}
     bind:theme
     bind:accentColor
     bind:density
@@ -770,6 +777,8 @@
     bind:autoScale
     bind:scale
     bind:fontScale
+    bind:fontFamily
+    bind:radius
     bind:reducedMotion
     bind:autoRefresh
     {recommendedScale}

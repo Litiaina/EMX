@@ -8,7 +8,7 @@
   import type { DeploymentConfig } from './lib/api/domain';
   import { loadDeployment } from './lib/api/workspace';
   import { currentSession, endSession, reloadSession, restoreSession } from './lib/auth/session';
-  import { DEFAULT_APPEARANCE, applyPrimaryAccent, primaryForeground, usesProductAccent } from './lib/util/appearance';
+  import { DEFAULT_APPEARANCE, applyPrimaryAccent, applyUiFont, cornerSizes, primaryForeground, textSize, usesProductAccent } from './lib/util/appearance';
   import { applyBrandIcon } from './lib/util/branding';
 
   let loading = $state(true);
@@ -47,11 +47,13 @@
       applyPrimaryAccent(deployment.appearance.primary_color, usesProductAccent(deployment.appearance.preset, deployment.appearance.primary_color));
       document.documentElement.dataset.theme = deployment.appearance.default_theme;
       document.documentElement.dataset.density = deployment.appearance.density;
+      applyUiFont(deployment.appearance.font_family);
+      document.documentElement.style.fontSize = `${textSize(deployment.appearance.font_size_px) / 16 * 100}%`;
+      document.documentElement.style.setProperty('--corner-radius', cornerSizes[deployment.appearance.radius] || '12px');
       document.documentElement.style.setProperty('--content-max', ({ standard: '76rem', wide: '92rem', full: '120rem' } as Record<string, string>)[deployment.appearance.content_width] || '92rem');
     }
     document.documentElement.style.setProperty('--brand-sidebar', deployment.appearance.sidebar_color);
     document.documentElement.style.setProperty('--on-brand', primaryForeground(deployment.appearance.sidebar_color));
-    document.documentElement.style.setProperty('--corner-radius', ({ square: '3px', subtle: '7px', rounded: '12px', soft: '18px' } as Record<string, string>)[deployment.appearance.radius] || '12px');
     document.title = deployment.branding.display_name.trim() || 'MX Origin';
     applyBrandIcon(deployment.branding.logo_url);
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

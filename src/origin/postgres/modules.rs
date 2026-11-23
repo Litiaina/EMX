@@ -222,7 +222,7 @@ impl Database {
         let icon = request
             .icon
             .as_deref()
-            .map(|s| clean(s, 12))
+            .map(|s| clean(s, 48))
             .filter(|s| !s.is_empty())
             .unwrap_or(existing.icon);
         let color = request
@@ -324,7 +324,7 @@ impl Database {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| name.trim_end_matches('s').to_owned());
         let description = clean(&request.description, 500);
-        let icon = clean(&request.icon, 12);
+        let icon = clean(&request.icon, 48);
         let icon = if icon.is_empty() {
             "file-text".to_owned()
         } else {

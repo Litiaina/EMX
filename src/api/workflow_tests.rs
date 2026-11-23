@@ -32,14 +32,17 @@ fn definition(kind: &str) -> Definition {
             State {
                 key: "draft".into(),
                 name: "Draft".into(),
+                tone: None,
             },
             State {
                 key: "review".into(),
                 name: "In review".into(),
+                tone: None,
             },
             State {
                 key: "approved".into(),
                 name: if kind == "crm" { "Won" } else { "Approved" }.into(),
+                tone: None,
             },
         ],
         actions: vec![

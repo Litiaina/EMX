@@ -172,7 +172,7 @@
               {@const actions=item.actions?.filter(action=>!action.blocked_reason)||[]}
               <tr>
                 <td><strong>{item.title}</strong></td>
-                <td><span class="queue-stage">{item.state_name}</span>{#if item.restarted}<small>Changed since review</small>{/if}</td>
+                <td><span class="column-value column-badge" data-tone={item.state_tone || 'slate'}>{item.state_name}</span>{#if item.restarted}<small>Changed since review</small>{/if}</td>
                 <td>{actions.length?actions.map(action=>action.name).join(' · '):'None for your account'}
                   {#if actions.some(action=>action.missing_fields.length)}<small>Required information is incomplete</small>{/if}
                 </td>
@@ -207,7 +207,6 @@
   .table-wrap td{white-space:normal;overflow-wrap:anywhere;border-color:var(--line);vertical-align:middle}
   .table-wrap td:last-child{width:1%;white-space:nowrap;text-align:right}
   .table-wrap table{min-width:34rem}
-  .queue-stage{display:inline-block;border-radius:1rem;padding:.18rem .55rem;background:var(--surface-3);color:var(--text-2)}
   small{display:block;font-size:.85em;color:var(--muted);margin-top:.25rem}
   footer{padding:.85rem 1rem;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:.5rem}
   .approval-queue>.notice,.approval-queue>p{margin:1rem}

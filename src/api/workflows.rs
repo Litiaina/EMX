@@ -58,6 +58,8 @@ impl Default for Definition {
 pub struct State {
     pub key: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -257,6 +259,17 @@ pub(crate) fn validate_catalog(
         return Err(fail(
             "INVALID",
             "Stages need distinct stable keys, names and a valid starting stage.",
+        ));
+    }
+    if d.states.iter().any(|state| {
+        state
+            .tone
+            .as_deref()
+            .is_some_and(|tone| !super::preferences::valid_status_tone(tone))
+    }) {
+        return Err(fail(
+            "INVALID",
+            "Choose a supported color for each process stage.",
         ));
     }
     if !d.title_field.is_empty()
@@ -511,6 +524,12 @@ pub(crate) fn state_name<'a>(d: &'a Definition, state: &'a str) -> &'a str {
         .map(|s| s.name.as_str())
         .unwrap_or(state)
 }
+pub(crate) fn state_tone<'a>(d: &'a Definition, state: &str) -> Option<&'a str> {
+    d.states
+        .iter()
+        .find(|stage| stage.key == state)
+        .and_then(|stage| stage.tone.as_deref())
+}
 pub(crate) fn actor_allowed(a: &Action, actor: &Claims, creator: Option<&str>) -> bool {
     a.access_levels.contains(&actor.access_level)
         && match a.creator_policy.as_str() {
@@ -551,7 +570,7 @@ fn status(c: &Connection, module: &str, record: &str, actor: &Claims) -> rusqlit
     let p = position(c, record, revision, d)?;
     if !d.enabled {
         return Ok(
-            json!({"enabled":false,"has_history":p.revision>0,"name":d.name,"kind":d.kind,"configuration_revision":configuration.revision,"workflow_revision":p.revision,"record_revision":revision,"state_name":state_name(d,&p.state),"changed_since_action":p.changed,"restarted":p.restarted,"actions":[]}),
+            json!({"enabled":false,"has_history":p.revision>0,"name":d.name,"kind":d.kind,"configuration_revision":configuration.revision,"workflow_revision":p.revision,"record_revision":revision,"state_name":state_name(d,&p.state),"state_tone":state_tone(d,&p.state),"changed_since_action":p.changed,"restarted":p.restarted,"actions":[]}),
         );
     }
     let creator: Option<String> = c
@@ -585,7 +604,7 @@ fn status(c: &Connection, module: &str, record: &str, actor: &Claims) -> rusqlit
         }
     }
     Ok(
-        json!({"enabled":true,"name":d.name,"kind":d.kind,"state":p.state,"state_name":state_name(d,&p.state),"workflow_revision":p.revision,"configuration_revision":configuration.revision,"record_revision":revision,"changed_since_action":p.changed,"restarted":p.restarted,"actions":actions}),
+        json!({"enabled":true,"name":d.name,"kind":d.kind,"state":p.state,"state_name":state_name(d,&p.state),"state_tone":state_tone(d,&p.state),"workflow_revision":p.revision,"configuration_revision":configuration.revision,"record_revision":revision,"changed_since_action":p.changed,"restarted":p.restarted,"actions":actions}),
     )
 }
 #[cfg(test)]

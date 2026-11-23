@@ -5,7 +5,7 @@
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import type { ModuleReadingMap } from '../api/domain';
-  import { columnPresentation, columnTone, fieldIsBold, moduleReadingContext } from '../util/readingPreferences';
+  import { columnPresentation, columnTone, fieldIsBold, moduleReadingContext, optionTone } from '../util/readingPreferences';
   import ModuleReadingDialog from './ModuleReadingDialog.svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
@@ -564,7 +564,7 @@
                     {@const presentation = columnPresentation($readingPreferences,moduleUid,field)}
                     {@const value = row.values[field.key]}
                     {@const hasValue = value != null && value !== '' && (!Array.isArray(value) || value.length > 0) && !(field.field_type==='relationship' && row.relationships?.[field.key]?.restricted)}
-                    <span class="record-cell-value column-value" class:column-badge={hasValue && presentation.style==='badge'} data-tone={hasValue?columnTone(presentation,row.values[field.key],field.field_type):'none'}>{display(row, field.key)}</span>
+                    <span class="record-cell-value column-value" class:column-badge={hasValue && presentation.style==='badge'} data-tone={hasValue?columnTone(presentation,row.values[field.key],field.field_type,optionTone(field,row.values[field.key])):'none'}>{display(row, field.key)}</span>
                   {/if}
                 </td>
               {/each}

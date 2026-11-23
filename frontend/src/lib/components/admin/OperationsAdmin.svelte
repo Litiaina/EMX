@@ -9,7 +9,7 @@
   import { ApiError, ConnectionError } from '../../api/client';
   import type { AuditPage, BackupEntry, DeploymentConfig } from '../../api/domain';
   import { requestConfirmation } from '../../confirmation';
-  import { APPEARANCE_PRESETS, DEFAULT_APPEARANCE } from '../../util/appearance';
+  import { APPEARANCE_PRESETS, DEFAULT_APPEARANCE, primaryForeground, appearancePalettes, cornerSizes, textSize, workspaceFont, workspaceFonts } from '../../util/appearance';
   import { createBackup, downloadBackup, listBackups, loadAudit, loadDeployment, saveDeployment, uploadDeploymentLogo, verifyBackup } from '../../api/workspace';
 
   let { section = 'deployment' }: { section?: 'deployment' | 'backups' | 'audit' } = $props();
@@ -143,11 +143,33 @@
         <fieldset><legend>Navigation</legend><label class="checkbox"><input type="checkbox" bind:checked={config.navigation.show_dashboard} /> Show dashboard</label><label class="checkbox"><input type="checkbox" bind:checked={config.navigation.show_records} /> Show records</label><label class="checkbox"><input type="checkbox" bind:checked={config.navigation.show_quick_actions} /> Show quick actions</label><label>Default workspace<select bind:value={config.navigation.default_workspace}><option value="dashboard">Dashboard</option><option value="records">Records</option></select></label></fieldset>
       </div>
       <div class="settings-column">
-        <fieldset><legend>Appearance</legend><label>Preset<select bind:value={config.appearance.preset} onchange={applyPreset}><option value="origin">Origin · default theme</option>{#if config.appearance.preset === 'sage'}<option value="sage">Saved Sage palette</option>{/if}<option value="blue">Blue</option><option value="emerald">Emerald</option><option value="violet">Violet</option><option value="amber">Amber</option><option value="rose">Rose</option><option value="slate">Slate</option><option value="custom">Custom</option></select></label><label>Primary color<input bind:value={config.appearance.primary_color} type="color" disabled={config.appearance.preset !== 'custom'} /></label><label>Sidebar color<input bind:value={config.appearance.sidebar_color} type="color" disabled={config.appearance.preset !== 'custom'} /></label><label>Corner style<select bind:value={config.appearance.radius}><option value="square">Square</option><option value="subtle">Subtle</option><option value="rounded">Rounded</option><option value="soft">Soft</option></select></label><label>Density<select bind:value={config.appearance.density}><option value="compact">Compact</option><option value="normal">Normal</option><option value="comfortable">Comfortable</option></select></label><label>Content width<select bind:value={config.appearance.content_width}><option value="standard">Standard</option><option value="wide">Wide</option><option value="full">Full</option></select></label><label>Default theme<select bind:value={config.appearance.default_theme}><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></label></fieldset>
+        <fieldset>
+          <legend>Workspace appearance</legend>
+          <label>Palette<select bind:value={config.appearance.preset} onchange={applyPreset}>
+            {#each appearancePalettes as palette}<option value={palette.key}>{palette.label}</option>{/each}
+            {#if config.appearance.preset==='sage'}<option value="sage">Saved Sage palette</option>{/if}
+            <option value="custom">Custom</option>
+          </select></label>
+          <div class="appearance-pair">
+            <label>Primary color<input bind:value={config.appearance.primary_color} type="color" disabled={config.appearance.preset!=='custom'} /></label>
+            <label>Sidebar color<input bind:value={config.appearance.sidebar_color} type="color" disabled={config.appearance.preset!=='custom'} /></label>
+          </div>
+          <label>Default theme<select bind:value={config.appearance.default_theme}><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></label>
+          <div class="appearance-pair">
+            <label>Default interface font<select value={config.appearance.font_family || 'system'} onchange={event=>{if(config)config.appearance.font_family=event.currentTarget.value;}}>
+              {#each workspaceFonts as font}<option value={font.value}>{font.label}</option>{/each}
+            </select></label>
+            <label>Default text size<input type="number" min="10" max="32" required bind:value={config.appearance.font_size_px} /></label>
+          </div>
+          <label>Corner style<select bind:value={config.appearance.radius}>{#each Object.keys(cornerSizes) as shape}<option value={shape}>{shape[0].toUpperCase()+shape.slice(1)}</option>{/each}</select></label>
+          <label>Density<select bind:value={config.appearance.density}><option value="compact">Compact</option><option value="normal">Normal</option><option value="comfortable">Comfortable</option></select></label>
+          <label>Content width<select bind:value={config.appearance.content_width}><option value="standard">Standard</option><option value="wide">Wide</option><option value="full">Full width</option></select></label>
+          <p class="muted">These defaults apply to accounts that inherit them. Fonts use the browser’s installed typefaces.</p>
+        </fieldset>
         <fieldset><legend>Collaboration</legend><label>Messages per page<input bind:value={config.collaboration.message_page_size} type="number" min="32" max="512" step="32" /></label><p class="muted">MX loads this many recent messages, then automatically fetches older pages as people scroll upward. Default: 256.</p></fieldset>
       </div>
     </div>
-    <section class="identity-preview" style={`--preview-primary:${config.appearance.primary_color};--preview-sidebar:${config.appearance.sidebar_color};`}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'MX Origin'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><div><i></i><i></i><i></i></div></main></section>
+    <section class="identity-preview" style:--preview-primary={config.appearance.primary_color} style:--preview-sidebar={config.appearance.sidebar_color} style:font-family={workspaceFont(config.appearance.font_family).stack} style:--preview-typography={`${textSize(config.appearance.font_size_px)/16}rem`} style:border-radius={cornerSizes[config.appearance.radius]}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'MX Origin'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><p class="identity-font-sample">{config.terminology.record_singular || 'Record'} · Details and status</p><span class="identity-sample-action" style:color={primaryForeground(config.appearance.primary_color)}>New {config.terminology.record_singular.toLowerCase() || 'record'}</span></main></section>
   </form>
 {/if}
 
@@ -166,6 +188,10 @@
 </div>
 
 <style>
+  .appearance-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
+  .identity-font-sample { font-size:var(--preview-typography); }
+  .identity-sample-action { justify-self:start; padding:.35rem .6rem; border-radius:var(--control-radius); background:var(--preview-primary); }
+  @media (max-width:480px) { .appearance-pair { grid-template-columns:minmax(0,1fr); } }
   .backup-panel>.panel-heading{flex-wrap:wrap;gap:.75rem;margin-bottom:.85rem;}
   .backup-panel>.panel-heading>div:first-child{flex:1;min-width:min(100%,22rem);}
   .backup-actions{flex-wrap:wrap;}

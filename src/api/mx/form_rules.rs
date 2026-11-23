@@ -43,6 +43,8 @@ pub struct OptionDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available_when: Option<Group>,
@@ -313,6 +315,12 @@ pub fn normalize(kind: &str, raw: &Value, mut clean: Value) -> Result<Value, Str
                 if label.is_empty() || label.chars().count() > 200 {
                     return Err("Option labels must have 1–200 characters.".into());
                 }
+            }
+            if d.tone
+                .as_deref()
+                .is_some_and(|tone| !crate::api::preferences::valid_status_tone(tone))
+            {
+                return Err("Choose a supported color for each option.".into());
             }
             if d.fill.len() > 64 || d.fill.values().any(|v| v.is_array() || v.is_object()) {
                 return Err("Each option can fill up to 64 ordinary scalar fields.".into());

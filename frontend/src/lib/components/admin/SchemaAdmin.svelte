@@ -11,6 +11,7 @@
   import Search from '@lucide/svelte/icons/search';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ModuleIcon from '../ModuleIcon.svelte';
+  import ModuleIconPicker from './ModuleIconPicker.svelte';
   import { focusDialog } from '../../util/focusDialog';
   import { dismissBackdrop } from '../../util/dismissBackdrop';
   import type { FieldDefinition, JsonValue, ModuleDefinition, ModulePermission, SchemaResponse } from '../../api/domain';
@@ -32,7 +33,7 @@
   import SchemaErrorDialog from './SchemaErrorDialog.svelte';
   import { requestConfirmation } from '../../confirmation';
   import { tabIndicator, tabPanel } from '../../util/tabIndicator';
-  import { MODULE_ICON_OPTIONS, normaliseModuleIcon } from '../../util/moduleIcons';
+  import { normaliseModuleIcon } from '../../util/moduleIcons';
 
   let { session }: { session: Session } = $props();
 
@@ -301,8 +302,8 @@
       <div class="module-editor">
         <label>Name<input bind:value={moduleName} /></label>
         <label>Singular name<input bind:value={moduleSingular} /></label>
-        <label>Navigation icon<select bind:value={moduleIcon}>{#each MODULE_ICON_OPTIONS as option}<option value={option.value}>{option.label}</option>{/each}</select></label>
-        <label>Color<input bind:value={moduleColor} type="color" /></label>
+        <div class="module-appearance"><ModuleIconPicker moduleName={moduleName} bind:icon={moduleIcon} bind:color={moduleColor}/></div>
+
         <label>Navigation group<input bind:value={moduleNavigationGroup} maxlength="80" placeholder="e.g. Human Resources" /></label>
         <label>Navigation order<input bind:value={modulePosition} type="number" step="1" aria-label="Navigation order" aria-describedby="module-navigation-order-help" /><small id="module-navigation-order-help">Lower numbers appear first in the Modules menu and library. Use 10, 20, 30 to leave room between modules.</small></label>
         <label class="module-description">Description<input bind:value={moduleDescription} /></label>
@@ -384,8 +385,8 @@
           <label>Module name<input bind:value={newModuleName} required placeholder="e.g. Cases" /></label>
           <label>Singular name<input bind:value={newModuleSingular} placeholder="e.g. Case" /></label>
           <label class="module-create-description">Description<input bind:value={newModuleDescription} placeholder="What this module manages" /></label>
-          <label>Navigation icon<select bind:value={newModuleIcon}>{#each MODULE_ICON_OPTIONS as option}<option value={option.value}>{option.label}</option>{/each}</select></label>
-          <label>Color<input bind:value={newModuleColor} type="color" /></label>
+          <div class="module-appearance"><ModuleIconPicker moduleName={newModuleName} bind:icon={newModuleIcon} bind:color={newModuleColor}/></div>
+
           <label class="module-create-navigation">Navigation group<input bind:value={newModuleNavigationGroup} maxlength="80" placeholder="e.g. Human Resources" /></label>
         </div>
         <div class="module-create-guidance">
@@ -419,6 +420,7 @@
 {/if}
 
 <style>
+  .module-appearance { grid-column: 1 / -1; min-width: 0; }
   .module-setup{max-width:65rem;margin-top:1rem;padding:clamp(1rem,3vw,1.75rem)}
   .module-setup header,.module-setup li{display:flex;align-items:center;justify-content:space-between;gap:.65rem 1.2rem;flex-wrap:wrap}
   .module-setup h2,.module-setup h3{margin:0}
