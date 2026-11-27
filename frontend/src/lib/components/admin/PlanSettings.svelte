@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import { uploadDriveFile } from '../../api/drive';
   import { loadPlanImage, type PlanArea, type PlanLayout, type PlanPoint } from '../../api/moduleViews';
   import { listRecords, loadModules, loadModuleSchema } from '../../api/workspace';
@@ -54,6 +56,18 @@
   const statusOptions = $derived(selectedStatus
     ? ((selectedStatus.config.options || []) as string[]).map(value => ({value,label:optionLabel(selectedStatus!,value)}))
     : []);
+  const orderedStatuses = $derived.by(() => {
+    const remaining = new Map(statusOptions.map(option => [option.value, option]));
+    const ordered: typeof statusOptions = [];
+    for (const value of plan.status_order ?? []) {
+      const option = remaining.get(value);
+      if (option) {
+        ordered.push(option);
+        remaining.delete(value);
+      }
+    }
+    return [...ordered, ...remaining.values()];
+  });
   const imageUrl = $derived(draftImage || localImage);
   const drawingActive = $derived(drawing !== null);
 
@@ -93,7 +107,20 @@
 
   function changeSource(value:string) {
     plan.source_module_uid = value; plan.relationship_field = ''; plan.title_field = '';
-    plan.search_fields = []; plan.detail_fields = []; plan.status_field = ''; plan.active_statuses = [];
+    plan.search_fields = []; plan.detail_fields = [];
+    changeStatusField('');
+  }
+  function changeStatusField(key: string) {
+    plan.status_field = key;
+    plan.active_statuses = [];
+    plan.status_order = [];
+  }
+  function moveStatus(index: number, offset: -1 | 1) {
+    const order = orderedStatuses.map(option => option.value);
+    const [value] = order.splice(index, 1);
+    order.splice(index + offset, 0, value);
+    const usesFieldOrder = order.every((entry, position) => entry === statusOptions[position].value);
+    plan.status_order = usesFieldOrder ? [] : order;
   }
   function toggle(keys:string[], key:string, checked:boolean) {
     if (checked) keys.push(key);
@@ -316,7 +343,7 @@
       {/each}
     </details>
     <label>Area status field<select aria-label="Area status field" value={plan.status_field || ''}
-      onchange={event=>{plan.status_field=event.currentTarget.value;plan.active_statuses=[];}}>
+      onchange={event=>changeStatusField(event.currentTarget.value)}>
       <option value="">Show record counts only</option>
       {#each textFields.filter(field=>field.field_type==='select') as field (field.uid)}
         <option value={field.key}>{field.label}</option>
@@ -332,6 +359,29 @@
             onchange={event=>toggle(plan.active_statuses ??= [],option.value,event.currentTarget.checked)}/>{option.label || option.value}</label>
         {/each}
       </details>
+      {#if statusOptions.length > 1}
+        <details class="status-order">
+          <summary>Status count order</summary>
+          <p>Counts follow the Select field’s option order. Use the arrows to set a different order for this plan.</p>
+          <ol aria-label="Status count order">
+            {#each orderedStatuses as option, index (option.value)}
+              <li>
+                <span>{option.label}</span>
+                <div class="actions">
+                  <button class="button small" type="button" title="Move up"
+                    aria-label={'Move ' + option.label + ' up'} disabled={index === 0}
+                    onclick={()=>moveStatus(index,-1)}><ArrowUp size={16}/></button>
+                  <button class="button small" type="button" title="Move down"
+                    aria-label={'Move ' + option.label + ' down'} disabled={index === orderedStatuses.length - 1}
+                    onclick={()=>moveStatus(index,1)}><ArrowDown size={16}/></button>
+                </div>
+              </li>
+            {/each}
+          </ol>
+          <button class="button small" type="button" disabled={!plan.status_order?.length}
+            onclick={()=>plan.status_order=[]}>Use Select field order</button>
+        </details>
+      {/if}
     {/if}
     <details>
       <summary>Details shown on click</summary>
@@ -351,6 +401,11 @@
   input:not([type=checkbox]),select,progress {width:100%;min-width:0;}
   .actions {display:flex;flex-wrap:wrap;gap:.4rem;align-items:end;}
   .actions label {flex:1 1 6rem;}
+  .status-order p {margin-block:.5rem;}
+  .status-order ol {display:grid;gap:.25rem;margin:.5rem 0;padding:0;list-style:none;}
+  .status-order li {display:flex;justify-content:space-between;align-items:center;gap:.5rem;min-width:0;padding:.3rem .5rem;border:1px solid var(--line);border-radius:var(--control-radius);}
+  .status-order li span {overflow-wrap:anywhere;}
+  .status-order .actions {flex:none;}
   p {margin:0;color:var(--muted);overflow-wrap:anywhere;}
   .button {justify-self:start;}
 </style>

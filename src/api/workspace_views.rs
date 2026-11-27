@@ -51,6 +51,8 @@ pub(crate) struct Plan {
     pub status_field: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub active_statuses: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status_order: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +85,13 @@ impl Plan {
             && valid_keys(&self.detail_fields, 8)
             && (self.status_field.is_empty() || text(&self.status_field, 100))
             && valid_keys(&self.active_statuses, 32)
-            && (!self.status_field.is_empty() || self.active_statuses.is_empty())
+            && (!self.status_field.is_empty()
+                || (self.active_statuses.is_empty() && self.status_order.is_empty()))
+            && self
+                .status_order
+                .iter()
+                .all(|value| !value.trim().is_empty())
+            && self.status_order.iter().collect::<BTreeSet<_>>().len() == self.status_order.len()
             && self.areas.iter().all(|area| {
                 uuid::Uuid::parse_str(&area.location_uid).is_ok()
                     && locations.insert(&area.location_uid)

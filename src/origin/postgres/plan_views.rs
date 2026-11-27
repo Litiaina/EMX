@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx_core::{row::Row, transaction::Transaction, types::Json};
 use sqlx_postgres::Postgres;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -147,6 +147,12 @@ pub(super) async fn restrict_areas(
             .retain(|area| allowed.contains(&area.location_uid));
         // Source Drive identities are needed only in Administration.
         plan.image.item_uid.clear();
+        if !plan.status_order.is_empty()
+            && plan.source_module_uid != module
+            && !can(tx, claims, &plan.source_module_uid, "read").await?
+        {
+            plan.status_order.clear();
+        }
     }
     Ok(())
 }
@@ -382,7 +388,32 @@ impl Database {
         let mut items: Vec<Value> = row.try_get::<Json<Vec<Value>>, _>("items")?.0;
         let has_more = items.len() > 40;
         items.truncate(40);
-        let counts = row.try_get::<Json<Vec<Value>>, _>("counts")?.0;
+        let mut counts = row.try_get::<Json<Vec<Value>>, _>("counts")?.0;
+        if let Some(field) = status_field {
+            let offset = plan.status_order.len();
+            let mut ranks = field.config["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .enumerate()
+                .map(|(index, value)| (value, offset + index))
+                .collect::<HashMap<_, _>>();
+            // Only current options receive a custom rank. New options follow
+            // them in field order. Unconfigured historical values and missing
+            // statuses retain their order from the aggregate query.
+            for (index, value) in plan.status_order.iter().enumerate() {
+                if let Some(rank) = ranks.get_mut(value.as_str()) {
+                    *rank = index;
+                }
+            }
+            counts.sort_by_key(|count| {
+                count["status"]
+                    .as_str()
+                    .and_then(|status| ranks.get(status).copied())
+                    .unwrap_or(usize::MAX)
+            });
+        }
         let total: i64 = counts
             .iter()
             .filter_map(|count| count["count"].as_i64())

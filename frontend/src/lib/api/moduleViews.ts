@@ -22,6 +22,7 @@ export interface PlanLayout {
   areas: PlanArea[];
   status_field?: string;
   active_statuses?: string[];
+  status_order?: string[];
 }
 export interface PlanMatch {
   record_uid: string;

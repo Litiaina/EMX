@@ -67,7 +67,7 @@ try {
   await field(site,'internal','Internal reference','text',{access_scope:'administrators'});
   await field(people,'name','Full name','text');
   const reference=await field(people,'note','Reference','text');
-  await field(people,'status','Entry status','select',{options:['Active','Pending','Closed']});
+  await field(people,'status','Entry status','select',{options:['Pending','Closed','Active']});
   const attachment=await field(people,'files','Supporting documents','attachments');
   await field(people,'secret','Private note','text',{access_scope:'administrators'});
   await field(people,'combined','Combined note','formula',{result_type:'text',parts:['name','secret'],separator:' ',access_scope:'administrators'});
@@ -132,6 +132,19 @@ try {
   const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
   await sidebar.waitFor();
   assert.equal(await sidebar.locator('.sidebar-search-field input').isVisible(),false,'Desktop navigation starts minimized');
+  const dashboard = page.getByRole('navigation',{name:'Dashboard sections',exact:true});
+  const overviewTab = dashboard.getByRole('link',{name:'Overview',exact:true});
+  const inboxTab = dashboard.getByRole('link',{name:/^My inbox/});
+  await page.waitForFunction(()=>{
+    const nav=document.querySelector('.dashboard-sections[data-tab-marker]');
+    return nav && getComputedStyle(nav,'::before').height === '2px';
+  });
+  assert.equal(await overviewTab.getAttribute('aria-current'),'page');
+  await inboxTab.click();
+  await page.getByRole('heading',{name:'My inbox',exact:true}).waitFor();
+  assert.equal(await inboxTab.getAttribute('aria-current'),'page');
+  await overviewTab.click();
+  await page.getByRole('combobox',{name:'Reporting period',exact:true}).waitFor();
   await page.keyboard.press('Control+k');
   const globalSearch=page.getByRole('combobox',{name:'Search all modules',exact:true});
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Search all modules');
@@ -196,6 +209,17 @@ try {
   await builder.getByLabel('Area status field',{exact:true}).selectOption('status');
   await builder.getByText('Statuses to count as active',{exact:true}).click();
   await builder.getByRole('checkbox',{name:'Active',exact:true}).check();
+  await builder.getByText('Status count order',{exact:true}).click();
+  const statusList = builder.getByRole('list',{name:'Status count order',exact:true});
+  assert.deepEqual(await statusList.locator('li > span').allTextContents(),['Pending','Closed','Active']);
+  await statusList.getByRole('button',{name:'Move Active up',exact:true}).click();
+  await statusList.getByRole('button',{name:'Move Active up',exact:true}).click();
+  assert.deepEqual(await statusList.locator('li > span').allTextContents(),['Active','Pending','Closed']);
+  await builder.getByRole('button',{name:'Use Select field order',exact:true}).click();
+  assert.deepEqual(await statusList.locator('li > span').allTextContents(),['Pending','Closed','Active']);
+  await statusList.getByRole('button',{name:'Move Pending down',exact:true}).click();
+  await statusList.getByRole('button',{name:'Move Pending down',exact:true}).click();
+  assert.deepEqual(await statusList.locator('li > span').allTextContents(),['Closed','Active','Pending']);
   await builder.getByText('Search fields',{exact:true}).click();
   await builder.getByRole('checkbox',{name:'Reference',exact:true}).check();
   await builder.getByText('Search fields',{exact:true}).click();
@@ -209,6 +233,10 @@ try {
   const config=await json(workspace,{actor:'admin'});
   const view=config.layout.views[0];
   assert.equal(view.plan.areas.length,2);
+  assert.deepEqual(view.plan.status_order,['Closed','Active','Pending']);
+  const restrictedLayout=await json(workspace,{actor:'map-only'});
+  assert.equal(restrictedLayout.layout.views[0].plan.status_order,undefined);
+  assert.deepEqual((await json(workspace,{actor:'staff'})).layout.views[0].plan.status_order,view.plan.status_order);
   const path=workspace+`/plan/${view.id}`;
   const imagePath=path+`/image/${view.plan.image.version_uid}`;
   const file=await run(imagePath,{actor:'map-only'});
@@ -243,6 +271,11 @@ try {
   const stale=structuredClone(config);
   stale.revision--;
   await run(workspace,{actor:'admin',method:'PUT',data:stale,status:409});
+  const fieldOrder = structuredClone(config);
+  delete fieldOrder.layout.views[0].plan.status_order;
+  const reset = await json(workspace,{actor:'admin',method:'PUT',data:fieldOrder});
+  assert.deepEqual((await json(areaPath,{actor:'admin'})).summary.counts.map(entry=>entry.status),['Pending','Active']);
+  await run(workspace,{actor:'admin',method:'PUT',data:{...config,revision:reset.revision}});
 
   // Removing the original Drive copy must leave the published image intact.
   const itemPath=`/mx/v1/drive/items/${view.plan.image.item_uid}`;
@@ -266,6 +299,8 @@ try {
   await map.getByRole('button',{name:'Zoom in',exact:true}).click();
   await map.getByRole('combobox',{name:'Go to an area'}).selectOption(first.uid);
   await map.getByText('Private Sample',{exact:true}).waitFor();
+  const adminCounts=map.locator('[aria-label="Area counts"] dt');
+  assert.deepEqual(await adminCounts.allTextContents(),['Linked records','Active records','Active','Pending']);
   await map.getByRole('button',{name:'Open record',exact:true}).first().click();
   const dialog=page.getByRole('dialog');
   await dialog.getByRole('region',{name:'Contact and status'}).waitFor();
@@ -432,7 +467,7 @@ try {
   assert.equal(preferences.preferences.module_reading[wide.uid].layout,'form');
   assert.equal((await json('/mx/v1/account/preferences',{actor:'staff'})).preferences.module_reading[wide.uid],undefined);
   assert.deepEqual(browserErrors,[]);
-  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling, centered dialogs and permission-scoped keyboard search passed`);
+  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, ordered status counts, dashboard navigation, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling, centered dialogs and permission-scoped keyboard search passed`);
 } catch (error) {
   if (page) console.error(await page.locator('main').ariaSnapshot().catch(()=>'Page unavailable'));
   throw error;
