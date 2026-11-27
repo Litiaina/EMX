@@ -96,7 +96,7 @@
             <label class:chosen={layout === 'form'}>
               <input type="radio" name="record-reading-layout" value="form" bind:group={layout} disabled={busy}/>
               <PanelTop size={19} aria-hidden="true"/>
-              <span><strong>Form view</strong><small>Read all available fields and files for one record at a time.</small></span>
+              <span><strong>Form view</strong><small>Browse records with all available fields and files in a vertical list.</small></span>
             </label>
           </div>
         </fieldset>

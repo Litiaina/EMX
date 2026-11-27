@@ -46,7 +46,7 @@ The published image is shared with people who can read the location module. Use 
 
 ## Read a wide record table as a form
 
-Open **Reading settings** above the table. Under **Record layout**, choose **Form view** and select **Save my reading settings**. Use **Previous**, **Next**, or the **Record** selector to read one result at a time. Search, filters and sorting still apply. The form shows all available fields, including fields outside the table’s visible columns, and groups them using the module’s record sections. The choice follows your account for this module.
+Open **Reading settings** above the table. Under **Record layout**, choose **Form view** and select **Save my reading settings**. In **Pages**, records are stacked vertically using the **Records per page** setting. In **Continuous scroll**, keep scrolling to load earlier or later batches of the selected size. Search, filters and sorting still apply. The form shows all available fields, including fields outside the table’s visible columns, and groups them using the module’s record sections. The choice follows your account for this module.
 
 ## Read complete records in boxes
 

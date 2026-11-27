@@ -2,8 +2,6 @@
   import { onMount, onDestroy, tick, untrack, getContext } from 'svelte';
   import { writable, type Writable } from 'svelte/store';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import type { ModuleReadingMap } from '../api/domain';
@@ -28,7 +26,6 @@
   import RecordEditor from './RecordEditor.svelte';
   import RecordDetails from './RecordDetails.svelte';
   import RecordAttachmentPreview from './RecordAttachmentPreview.svelte';
-  import { tabPanel } from '../util/tabIndicator';
   import type {RecordSection} from '../api/moduleViews';
   import ModuleWorkQueue from './ModuleWorkQueue.svelte';
   import ModuleBooks from './ModuleBooks.svelte';
@@ -43,7 +40,6 @@
   let schema = $state<SchemaResponse | null>(null);
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let readingOpen = $state(false);
-  let readerUid = $state('');
   let readerPreview = $state<{recordUid:string;file:FileAttachment}|null>(null);
   const formView = $derived(!previewOnly && recordReadingLayout($readingPreferences,moduleUid) === 'form');
   let sendRecord = $state<MxRecord | null>(null);
@@ -52,8 +48,6 @@
   let importMenuAnchor = $state<HTMLButtonElement | null>(null);
   let importFocusFrame = 0;
   let rows = $state<MxRecord[]>([]);
-  const readerIndex = $derived(Math.max(0,rows.findIndex(row => row.uid === readerUid)));
-  const readerRecord = $derived(rows[readerIndex]);
   let summaries = $state<Record<string, ColumnSummary>>({});
   let page = $state(1); let pageInput = $state(1); let pages = $state(0); let total = $state(0); let pageSize = $state(50);
   let continuous = $state(false);
@@ -84,7 +78,7 @@
   let deletingUid = $state('');
   let rowMenuUid = $state('');
   let rowMenuAnchor = $state<HTMLButtonElement | null>(null);
-  let tableViewport = $state<HTMLDivElement>();
+  let recordViewport = $state<HTMLDivElement>();
   const menuRow = $derived(rows.find((row) => row.uid === rowMenuUid));
   let editor = $state<MxRecord | null | undefined>(undefined);
   let editorAnchor:RecordViewPosition|undefined;
@@ -119,11 +113,12 @@
     : eligibleFields.filter(field=>selectedKeys.includes(field.key)));
   const summaryFields = $derived(visibleFields.filter(field => !!field.config.table_summary && field.config.table_summary !== 'none'));
   const searchableFields = $derived(schema?.fields.filter((field) => field.active && field.searchable && field.field_type !== 'attachments').sort((a, b) => a.position - b.position) || []);
-  const pinnedRows = $derived([focusedRow, rowMenuUid, formView ? readerRecord?.uid || '' : ''].filter(Boolean));
+  const pinnedRows = $derived([focusedRow, rowMenuUid].filter(Boolean));
+  const estimatedHeight = $derived(formView ? (mobileRows ? 900 : 420) : (mobileRows ? 240 : 50));
   const columnWidths=$derived(recordColumnWidths(visibleFields,viewportWidth,measuredColumns));
   const fixedColumns=$derived(!mobileRows&&(continuous||validColumnSnapshot(measuredColumns,visibleFields,viewportWidth)));
   const tableWidth=$derived(columnWidths.reduce((sum,width)=>sum+width,0));
-  const renderPieces = $derived(continuous ? windowPieces(rows.map(row=>row.uid),rowHeights,viewportTop,viewportHeight,mobileRows?240:50,pinnedRows)
+  const renderPieces = $derived(continuous ? windowPieces(rows.map(row=>row.uid),rowHeights,viewportTop,viewportHeight,estimatedHeight,pinnedRows,formView?3:8)
     : rows.map((row,index)=>({kind:'row' as const,index,key:row.uid})));
 
   const columnStorageKey = $derived(`mx_record_columns_v3_${moduleUid || 'default'}${viewColumns.length&&viewId?'_'+viewId:''}`);
@@ -264,28 +259,24 @@
   function queryOptions() { return { page, limit:pageSize, q:search.trim(), match:matchMode,
     filters:Object.fromEntries(Object.entries(filters).filter(([,value])=>value.trim())), attachments:attachmentMode,sort_by:sortBy||undefined,sort_dir:sortDir }; }
   function currentAnchor(): RecordViewPosition | undefined {
-    if(formView && readerRecord) return {
-      uid:readerRecord.uid, cursor:cursors.get(readerRecord.uid), index:rowNumber(readerIndex)-1,
-      offset:lastAnchor?.offset ?? 0, horizontal:lastAnchor?.horizontal ?? 0, ...appliedQuery, page
-    };
     if(restoringAnchor)return restoringAnchor;
-    if(!tableViewport?.isConnected || !rows.length)return lastAnchor;
-    const bounds=tableViewport.getBoundingClientRect();
+    if(!recordViewport?.isConnected || !rows.length)return lastAnchor;
+    const bounds=recordViewport.getBoundingClientRect();
     if(!bounds.height)return lastAnchor;
     // Layout corrections may be fractional even when a browser rounds scrollTop
     // to whole pixels. Keep the intended offset through all measurement passes,
     // rather than accumulating that rounding (or recapturing shifted content).
     // Any actual wheel/drag or horizontal movement releases it immediately.
-    if(layoutAnchor&&lastAnchor&&Math.abs(tableViewport.scrollTop-anchorScrollTop)<.5&&Math.abs(tableViewport.scrollLeft-anchorScrollLeft)<.5&&rows.some(row=>row.uid===lastAnchor!.uid))return lastAnchor;
+    if(layoutAnchor&&lastAnchor&&Math.abs(recordViewport.scrollTop-anchorScrollTop)<.5&&Math.abs(recordViewport.scrollLeft-anchorScrollLeft)<.5&&rows.some(row=>row.uid===lastAnchor!.uid))return lastAnchor;
     layoutAnchor=false;
-    const header=tableViewport.querySelector('thead')?.getBoundingClientRect().height||0;
+    const header=recordViewport.querySelector('thead')?.getBoundingClientRect().height||0;
     const visibleTop=continuous?bounds.top+header:Math.max(bounds.top+header,document.querySelector('.workspace-topbar')?.getBoundingClientRect().bottom||0);
-    const element=Array.from(tableViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>visibleTop+1&&rect.top<Math.min(bounds.bottom,innerHeight);});
-    const fallback=windowAnchor(rows.map(row=>row.uid),rowHeights,tableViewport.scrollTop,mobileRows?240:50);
+    const element=Array.from(recordViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>{const rect=node.getBoundingClientRect();return rect.bottom>visibleTop+1&&rect.top<Math.min(bounds.bottom,innerHeight);});
+    const fallback=windowAnchor(rows.map(row=>row.uid),rowHeights,recordViewport.scrollTop,estimatedHeight);
     const uid=element?.dataset.recordUid||fallback?.uid;
     if(!uid)return lastAnchor;
-    anchorScrollTop=tableViewport.scrollTop;anchorScrollLeft=tableViewport.scrollLeft;
-    return lastAnchor={uid,cursor:cursors.get(uid),offset:element?element.getBoundingClientRect().top-bounds.top:header+fallback!.offset,horizontal:tableViewport.scrollLeft,
+    anchorScrollTop=recordViewport.scrollTop;anchorScrollLeft=recordViewport.scrollLeft;
+    return lastAnchor={uid,cursor:cursors.get(uid),offset:element?element.getBoundingClientRect().top-bounds.top:header+fallback!.offset,horizontal:recordViewport.scrollLeft,
       index:(continuous?baseIndex:(page-1)*pageSize)+Math.max(0,rows.findIndex(row=>row.uid===uid)),...appliedQuery,page};
   }
   function measurementAnchor() {
@@ -293,41 +284,41 @@
     // ResizeObserver fires. Preserve its pre-layout position, unless the user
     // has actually moved the scrollbars since that position was captured.
     if(restoringAnchor)return restoringAnchor;
-    if(lastAnchor&&tableViewport&&Math.abs(tableViewport.scrollTop-anchorScrollTop)<1&&Math.abs(tableViewport.scrollLeft-anchorScrollLeft)<1)return lastAnchor;
+    if(lastAnchor&&recordViewport&&Math.abs(recordViewport.scrollTop-anchorScrollTop)<1&&Math.abs(recordViewport.scrollLeft-anchorScrollLeft)<1)return lastAnchor;
     return currentAnchor();
   }
   function rememberPosition() { if(previewOnly)return;const anchor=currentAnchor();if(anchor)try{sessionStorage.setItem(positionKey,JSON.stringify(anchor));}catch{/* Best effort view state; never record data. */} }
   async function restoreAnchor(anchor?: RecordViewPosition) {
-    if(!tableViewport || !anchor)return;
+    if(!recordViewport || !anchor)return;
     restoringAnchor=anchor;const epoch=++restoreEpoch;
     // Render the anchor first, even when it lies outside the previous virtual range.
     let offset=0;const index=rows.findIndex(row=>row.uid===anchor.uid);
-    if(index>=0){for(let i=0;i<index;i++)offset+=rowHeights[rows[i].uid]||(mobileRows?240:50);viewportTop=offset;}
+    if(index>=0){for(let i=0;i<index;i++)offset+=rowHeights[rows[i].uid]||estimatedHeight;viewportTop=offset;}
     await tick();
-    if(epoch!==restoreEpoch||!tableViewport)return;
-    const node=Array.from(tableViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>node.dataset.recordUid===anchor.uid);
-    tableViewport.scrollLeft=anchor.horizontal;
-    if(node)tableViewport.scrollTop+=node.getBoundingClientRect().top-tableViewport.getBoundingClientRect().top-anchor.offset;
-    viewportTop=tableViewport.scrollTop;
+    if(epoch!==restoreEpoch||!recordViewport)return;
+    const node=Array.from(recordViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>node.dataset.recordUid===anchor.uid);
+    recordViewport.scrollLeft=formView?0:anchor.horizontal;
+    if(node)recordViewport.scrollTop+=node.getBoundingClientRect().top-recordViewport.getBoundingClientRect().top-anchor.offset;
+    viewportTop=recordViewport.scrollTop;
     // Updating viewportTop can replace an estimated spacer with real rows.
     // Let that keyed range commit before recording a successfully restored
     // position; otherwise a tall overscan row shifts the saved anchor again.
     await tick();
-    if(epoch!==restoreEpoch||!tableViewport)return;
-    const settledNode=Array.from(tableViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>node.dataset.recordUid===anchor.uid);
-    if(settledNode)tableViewport.scrollTop+=settledNode.getBoundingClientRect().top-tableViewport.getBoundingClientRect().top-anchor.offset;
-    viewportTop=tableViewport.scrollTop;
+    if(epoch!==restoreEpoch||!recordViewport)return;
+    const settledNode=Array.from(recordViewport.querySelectorAll<HTMLElement>('[data-record-uid]')).find(node=>node.dataset.recordUid===anchor.uid);
+    if(settledNode)recordViewport.scrollTop+=settledNode.getBoundingClientRect().top-recordViewport.getBoundingClientRect().top-anchor.offset;
+    viewportTop=recordViewport.scrollTop;
     // Do not leave a stale restoration active for another animation frame:
     // the next wheel/drag must be free to choose its own destination.
     restoringAnchor=undefined;lastAnchor=anchor;
-    anchorScrollTop=tableViewport.scrollTop;anchorScrollLeft=tableViewport.scrollLeft;
+    anchorScrollTop=recordViewport.scrollTop;anchorScrollLeft=recordViewport.scrollLeft;
     layoutAnchor=true;
   }
   function measureRow(node: HTMLElement, uid: string) {
     $effect(()=>{
     if(!continuous)return;
     const observer=new ResizeObserver(()=>{
-      const height=node.getBoundingClientRect().height+(mobileRows?8.8:0);
+      const height=node.getBoundingClientRect().height+(node.matches('tr')&&mobileRows?8.8:0);
       if(height>0 && Math.abs((rowHeights[uid]||0)-height)>1){pendingMeasurements.set(uid,height);
         // Mutating the virtual DOM inside ResizeObserver causes observer loops
         // in WebKit. Batch all row measurements in the next animation frame.
@@ -343,15 +334,15 @@
   function scrolled() {
     // Capture the user's new destination before a queued measurement can use an
     // old anchor. Fast scrollbar drags may currently point into a virtual gap.
-    if(lastAnchor&&tableViewport&&Math.abs(tableViewport.scrollTop-anchorScrollTop)<.5){lastAnchor.horizontal=tableViewport.scrollLeft;anchorScrollLeft=tableViewport.scrollLeft;}
+    if(lastAnchor&&recordViewport&&Math.abs(recordViewport.scrollTop-anchorScrollTop)<.5){lastAnchor.horizontal=recordViewport.scrollLeft;anchorScrollLeft=recordViewport.scrollLeft;}
     else currentAnchor();
     if(scrollFrame)return;
-    scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;if(!tableViewport)return;viewportTop=tableViewport.scrollTop;viewportHeight=tableViewport.clientHeight;
+    scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;if(!recordViewport)return;viewportTop=recordViewport.scrollTop;viewportHeight=recordViewport.clientHeight;
       clearTimeout(positionTimer);positionTimer=setTimeout(rememberPosition,200);
       if(!continuous||loading||edgeLoading||edgeError)return;
       const threshold=Math.max(150,viewportHeight*.6);
-      if(tableViewport.scrollTop+viewportHeight>=tableViewport.scrollHeight-threshold && windowAfter)void loadEdge('after');
-      else if(tableViewport.scrollTop<threshold&&windowBefore)void loadEdge('before');
+      if(recordViewport.scrollTop+viewportHeight>=recordViewport.scrollHeight-threshold && windowAfter)void loadEdge('after');
+      else if(recordViewport.scrollTop<threshold&&windowBefore)void loadEdge('before');
     });
   }
   async function loadEdge(direction: 'before'|'after') {
@@ -361,7 +352,7 @@
     const boundary=direction==='before'?rows[0]:rows.at(-1)!;
     try {
       const result=await listRecords({...queryOptions(),window:direction,cursor:cursors.get(boundary.uid),metadata:false,
-        limit:Math.min(256,Math.max(pageSize,Math.ceil(viewportHeight/(mobileRows?240:50))*2))},moduleUid||undefined,controller.signal);
+        limit:formView?pageSize:Math.min(256,Math.max(pageSize,Math.ceil(viewportHeight/estimatedHeight)*2))},moduleUid||undefined,controller.signal);
       if(request!==refreshSequence||controller.signal.aborted||!result.window)return;
       const anchor=currentAnchor();
       const incoming=result.data.filter(row=>!deletedRecordUids.has(row.uid));
@@ -381,9 +372,9 @@
     const anchor=currentAnchor();rememberPosition();
     // A loading placeholder has no representative content widths. A quick
     // first switch should use datatype widths, not freeze that empty layout.
-    if(!loading&&rows.length&&!mobileRows&&tableViewport){
-      const widths=Array.from(tableViewport.querySelectorAll<HTMLElement>('thead th')).map(node=>node.getBoundingClientRect().width);
-      if(widths.length===visibleFields.length+2)measuredColumns=snapshotRecordColumns(visibleFields,tableViewport.getBoundingClientRect().width-tableViewport.clientLeft*2,widths);
+    if(!formView&&!loading&&rows.length&&!mobileRows&&recordViewport){
+      const widths=Array.from(recordViewport.querySelectorAll<HTMLElement>('thead th')).map(node=>node.getBoundingClientRect().width);
+      if(widths.length===visibleFields.length+2)measuredColumns=snapshotRecordColumns(visibleFields,recordViewport.getBoundingClientRect().width-recordViewport.clientLeft*2,widths);
     }
     const previous=continuous;
     if(previous&&!next&&rows.length>pageSize){
@@ -396,7 +387,7 @@
       restorePosition=anchor?{...anchor,offset:Math.min(Math.max(40,anchor.offset),viewportHeight/3)}:undefined;
       if(next)window.scrollTo({top:0,behavior:'instant'});
     }
-    try{localStorage.setItem(preferenceKey,JSON.stringify({continuous,batch:pageSize,columns:measuredColumns}));}catch{}
+    rememberNavigation();
     void refresh();
   }
   function rowNumber(index:number){return (continuous?baseIndex:(page-1)*pageSize)+index+1;}
@@ -431,9 +422,12 @@
       summaries = result.summaries || {};
       appliedQuery={search,sortBy,sortDir,match:matchMode,filters:$state.snapshot(filters),attachments:attachmentMode};
       if(result.window){cursors=new Map(result.data.map((row,index)=>[row.uid,result.window!.cursors[index]]));windowBefore=result.window.has_before;windowAfter=result.window.has_after;baseIndex=sameQuery?anchor.index:0;}
-      if(formView && sameQuery && rows.some(row=>row.uid===anchor.uid)) readerUid=anchor.uid;
       rowHeights={};updatesAvailable=false;
-      if(sameQuery)await restoreAnchor(anchor);else if(tableViewport){layoutAnchor=false;tableViewport.scrollTop=0;viewportTop=0;}
+      if(sameQuery)await restoreAnchor(anchor);else if(recordViewport){layoutAnchor=false;recordViewport.scrollTop=0;viewportTop=0;}
+      if (formView && !continuous && (!sameQuery || page !== anchor.page)) {
+        await tick();
+        scrollToForms();
+      }
     } catch (reason) { if (request === refreshSequence && !controller.signal.aborted){error = reason instanceof Error ? reason.message : 'Records could not be loaded.';if(reason instanceof ApiError&&[401,403].includes(reason.status)){rows=[];cursors.clear();rowHeights={};}} }
     finally { if (!destroyed&&request === refreshSequence){loading=false;if(!pageLeaving)scrolled();} }
   }
@@ -499,40 +493,29 @@
   }
   function recordTitle(row: MxRecord) { return recordHeading(row); }
 
-  function readAt(index: number) {
-    if (!rows[index]) return;
-    readerUid = rows[index].uid;
-    rememberPosition();
+  function scrollToForms() {
+    if (!recordViewport) return;
+    const top = recordViewport.getBoundingClientRect().top;
+    const topbar = document.querySelector('.workspace-topbar')?.getBoundingClientRect().bottom || 0;
+    if (top < topbar) window.scrollBy({top:top-topbar,behavior:'instant'});
   }
 
-  async function readAdjacent(direction: -1 | 1) {
-    if (!readerRecord || loading || edgeLoading) return;
-    const prior = readerRecord.uid;
-    const target = readerIndex + direction;
-    if (rows[target]) { readAt(target); return; }
-    readerUid = prior;
-    if (continuous) {
-      if (direction === -1 ? !windowBefore : !windowAfter) return;
-      await loadEdge(direction === -1 ? 'before' : 'after');
-      const index=rows.findIndex(row=>row.uid===prior);
-      if (readerUid === prior && index>=0) readAt(index + direction);
-    } else {
-      const nextPage = page + direction;
-      if (nextPage < 1 || nextPage > pages) return;
-      await movePage(nextPage);
-      if (readerUid === prior && page === nextPage && !error && rows.length) {
-        readerUid = rows[direction === -1 ? rows.length - 1 : 0].uid;
-        rememberPosition();
-      }
-    }
-  }
-
-  function applyReading(preferences: ModuleReadingMap) {
-    const anchor = currentAnchor();
-    if (!formView && anchor && rows.some(row => row.uid === anchor.uid)) readerUid = anchor.uid;
-    $readingPreferences = preferences;
-    if (!formView && anchor) void tick().then(() => restoreAnchor(anchor));
-  }
+  let previousFormLayout: boolean | undefined;
+  $effect.pre(() => {
+    const nextForm = formView;
+    const changed = previousFormLayout !== undefined && previousFormLayout !== nextForm;
+    previousFormLayout = nextForm;
+    if (!changed) return;
+    untrack(() => {
+      const anchor = continuous ? currentAnchor() : undefined;
+      cancelAnimationFrame(measureFrame);
+      measureFrame=0;
+      pendingMeasurements.clear();
+      rowHeights={};
+      layoutAnchor=false;
+      if (anchor) void tick().then(() => restoreAnchor(anchor));
+    });
+  });
 
   async function searchSubmit(event: SubmitEvent) { event.preventDefault(); page = 1; await refresh(); }
   function scheduleSearch() { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { page = 1; void refresh(); }, 350); }
@@ -547,7 +530,16 @@
     saveColumnOverrides();
   }
   function resetColumns() { columnOverrides = { shown: [], hidden: [] }; saveColumnOverrides(); }
-  async function changePageSize() { page = 1; await refresh(); }
+  function rememberNavigation() {
+    if (previewOnly) return;
+    try { localStorage.setItem(preferenceKey,JSON.stringify({continuous,batch:pageSize,columns:measuredColumns})); }
+    catch { /* Browsing remains available with browser storage disabled. */ }
+  }
+  async function changePageSize() {
+    rememberNavigation();
+    page = 1;
+    await refresh();
+  }
   async function clearFilters() { filters = {}; search = ''; attachmentMode = ''; sortBy = ''; sortDir = 'asc'; page = 1; await refresh(); }
   function openRecord(row: MxRecord, attachments = false, edit = false) { if (deletedRecordUids.has(row.uid)) return;recordOpenSequence++;editorAnchor=currentAnchor();rememberPosition(); editorChanges=null;rowMenuUid = ''; focusAttachments = attachments; editorWritable = edit && canUpdate; editor = row; }
   function closeEditor() { recordOpenSequence++;const anchor=editorAnchor;editorChanges=null;focusAttachments = false; editorWritable = false; editor = undefined; if (openRecordUid) location.hash = `module/${encodeURIComponent(moduleUid || 'mx-default-records')}`;void tick().then(()=>restoreAnchor(anchor)); }
@@ -566,7 +558,7 @@
   }
 </script>
 
-<section class="workspace-page records-page" class:continuous-page={continuous&&!formView}>
+<section class="workspace-page records-page" class:continuous-page={continuous}>
   <div class="toolbar records-toolbar">
     {#if canCreate}<button class="button primary records-new-button" onclick={() => { recordOpenSequence++;editorChanges=null;focusAttachments = false; editorWritable = true; editor = null; }}>+ New {recordSingular.toLowerCase()}</button>{/if}
     <form class="search-form" onsubmit={searchSubmit}><label class="records-search-input"><Search size={16} aria-hidden="true" /><input bind:value={search} oninput={scheduleSearch} type="search" placeholder={canAttachments ? 'Search configured fields and attachment filenames…' : 'Search configured fields…'} aria-label={`Search ${recordPlural.toLowerCase()}`} /></label><select bind:value={matchMode} onchange={() => { page = 1; void refresh(); }} aria-label="Search matching"><option value="contains">Contains</option><option value="prefix">Starts with</option><option value="exact">Exact</option></select><button class="button" type="submit">Search</button></form>
@@ -590,50 +582,41 @@
       <button class="button" aria-label="Load more" title="Load more records" disabled={loading||edgeLoading||!windowAfter} onclick={()=>void loadEdge('after')}><ChevronDown size={16} aria-hidden="true" /></button>
     </div>{/if}
     <label>View<select aria-label="Record navigation" value={String(continuous)} onchange={event=>viewChanged(event.currentTarget.value==='true')}><option value="false">Pages</option><option value="true">Continuous scroll</option></select></label>
-    {#if continuous}<label>Batch<select aria-label="Record batch size" bind:value={pageSize} onchange={()=>viewChanged()}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label>{/if}
+    {#if continuous}<label>Batch<select aria-label="Record batch size" bind:value={pageSize} onchange={()=>viewChanged()}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label>{:else if formView}<label>Records per page<select bind:value={pageSize} onchange={changePageSize}>{#each [25,50,100,256] as size}<option value={size}>{size}</option>{/each}</select></label>{/if}
   </div>
   {#if formView}
-    <section class="records-reader workspace-enter" aria-label="Form view" aria-busy={loading}>
-      {#if readerRecord}
-        <div class="reader-navigation">
-          <div class="reader-select">
-            <label for={`reader-record-${moduleUid}`}>Record</label>
-            <select id={`reader-record-${moduleUid}`} value={readerRecord.uid} disabled={loading||edgeLoading}
-              onchange={event=>readAt(rows.findIndex(row=>row.uid===event.currentTarget.value))}>
-              {#each rows as row, index (row.uid)}
-                <option value={row.uid}>{rowNumber(index)}. {recordHeading(row,index)}</option>
-              {/each}
-            </select>
+    <div class="records-reader workspace-enter" class:continuous-records={continuous} role="region" aria-label="Form view" aria-busy={loading}
+      bind:this={recordViewport} use:observeViewport onscroll={scrolled}
+      onfocusin={event=>focusedRow=(event.target as Element)?.closest<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''}
+      onfocusout={event=>focusedRow=(event.relatedTarget as Element)?.closest?.<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''}>
+      {#each renderPieces as piece (piece.key)}
+        {#if piece.kind === 'gap'}
+          <div aria-hidden="true" style:height={`${piece.height}px`}></div>
+        {:else}
+          {@const row=rows[piece.index]}
+          <div class="reader-entry" data-record-uid={row.uid} use:measureRow={row.uid}>
+            <article class="reader-sheet">
+              <header class="reader-heading">
+                <div>
+                  <small>{recordSingular} {rowNumber(piece.index).toLocaleString()}</small>
+                  <h2>{recordHeading(row,piece.index)}</h2>
+                </div>
+                <div class="reader-actions">
+                  <button class="button small" type="button" onclick={()=>openRecord(row)}>Open details</button>
+                  {#if canUpdate}<button class="button primary small icon-label" type="button" onclick={()=>openRecord(row,false,true)}><Pencil size={15}/>Edit</button>{/if}
+                </div>
+              </header>
+              <RecordDetails record={row} fields={eligibleFields} {moduleUid} sections={recordSections} {canAttachments}
+                onPreview={file=>readerPreview={recordUid:row.uid,file}}/>
+            </article>
           </div>
-          <div class="reader-steps" aria-label="Browse matching records">
-            <button class="button small icon-label" type="button" aria-label="Previous record"
-              disabled={loading||edgeLoading||(!readerIndex&&(continuous?!windowBefore:page<=1))}
-              onclick={()=>void readAdjacent(-1)}><ChevronLeft size={16}/>Previous</button>
-            <span class="reader-position" aria-live="polite">{rowNumber(readerIndex).toLocaleString()} of {total.toLocaleString()}</span>
-            <button class="button small icon-label" type="button" aria-label="Next record"
-              disabled={loading||edgeLoading||(readerIndex>=rows.length-1&&(continuous?!windowAfter:page>=pages))}
-              onclick={()=>void readAdjacent(1)}>Next<ChevronRight size={16}/></button>
-          </div>
-        </div>
-        <div use:tabPanel={{index:rowNumber(readerIndex),key:readerRecord.uid,childSelector:':scope > .reader-sheet'}}>
-          <article class="reader-sheet">
-            <header class="reader-heading">
-              <div><h2>{recordHeading(readerRecord,readerIndex)}</h2></div>
-              <div class="reader-actions">
-                <button class="button small" type="button" onclick={()=>openRecord(readerRecord)}>Open details</button>
-                {#if canUpdate}<button class="button primary small icon-label" type="button" onclick={()=>openRecord(readerRecord,false,true)}><Pencil size={15}/>Edit</button>{/if}
-              </div>
-            </header>
-            <RecordDetails record={readerRecord} fields={eligibleFields} {moduleUid} sections={recordSections} {canAttachments}
-              onPreview={file=>readerPreview={recordUid:readerRecord.uid,file}}/>
-          </article>
-        </div>
+        {/if}
       {:else}
         <p class="reader-empty" role="status">{loading?'Loading records…':'No records match this view.'}</p>
-      {/if}
-    </section>
+      {/each}
+    </div>
   {:else}
-  <div class="table-wrap records-table" class:continuous-records={continuous} aria-busy={loading} id={`records-table-${moduleUid || 'default'}`} bind:this={tableViewport} use:observeViewport onscroll={scrolled} onfocusin={event=>focusedRow=(event.target as Element)?.closest<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''} onfocusout={event=>focusedRow=(event.relatedTarget as Element)?.closest?.<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''}>
+  <div class="table-wrap records-table" class:continuous-records={continuous} aria-busy={loading} id={`records-table-${moduleUid || 'default'}`} bind:this={recordViewport} use:observeViewport onscroll={scrolled} onfocusin={event=>focusedRow=(event.target as Element)?.closest<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''} onfocusout={event=>focusedRow=(event.relatedTarget as Element)?.closest?.<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''}>
     <table aria-label={recordPlural} aria-rowcount={continuous?-1:undefined} style:table-layout={fixedColumns?'fixed':undefined} style:width={fixedColumns?`${tableWidth}px`:undefined}>
       {#if fixedColumns}<colgroup>{#each columnWidths as width}<col style:width={`${width}px`}/>{/each}</colgroup>{/if}
       <thead><tr aria-rowindex={continuous?1:undefined}><th scope="col" class="row-index-column">#</th>{#each visibleFields as field}<th scope="col" aria-sort={sortBy===field.key?(sortDir==='asc'?'ascending':'descending'):undefined} data-field-uid={field.uid} class:personal-field-bold={fieldIsBold($readingPreferences,moduleUid,field.uid)}><button class="table-sort" class:sortable={field.sortable} onclick={() => field.sortable && sort(field.key)}>{field.label}{#if sortBy === field.key}{#if sortDir === 'asc'}<ChevronUp size={14} />{:else}<ChevronDown size={14} />{/if}{/if}</button></th>{/each}<th scope="col" class="record-actions-column">Actions</th></tr></thead>
@@ -684,11 +667,11 @@
   {#if summaryFields.length}<p class="summary-scope" role="status">Summaries cover all {total.toLocaleString()} matching records, not only the rows shown. Search and filters apply.{updatesAvailable?' Refresh to update totals.':''}</p>{/if}
   {#if (continuous||formView)&&summaryFields.length}<details class="record-mobile-totals" class:reader-totals={formView}><summary>Totals for matching records</summary><dl>{#each summaryFields as field}<div><dt>{field.label} · {summaryNames[field.config.table_summary as keyof typeof summaryNames]}</dt><dd>{loading?'Calculating…':summaryValue(summaries[field.key])}</dd></div>{/each}</dl></details>{/if}
   {#if !continuous}
-  <div class="pagination records-pagination"><span>{rows.length ? `${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, total).toLocaleString()} of ${total.toLocaleString()}` : 'No records'}</span><label>Rows<select bind:value={pageSize} onchange={changePageSize}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label><button class="button" disabled={page <= 1 || loading} onclick={() => movePage(1)}>First</button><button class="button" disabled={page <= 1 || loading} onclick={() => movePage(page - 1)}>Previous</button><form onsubmit={goToPage}><label>Page<input type="number" min="1" max={Math.max(1, pages)} bind:value={pageInput} /></label><button class="button" aria-label="Go to page">Go</button></form><span>of {pages}</span><button class="button" disabled={page >= pages || loading} onclick={() => movePage(page + 1)}>Next</button><button class="button" disabled={page >= pages || loading} onclick={() => movePage(pages)}>Last</button></div>
+  <div class="pagination records-pagination"><span>{rows.length ? `${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, total).toLocaleString()} of ${total.toLocaleString()}` : 'No records'}</span>{#if !formView}<label>Rows<select bind:value={pageSize} onchange={changePageSize}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label>{/if}<button class="button" disabled={page <= 1 || loading} onclick={() => movePage(1)}>First</button><button class="button" disabled={page <= 1 || loading} onclick={() => movePage(page - 1)}>Previous</button><form onsubmit={goToPage}><label>Page<input type="number" min="1" max={Math.max(1, pages)} bind:value={pageInput} /></label><button class="button" aria-label="Go to page">Go</button></form><span>of {pages}</span><button class="button" disabled={page >= pages || loading} onclick={() => movePage(page + 1)}>Next</button><button class="button" disabled={page >= pages || loading} onclick={() => movePage(pages)}>Last</button></div>
   {/if}
 </section>
 
-{#if !formView}<TableScrollbar target={tableViewport} enabled={editor === undefined} alwaysVisible={continuous} />{/if}
+{#if !formView}<TableScrollbar target={recordViewport} enabled={editor === undefined} alwaysVisible={continuous} />{/if}
 {#if readerPreview}
   {#key readerPreview.file.uid}<RecordAttachmentPreview {moduleUid} recordUid={readerPreview.recordUid} file={readerPreview.file} onClose={()=>readerPreview=null}/>{/key}
 {/if}
@@ -709,19 +692,17 @@
 
 {#if editor !== undefined && schema}<RecordEditor {schema} {moduleUid} {recordSections} record={editor} initialChanges={editorChanges} canWrite={editor === null ? canCreate : editorWritable && canUpdate} canDelete={editorWritable && canDelete} {canAttachments} allowEdit={editor !== null && canUpdate} {liveMessage} {focusAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={recordSingular} onEdit={() => editorWritable = true} onClose={closeEditor} onSaved={() => refresh(true)} />{/if}
 
-{#if readingOpen && schema}<ModuleReadingDialog {moduleUid} moduleName={recordPlural} fields={eligibleFields} onSaved={applyReading} onClose={() => readingOpen = false}/>{/if}
+{#if readingOpen && schema}<ModuleReadingDialog {moduleUid} moduleName={recordPlural} fields={eligibleFields} onSaved={preferences => $readingPreferences = preferences} onClose={() => readingOpen = false}/>{/if}
 {#if sendRecord}<SendRecordDialog recordUid={sendRecord.uid} recordLabel={recordTitle(sendRecord)} onClose={() => sendRecord = null}/>{/if}
 
 {#if importer && schema}{#key moduleUid}<ImportRecords {schema} {moduleUid} history={importer === 'history'} onClose={() => { importer = null; importMenuAnchor?.focus({ preventScroll: true }); }} onChanged={() => refresh(true)} />{/key}{/if}
 
 <style>
-  .records-reader{display:grid;gap:.85rem;min-width:0}
-  .reader-navigation,.reader-heading{display:flex;align-items:center;justify-content:space-between;gap:.7rem 1rem;flex-wrap:wrap;min-width:0}
-  .reader-navigation{padding:.7rem .85rem;border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface-2)}
-  .reader-select{display:flex;align-items:center;gap:.55rem;flex:0 1 27rem;min-width:0}
-  .reader-select select{flex:1;min-width:0;max-width:100%;text-overflow:ellipsis}
-  .reader-steps,.reader-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
-  .reader-position{color:var(--muted);font-size:.82em;font-variant-numeric:tabular-nums}
+  .records-reader{min-width:0}
+  .reader-entry{padding-bottom:.85rem;min-width:0}
+  .reader-heading{display:flex;align-items:center;justify-content:space-between;gap:.7rem 1rem;flex-wrap:wrap;min-width:0}
+  .reader-heading small{display:block;margin-bottom:.25rem;color:var(--muted);font-size:.8em}
+  .reader-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
   .reader-sheet{min-width:0;padding:clamp(.72rem,2vw,1.3rem);border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface)}
   .reader-heading{margin-bottom:1rem}
   .reader-heading h2{margin:0;font-size:1.2em;font-weight:700;overflow-wrap:anywhere}
@@ -738,6 +719,7 @@
   .records-view-controls{margin:.35rem 0 .5rem;}.records-view-controls .records-result-summary{flex:1;margin:0;}.records-view-controls>label{display:flex;align-items:center;gap:.4rem;font-size:.75rem;}
   .record-window-controls{display:flex;gap:.2rem;}.record-window-controls .button{width:2rem;min-height:2rem;padding:0;justify-content:center;}
   .record-updates{padding:.5rem .7rem;border:1px solid var(--line);border-radius:.45rem;background:var(--surface-2);font-size:.8rem;}.record-updates>span{flex:1;}
+  .records-reader.continuous-records{flex:1 1 0;min-height:9rem;overflow-x:hidden;overflow-y:auto;overflow-anchor:none;scroll-behavior:auto;scrollbar-gutter:stable;}
   .records-table.continuous-records{flex:1 1 0;min-height:9rem;overflow:auto;overflow-anchor:none;scroll-behavior:auto;}
   .continuous-records th{position:sticky;top:0;z-index:4;}
   .record-window-gap,.record-window-gap>td{padding:0!important;border:0!important;min-height:0!important;line-height:0!important;background:transparent!important;}

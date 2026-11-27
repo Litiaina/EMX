@@ -267,35 +267,42 @@ try {
     });
     wideValues[key]=index===21?'Last field · '+('Full notes and supporting details. '.repeat(35)):'Detail value '+index;
   }
-  for(let index=1;index<=24;index++) await record(wide,'admin',{name:'Fixture record '+index});
-  await record(wide,'admin',{...wideValues,name:'Wide example'});
+  const wideAttachment=await field(wide,'documents','Documents','attachments');
+  for(let index=1;index<=50;index++) await record(wide,'admin',{name:'Fixture record '+index});
+  const wideRecord=await record(wide,'admin',{...wideValues,name:'Wide example'});
+  const wideUpload=await api.post(`/mx/v1/records/${wideRecord.uid}/attachments/fields/${wideAttachment.uid}`,{
+    headers:{Authorization:'Bearer '+accounts.admin.access_token},
+    multipart:{base_revision:String(wideRecord.revision),operation_uid:randomUUID(),files:{
+      name:'Wide example attachment.pdf',mimeType:'application/pdf',buffer:twoPagePdf()
+    }},
+  });
+  assert.ok(wideUpload.ok(),await wideUpload.text());
   await record(wide,'admin',{...wideValues,name:'Another example'});
   await page.setViewportSize({width:1280,height:900});
   await page.emulateMedia({reducedMotion:'no-preference'});
   const readUrl=origin.href+`#module/${wide.uid}`;
   await page.goto(readUrl);
   await page.getByRole('table',{name:'Wide information register',exact:true}).getByText('Wide example',{exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'Rows',exact:true}).selectOption('25');
+  await page.getByText('Showing 1–25',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Reading settings',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Reading settings',exact:true});
   await settings.getByRole('radio',{name:/Form view/}).check();
   await settings.getByRole('button',{name:'Save my reading settings',exact:true}).click();
   const reader=page.getByRole('region',{name:'Form view',exact:true});
-  await reader.getByRole('heading',{name:'Another example',exact:true}).waitFor();
-  assert.equal(await reader.locator('.detail-item').count(),22,'the form shows every field including those hidden in the table');
-  await reader.getByText(/^Last field/).waitFor();
+  const entries=reader.locator('.reader-sheet');
+  const card=name=>entries.filter({has:page.getByRole('heading',{name,exact:true})});
+  const example=card('Wide example');
+  await example.getByText(/^Last field/).waitFor();
+  assert.equal(await entries.count(),25,'Form view retains the page size selected in the table');
+  assert.equal(await card('Another example').locator('.detail-item').count(),22,'all permitted fields are shown');
+  assert.equal(await example.locator('.detail-item').count(),22,'the next form is already visible in the same page');
   assert.equal(await page.locator('.records-table').count(),0);
-  await page.evaluate(()=>{
-    window.observedReaderMotion=false;
-    const start=Element.prototype.animate;
-    Element.prototype.animate=function(...args) {
-      if(this.matches('.reader-sheet'))window.observedReaderMotion=true;
-      return start.apply(this,args);
-    };
-  });
-  await reader.getByRole('button',{name:'Next record',exact:true}).click();
-  await reader.getByRole('heading',{name:'Wide example',exact:true}).waitFor();
-  await page.waitForFunction(()=>window.observedReaderMotion);
-  await reader.getByRole('button',{name:'Open details',exact:true}).click();
+  await example.getByRole('button',{name:'Preview Wide example attachment.pdf',exact:true}).click();
+  const filePreview=page.getByRole('dialog',{name:'Wide example attachment.pdf',exact:true});
+  await filePreview.locator('iframe').waitFor();
+  await filePreview.getByRole('button',{name:'Close preview',exact:true}).click();
+  await example.getByRole('button',{name:'Open details',exact:true}).click();
   const recordDialog=page.getByRole('dialog',{name:'Wide example',exact:true});
   await recordDialog.waitFor();
   await page.waitForFunction(()=>{
@@ -307,10 +314,10 @@ try {
   await page.keyboard.press('Escape');
   await recordDialog.waitFor({state:'hidden'});
   await page.setViewportSize({width:390,height:840});
-  await reader.getByText(/^Last field/).waitFor();
+  await example.getByText(/^Last field/).waitFor();
   assert.ok(await reader.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  await reader.getByRole('button',{name:'Open details',exact:true}).click();
+  await example.getByRole('button',{name:'Open details',exact:true}).click();
   await recordDialog.waitFor();
   const geometry=await recordDialog.evaluate(el=>{
     const body=el.querySelector('.record-dialog-body');
@@ -322,21 +329,56 @@ try {
   assert.deepEqual(geometry,{headerFixed:true,vertical:true,horizontal:false});
   await page.keyboard.press('Escape');
   await page.reload({waitUntil:'commit'});
-  await reader.getByText(/^Last field/).waitFor();
-  await page.getByRole('combobox',{name:'Rows',exact:true}).selectOption('25');
-  const picker=reader.getByLabel('Record',{exact:true});
-  await picker.locator('option').nth(24).waitFor({state:'attached'});
-  await picker.selectOption({index:24});
-  await reader.getByText('25 of 26',{exact:true}).waitFor();
-  await reader.getByRole('button',{name:'Next record',exact:true}).click();
-  await reader.getByText('26 of 26',{exact:true}).waitFor();
-  await reader.getByRole('button',{name:'Previous record',exact:true}).click();
-  await reader.getByText('25 of 26',{exact:true}).waitFor();
+  await example.getByText(/^Last field/).waitFor();
+  await page.setViewportSize({width:1280,height:900});
+  assert.equal(await page.getByRole('combobox',{name:'Records per page',exact:true}).inputValue(),'25');
+  assert.equal(await entries.count(),25,'the page size survives reload');
+  const pagination=page.locator('.records-pagination');
+  await pagination.getByRole('button',{name:'Next',exact:true}).click();
+  await card('Fixture record 27').waitFor();
+  assert.equal(await entries.count(),25);
+  await pagination.getByRole('button',{name:'Next',exact:true}).click();
+  await card('Fixture record 2').waitFor();
+  assert.equal(await entries.count(),2);
+  await pagination.getByRole('button',{name:'First',exact:true}).click();
+  await example.waitFor();
+  const navigation=page.getByRole('combobox',{name:'Record navigation',exact:true});
+  await navigation.selectOption({label:'Continuous scroll'});
+  await page.getByText('25 cached',{exact:true}).waitFor();
+  const later=page.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.pathname===base(wide)+'/records'&&url.searchParams.get('window')==='after';
+  });
+  // Scroll hard to the currently loaded boundary so the normal scroll event
+  // requests the next batch while tall forms are being measured.
+  await page.waitForFunction(()=>{
+    const forms=document.querySelector('.records-reader.continuous-records');
+    if(forms) forms.scrollTop=forms.scrollHeight;
+    return document.querySelector('.records-result-summary')?.textContent.includes('50 cached');
+  },null,{polling:120});
+  const laterResponse=await later;
+  assert.equal(new URL(laterResponse.url()).searchParams.get('limit'),'25');
+  assert.ok(await entries.count()<25,'continuous view keeps the mounted forms bounded');
+  assert.ok(await reader.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await navigation.selectOption({label:'Pages'});
+  await pagination.getByRole('button',{name:'Last',exact:true}).click();
+  await card('Fixture record 2').waitFor();
+  const earlier=page.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.pathname===base(wide)+'/records'&&url.searchParams.get('window')==='before';
+  });
+  await navigation.selectOption({label:'Continuous scroll'});
+  await page.waitForFunction(()=>{
+    const forms=document.querySelector('.records-reader.continuous-records');
+    if(forms) forms.scrollTop=0;
+    return document.querySelector('.records-result-summary')?.textContent.includes('27 cached');
+  },null,{polling:120});
+  assert.equal(new URL((await earlier).url()).searchParams.get('limit'),'25');
   const preferences=await json('/mx/v1/account/preferences',{actor:'admin'});
   assert.equal(preferences.preferences.module_reading[wide.uid].layout,'form');
   assert.equal((await json('/mx/v1/account/preferences',{actor:'staff'})).preferences.module_reading[wide.uid],undefined);
   assert.deepEqual(browserErrors,[]);
-  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field reading view, centered dialogs and motion passed`);
+  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling and centered dialogs passed`);
 } catch (error) {
   if (page) console.error(await page.locator('main').ariaSnapshot().catch(()=>'Page unavailable'));
   throw error;
