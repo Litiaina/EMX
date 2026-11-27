@@ -113,7 +113,10 @@
   let autoScale = $state(true); let scale = $state(100); let fontScale = $state<number | null>(null); let autoRefresh = $state(0); let theme = $state(''); let accentColor = $state('');
   let fontFamily = $state(''); let radius = $state('');
   let density = $state(''); let contentWidth = $state(''); let reducedMotion = $state(false); let settingsBusy = $state(false); let settingsError = $state('');
-  let appearanceBeforeSettings: {theme:string;accentColor:string;density:string;contentWidth:string;reducedMotion:boolean;autoScale:boolean;scale:number;fontScale:number|null;fontFamily:string;radius:string;autoRefresh:number} | null=null;
+  let appearanceBeforeSettings = $state.raw<{theme:string;accentColor:string;density:string;contentWidth:string;reducedMotion:boolean;autoScale:boolean;scale:number;fontScale:number|null;fontFamily:string;radius:string;autoRefresh:number} | null>(null);
+  let settingsLoading = $state(false);
+  let settingsRequest = 0;
+  let appearanceRevision = -1;
   let notificationToasts = $state<MxNotification[]>([]);
   let customNotificationSound: AudioBuffer | null = null;
   const notificationToastTimers = new Map<string, number>();
@@ -602,11 +605,43 @@
     document.documentElement.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
     applyScale();
   }
-  function openDisplaySettings(){appearanceBeforeSettings={theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,fontFamily,radius,autoRefresh};settingsError='';settingsOpen=true;}
+  function installAppearance(preferences: UserPreferences, revision: number) {
+    if (revision < appearanceRevision) return;
+    appearanceRevision = revision;
+    theme = preferences.theme || '';
+    accentColor = preferences.accent_color || '';
+    autoScale = preferences.auto_scale ?? true;
+    scale = preferences.ui_scale_percent ?? 100;
+    fontScale = preferences.font_size_px
+      ?? (preferences.font_scale_percent == null ? null : Math.round(16 * preferences.font_scale_percent / 100));
+    fontFamily = preferences.font_family || '';
+    radius = preferences.radius || '';
+    autoRefresh = preferences.auto_refresh_seconds ?? 0;
+    density = preferences.density || '';
+    contentWidth = preferences.content_width || '';
+    reducedMotion = preferences.reduced_motion ?? false;
+    applyPersonalAppearance();
+  }
+  async function openDisplaySettings() {
+    const request = ++settingsRequest;
+    settingsOpen = true; settingsLoading = true; settingsError = '';
+    try {
+      const result = await loadPreferences();
+      if (disposed || request !== settingsRequest) return;
+      installAppearance(result.preferences, result.revision);
+      appearanceBeforeSettings = {theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,fontFamily,radius,autoRefresh};
+    } catch (reason) {
+      if (!disposed && request === settingsRequest) settingsError = reason instanceof Error ? reason.message : 'Could not load account preferences.';
+    } finally {
+      if (!disposed && request === settingsRequest) settingsLoading = false;
+    }
+  }
   function cancelDisplaySettings(){
     if(settingsBusy)return;
+    settingsRequest++;
     if(appearanceBeforeSettings){({theme,accentColor,density,contentWidth,reducedMotion,autoScale,scale,fontScale,fontFamily,radius,autoRefresh}=appearanceBeforeSettings);applyPersonalAppearance();}
-    appearanceBeforeSettings=null;settingsOpen=false;
+    appearanceBeforeSettings=null;settingsOpen=false;settingsLoading=false;
+    void loadAccountPreferences();
   }
   function resetPersonalAppearance() {
     for (const property of ['font-size', '--interface-factor', '--user-interface-factor', '--font-scale', '--application-font-scale']) document.documentElement.style.removeProperty(property);
@@ -632,26 +667,15 @@
       if(!notificationCursorReady){const newest=inbox.notifications[0];notificationWatermark=newest?.created_at||0;notificationWatermarkUid=newest?.uid||'';notificationCursorReady=true;}
       const preferences = response.preferences;
       readingPreferences.set(preferences.module_reading || {});
-      theme = preferences.theme || '';
-      accentColor = preferences.accent_color || '';
-      autoScale = preferences.auto_scale ?? true;
-      scale = preferences.ui_scale_percent ?? 100;
-      fontScale = preferences.font_size_px
-        ?? (preferences.font_scale_percent == null ? null : Math.round(16 * preferences.font_scale_percent / 100));
-      fontFamily = preferences.font_family || '';
-      radius = preferences.radius || '';
-      autoRefresh = preferences.auto_refresh_seconds ?? 0;
-      density = preferences.density || '';
-      contentWidth = preferences.content_width || '';
-      reducedMotion = preferences.reduced_motion ?? false;
+      if (!settingsOpen) installAppearance(preferences, response.revision);
       notificationPreferences = { ...preferences.notifications };
       unreadNotifications = inbox.unread;
       notificationPreferencesReady=true;
       await prepareNotificationSound();
-      if(disposed||generation!==preferenceLoad)return;
-      applyPersonalAppearance();
     } catch (reason) {
-      settingsError = reason instanceof Error ? reason.message : 'Could not load account preferences.';
+      if (!disposed && generation === preferenceLoad && !settingsOpen) {
+        settingsError = reason instanceof Error ? reason.message : 'Could not load account preferences.';
+      }
     }
   }
   async function prepareNotificationSound() {
@@ -661,25 +685,31 @@
     catch { customNotificationSound = null; }
   }
   async function saveDisplaySettings() {
+    if (settingsLoading || settingsBusy || !appearanceBeforeSettings) return;
     scale = Math.min(160, Math.max(85, Number(scale) || 100));
     if (fontScale != null) fontScale = textSize(fontScale);
     autoRefresh = Math.max(0, Number(autoRefresh) || 0);
+    const draft = {
+      theme: (theme || null) as UserPreferences['theme'], auto_scale: autoScale,
+      accent_color: validAccentColor(accentColor) ? accentColor : null,
+      ui_scale_percent: scale, font_size_px: fontScale ?? null, font_scale_percent: null,
+      font_family: fontFamily || null, radius: radius || null,
+      density: (density || null) as UserPreferences['density'],
+      content_width: (contentWidth || null) as UserPreferences['content_width'],
+      reduced_motion: reducedMotion, auto_refresh_seconds: autoRefresh
+    };
     settingsBusy = true; settingsError = '';
     try {
       const current = await loadPreferences();
-      await savePreferences({
+      const result = await savePreferences({
         ...current.preferences,
-        theme: (theme || null) as UserPreferences['theme'], auto_scale: autoScale,
-        accent_color: validAccentColor(accentColor) ? accentColor : null,
-        ui_scale_percent: scale, font_size_px: fontScale ?? null, font_scale_percent: null,
-        font_family: fontFamily || null, radius: radius || null,
-        density: (density || null) as UserPreferences['density'],
-        content_width: (contentWidth || null) as UserPreferences['content_width'],
-        reduced_motion: reducedMotion, auto_refresh_seconds: autoRefresh,
+        ...draft,
         notifications: current.preferences.notifications || defaultNotificationPreferences()
       }, current.revision);
-      notificationPreferences = { ...current.preferences.notifications };
-      applyPersonalAppearance(); appearanceBeforeSettings=null; settingsOpen = false;
+      if (disposed) return;
+      notificationPreferences = { ...result.preferences.notifications };
+      installAppearance(result.preferences, result.revision);
+      appearanceBeforeSettings=null; settingsOpen = false;
     } catch (reason) {
       settingsError = reason instanceof Error ? reason.message : 'Could not save account preferences.';
     } finally { settingsBusy = false; }
@@ -770,6 +800,9 @@
     {deployment}
     error={settingsError}
     busy={settingsBusy}
+    loading={settingsLoading}
+    ready={appearanceBeforeSettings!==null}
+    onRetry={openDisplaySettings}
     bind:theme
     bind:accentColor
     bind:density

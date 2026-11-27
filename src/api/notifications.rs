@@ -130,6 +130,8 @@ pub(crate) fn optional_notification_preference(
         notification.record_updated
     } else if kind == "record.assigned" {
         notification.record_assigned
+    } else if kind == "record.status.changed" {
+        notification.record_status
     } else if kind == "record.reply" {
         notification.record_replies
     } else if kind.starts_with("attachment.") || kind.starts_with("file.") {

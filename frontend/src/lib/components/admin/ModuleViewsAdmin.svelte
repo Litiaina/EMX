@@ -16,6 +16,7 @@
   import {reduceMotion,tabIndicator,tabPanel} from '../../util/tabIndicator';
   import {requestConfirmation} from '../../confirmation';
   import ModuleWorkspace from '../ModuleWorkspace.svelte';
+  import PlanSettings from './PlanSettings.svelte';
 
   let {module,schema,session,dirty=$bindable(false)}:{module:ModuleDefinition;schema:SchemaResponse;session:Session;dirty?:boolean}=$props();
   const screens:Record<ModuleViewKind,{task:string;help:string}> = {
@@ -27,6 +28,8 @@
     overview:{task:'Summarize activity',help:'Show counts, totals and a short list of records on one screen.'},
     documents:{task:'Browse attached documents',help:'Show records with files. First add a File Attachment field.'},
     ledger:{task:'Work with accounting entries',help:'Show journals and balances. Enable Accounting under Accounting & stock first.'},
+    profiles:{task:'Read complete records in boxes',help:'See grouped fields and attached files in a vertical list. Use form sections to organize the fields.'},
+    plan:{task:'Find records on a plan',help:'Upload your own drawing and link areas on it to records.'},
     inventory:{task:'Work with inventory',help:'Show stock and movements. Enable Inventory under Accounting & stock first.'},
   };
   const steps=['Add screens','Choose what to show','Preview & save'] as const;
@@ -41,6 +44,8 @@
   let drag=$state('');
   let busy=$state(true);
   let saving=$state(false);
+  let planUploading=$state(false);
+  let planImages=$state<Record<string,string>>({});
   let error=$state('');
   let notice=$state('');
   let preset=$state<LayoutPreset>('information');
@@ -54,6 +59,13 @@
   const publicFields=$derived(allFields.filter(field=>String(field.config.access_scope||'module')==='module'));
   const assignedFields=$derived(new Set(layout.sections.flatMap(section=>section.fields)));
   const issues=$derived([
+    ...layout.views.filter(view=>view.kind==='plan').flatMap(view=>{
+      const plan=view.plan;
+      if(!plan?.image||!plan.areas.length||!plan.title_field||(plan.source_module_uid!==module.uid&&!plan.relationship_field)){
+        return [`${view.name}: upload a blueprint, mark an area and finish setting up the record source and title.`];
+      }
+      return [];
+    }),
     ...layout.views.filter(view=>!view.name.trim()).map(()=> 'Give each screen a name.'),
     ...layout.sections.filter(section=>!section.name.trim()||!section.fields.length).map(()=> 'Give each form section a name and add at least one field.'),
   ]);
@@ -62,7 +74,18 @@
 
   $effect(()=>{dirty=!!baseline&&JSON.stringify(layout)!==baseline;});
   onMount(()=>void load());
-  onDestroy(()=>{disposed=true;controller?.abort();});
+  onDestroy(()=>{disposed=true;controller?.abort();clearPlanImages();});
+  function clearPlanImages(){
+    for(const url of Object.values(planImages))URL.revokeObjectURL(url);
+    planImages={};
+  }
+  function setPlanImage(id:string,url:string){
+    if(planImages[id]) URL.revokeObjectURL(planImages[id]);
+    planImages[id]=url;
+  }
+  function newPlan(){
+    return {image:null,source_module_uid:module.uid,relationship_field:'',title_field:'',search_fields:[],detail_fields:[],areas:[]};
+  }
 
   async function load(){
     controller?.abort();
@@ -77,7 +100,7 @@
     finally{if(controller===request)busy=false;}
   }
   function install(result:ModuleLayout,nextRevision:number){
-    layout=result;revision=nextRevision;
+    clearPlanImages();layout=result;revision=nextRevision;
     baseline=JSON.stringify(result);
     if(!layout.views.some(view=>view.id===selected))selected=layout.default_view;
     choosing=!layout.views.length;
@@ -86,7 +109,9 @@
   function add(kind:ModuleViewKind){
     if(layout.views.length>=12)return;
     const id='view-'+crypto.randomUUID().slice(0,12);
-    layout.views.push(moduleView(id,kind));
+    const view=moduleView(id,kind);
+    if(kind==='plan')view.plan=newPlan();
+    layout.views.push(view);
     selected=id;choosing=false;
     if(!layout.default_view)layout.default_view=id;
   }
@@ -94,6 +119,7 @@
     const index=layout.views.findIndex(view=>view.id===id);
     if(index<0)return;
     layout.views.splice(index,1);
+    if(planImages[id]){URL.revokeObjectURL(planImages[id]);delete planImages[id];}
     if(layout.default_view===id)layout.default_view=layout.views[0]?.id||'';
     if(selected===id)selected=layout.views[Math.min(index,layout.views.length-1)]?.id||'';
     if(!selected){step=0;choosing=true;}
@@ -121,13 +147,19 @@
   function fieldName(key:string){return allFields.find(field=>field.key===key)?.label||key;}
   function changeViewType(kind:ModuleViewKind){
     if(!active)return;
+    if(active.kind===kind)return;
     active.kind=kind;
-    if(!['cards','documents','overview'].includes(kind))active.title_field='';
+    if(kind==='plan')active.plan=newPlan();
+    else {
+      delete active.plan;
+      if(planImages[active.id]){URL.revokeObjectURL(planImages[active.id]);delete planImages[active.id];}
+    }
+    if(!['cards','documents','overview','profiles'].includes(kind))active.title_field='';
     if(!['cards','documents','overview','records'].includes(kind))active.fields=[];
     if(kind!=='overview')active.summary_fields=[];
   }
   async function go(next:number){
-    if(next===step||(next>0&&!layout.views.length))return;
+    if(planUploading||next===step||(next>0&&!layout.views.length))return;
     step=next;notice='';
     await tick();
     heading?.focus({preventScroll:true});
@@ -145,13 +177,13 @@
       description:'This replaces the screens and form sections in the draft.',
       confirmLabel:'Use starting layout',tone:'primary',
     }))return;
-    layout=presetLayout(preset);
+    clearPlanImages();layout=presetLayout(preset);
     selected=layout.default_view;choosing=false;
     exampleRevision++;
     notice='Example added to your draft. Select a screen to change it.';
   }
   async function save(){
-    if(busy||issues.length||!layout.views.length)return;
+    if(busy||planUploading||issues.length||!layout.views.length)return;
     busy=true;saving=true;error='';notice='';
     try{
       const result=await saveModuleWorkspace(module.uid,revision,$state.snapshot(layout));
@@ -173,11 +205,11 @@
 <section class="layout-builder" aria-label="Module layout builder">
   <header class="builder-heading">
     <div><h2>Views & layout</h2><p>Build the screens people will use in {module.name}.</p></div>
-    <button class="button" type="button" disabled={busy||!dirty} onclick={()=>void reload()}>Reload saved layout</button>
+    <button class="button" type="button" disabled={busy||planUploading||!dirty} onclick={()=>void reload()}>Reload saved layout</button>
   </header>
   <nav class="builder-steps tab-track" use:tabIndicator aria-label="Layout steps">
     {#each steps as name,index}
-      <button type="button" class:current={step===index} aria-current={step===index?'step':undefined} disabled={busy||(index>0&&!layout.views.length)} onclick={()=>void go(index)}>
+      <button type="button" class:current={step===index} aria-current={step===index?'step':undefined} disabled={busy||planUploading||(index>0&&!layout.views.length)} onclick={()=>void go(index)}>
         <span aria-hidden="true">{index+1}</span>{name}
       </button>
     {/each}
@@ -186,7 +218,7 @@
   {#if busy&&!baseline}<p role="status">Loading your workspace…</p>
   {:else if !baseline}<p class="notice error" role="alert">{error} <button class="button" type="button" onclick={load}>Retry</button></p>
   {:else}
-    <div class="builder-body workspace-enter" class:wide-preview={widePreview}>
+    <div class="builder-body workspace-enter" class:wide-preview={widePreview} class:plan-editor={step===1&&active?.kind==='plan'}>
       <div class="builder-controls">
         <section class="panel step-panel" bind:this={stepPanel} aria-labelledby="layout-step-heading" aria-busy={busy}>
           <div class="step-content tab-panel" use:tabPanel={step} inert={busy}>
@@ -229,7 +261,12 @@
             <div class="screen-settings workspace-enter">
             <h4>{active.name||'Untitled screen'}</h4>
             <p>{screens[active.kind].help}</p>
-            {#if ['cards','documents','overview'].includes(active.kind)}
+            {#if active.kind==='plan'&&active.plan}
+              {@const planId = active.id}
+              <PlanSettings {module} viewId={planId} {schema} {session} plan={active.plan}
+                draftImage={planImages[planId] || ''} onImage={url=>setPlanImage(planId,url)} bind:selecting={planUploading}/>
+            {/if}
+            {#if ['cards','documents','overview','profiles'].includes(active.kind)}
               <label>Show this field as the name<select bind:value={active.title_field}><option value="">First available field</option>{#each publicFields.filter(field=>field.field_type!=='attachments') as field}<option value={field.key}>{field.label}</option>{/each}</select></label>
             {/if}
             {#if ['records','cards','documents','overview'].includes(active.kind)}
@@ -272,8 +309,8 @@
           </div>
           <footer class="step-actions">
             {#if step>0}<button class="button" type="button" disabled={busy} onclick={()=>void go(step-1)}><ArrowLeft size={15}/>Back</button>{/if}
-            {#if step<2}<button class="button primary" type="button" disabled={busy||!layout.views.length} onclick={()=>void go(step+1)}>{step===0?'Next: choose what to show':'Next: preview & save'}<ArrowRight size={15}/></button>
-            {:else}<button class="button primary" type="button" disabled={busy||!dirty||!!issues.length} onclick={()=>void save()}>{saving?'Saving…':'Save workspace layout'}</button>{/if}
+            {#if step<2}<button class="button primary" type="button" disabled={busy||planUploading||!layout.views.length} onclick={()=>void go(step+1)}>{step===0?'Next: choose what to show':'Next: preview & save'}<ArrowRight size={15}/></button>
+            {:else}<button class="button primary" type="button" disabled={busy||planUploading||!dirty||!!issues.length} onclick={()=>void save()}>{saving?'Saving…':'Save workspace layout'}</button>{/if}
           </footer>
           {#if error}<p class="notice error workspace-enter" role="alert">{error}</p>{/if}
           {#if notice}<p class="notice success workspace-enter" role="status">{notice}</p>{/if}
@@ -291,7 +328,7 @@
         {#if layout.views.length}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the preview while its controls are inert.) -->
           <div class="preview-surface workspace-enter" role="region" aria-label="Scrollable preview" tabindex="0">
-            <div inert aria-hidden="true"><ModuleWorkspace {module} {session} preview={{layout,viewId:selected,schema}}/></div>
+            <div inert aria-hidden="true"><ModuleWorkspace {module} {session} preview={{layout,viewId:selected,schema,planImage:planImages[selected]}}/></div>
           </div>
         {:else}
           <div class="preview-empty workspace-enter"><h4>Your first screen appears here</h4><p>Choose how you want people to work with the module.</p></div>
@@ -306,7 +343,7 @@
     {#each layout.views as view,index (view.id)}
       <div class="screen-line workspace-enter" class:selected={view.id===selected} role="listitem" animate:flip={reorderMotion}
         ondragover={event=>{if(drag)event.preventDefault();}} ondrop={event=>drop(event,index)}>
-        <button type="button" class="screen-select" aria-pressed={view.id===selected} draggable={reorder} ondragstart={event=>{
+        <button type="button" class="screen-select" disabled={planUploading} aria-pressed={view.id===selected} draggable={reorder} ondragstart={event=>{
           if(!reorder)return;
           drag=view.id;
           event.dataTransfer?.setData('text/plain',view.id);
@@ -356,6 +393,7 @@
   .builder-steps span{border-radius:50%;min-width:1.35em;height:1.35em;background:var(--surface-2);display:grid;place-items:center;font-size:.8em}
   .builder-steps .current span{background:color-mix(in srgb,var(--primary) 18%,var(--surface))}
   .builder-body{display:grid;grid-template-columns:minmax(18rem,1fr) minmax(23rem,1.6fr);gap:1rem;align-items:start}
+  .builder-body.plan-editor{grid-template-columns:minmax(0,1fr)}
   .builder-controls,.preview-panel,.preview-surface{min-width:0}
   .step-panel{padding:1rem;scroll-margin-block-start:calc(var(--topbar-height) + 1rem)}
   h3,h4{margin:0 0 .35rem;font-size:1.05rem}

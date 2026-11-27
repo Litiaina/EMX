@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnPresentation, columnTone, fieldIsBold, withBoldFields, withColumnPresentation } from './readingPreferences';
+import { columnPresentation, columnTone, fieldIsBold, withBoldFields, withColumnPresentation, recordReadingLayout, withRecordReadingLayout } from './readingPreferences';
 
 describe('personal module field emphasis', () => {
   it('scopes stable field IDs to their module, not their labels', () => {
@@ -25,6 +25,15 @@ describe('personal module field emphasis', () => {
     expect(columnPresentation(original,'other',{uid:'name',field_type:'text'})).toEqual({style:'text',tone:'auto'});
     expect(columnPresentation({},'employees',{uid:'status',field_type:'select'})).toEqual({style:'badge',tone:'auto'});
     expect(original.employees.bold_fields).toEqual([]);
+  });
+  it('preserves a personal form view when its column preferences change', () => {
+    const initial = withRecordReadingLayout({},'employees','form');
+    const bold = withBoldFields(initial,'employees',['name']);
+    const reset = withColumnPresentation(withBoldFields(bold,'employees',[]),'employees',{});
+    expect(recordReadingLayout(reset,'employees')).toBe('form');
+    expect(recordReadingLayout(reset,'requests')).toBe('table');
+    expect(withRecordReadingLayout(reset,'employees','table')).toEqual({});
+    expect(initial.employees).toEqual({bold_fields:[],layout:'form'});
   });
   it('uses stable category colors and no color for ordinary unconfigured text', () => {
     const automatic = {style:'badge' as const,tone:'auto' as const};

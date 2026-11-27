@@ -19,6 +19,7 @@ For a pipeline or approval queue, set up the stages under **Process & actions**.
 
 | View | Main experience | Prerequisite |
 | --- | --- | --- |
+| Record profiles | Expand individual records to read grouped fields, long text and attachments | Attachment access governs file actions |
 | Records | Existing searchable, paged or optional continuous record table | None |
 | Pipeline board | One column per process stage, cards and review actions | Enabled process |
 | Cards / directory | Searchable cards with configured title and information | Fields configured for useful titles |
@@ -28,8 +29,28 @@ For a pipeline or approval queue, set up the stages under **Process & actions**.
 | Document library | File-bearing records with previews and Office opening | File Attachment field and attachment permission |
 | Accounting workspace | Full-page journals, balances and posting tools | Accounting enabled and whole-book access |
 | Inventory workspace | Full-page stock balances, reservations and movements | Inventory enabled and whole-book access |
+| Layout | Search for records on an uploaded blueprint and select areas to open linked records | An image and saved location records |
 
-Starting layouts are editable arrangements of these views. CRM opens a pipeline; ERP / operations opens an overview; Accounting opens the journal; Inventory opens stock; DMS opens documents; an information system opens Records. A preset does not create a chart of accounts, configure approval policy or certify a complete ERP/accounting product.
+Starting layouts are editable arrangements of these views. CRM opens a pipeline; ERP / operations opens an overview; Accounting opens the journal; Inventory opens stock; DMS opens documents; an information system opens Record profiles. A preset does not create a chart of accounts, configure approval policy or certify a complete ERP/accounting product.
+
+## Find records on a blueprint
+
+1. Create or select the module that owns the locations. Give each plot, room, or shelf a record with a searchable label such as Plot code. If the records people need to find live in a second module, add a **Relationship** field there that points to the location module.
+2. In the location module's **Views & layout**, add **Find records on a plan**. Choose **Next: choose what to show**. In **Blueprint**, upload a PNG, JPEG, WebP or PDF. For a PDF, enter the page number before uploading. MX Origin renders that page into an image on your device and saves the image in Drive.
+3. Under **Areas and locations**, choose **Draw an area**, then click each corner in order. Give the area a label and select its location record. Choose **Add area**. Select an existing area to change its outline or label. The coordinates stay aligned when people zoom.
+4. Under **Records people can find**, choose the location module itself or a module with a relationship to the locations. Select that relationship, a title field and any additional searchable fields or details to display. Choose **Preview & save → Save workspace layout**.
+5. For status totals, choose a module-visible **Area status field**. Check the options to include under **Statuses to count as active**. Save the layout.
+6. Open the module and type a person's name, other configured search value or area label. Select a match to focus its outline. Click an area or select it from **Go to an area** to see its linked records, active count and status breakdown beneath the plan. Counts update while the area is open and use the records the viewer can access. **Open record** opens the full record.
+
+The published image is shared with people who can read the location module. Use a plan suitable for that audience. Search and record details also respect access to the source module and individual records. The Layout allows up to 1,024 areas per view, with up to 32 corners per area. Images and PDF source files can be up to 20 MiB. A published image stays fixed to its saved version when its Drive copy changes.
+
+## Read a wide record table as a form
+
+Open **Reading settings** above the table. Under **Record layout**, choose **Form view** and select **Save my reading settings**. Use **Previous**, **Next**, or the **Record** selector to read one result at a time. Search, filters and sorting still apply. The form shows all available fields, including fields outside the table’s visible columns, and groups them using the module’s record sections. The choice follows your account for this module.
+
+## Read complete records in boxes
+
+In **Views & layout**, add **Read complete records in boxes** and select a record title field. Under **Arrange the form and record details**, group related fields into sections. Set the profile view to **Open first** if you use it most often. In the module, click a record name to expand its information. People with attachment access can preview and download files directly from the record's **Attachments** section.
 
 ## Leave and time off example
 
@@ -43,7 +64,7 @@ The example uses an entered value for requested days. Date-based duration, accru
 
 ## Personal notifications
 
-1. Open the module’s **Notifications** settings. Choose who receives replies, assignments, and approval updates, then select **Save notifications**.
+1. Open the module’s **Notifications** settings. Choose who receives replies, assignments, and approval updates. To notify people about a specific status change, select the status field and enable alerts for the record creator, the assigned person, or both. Choose **Save notifications**.
 2. Open a saved record and select **Discussion**. Post a reply, reply directly to a person, mention an account with access, or assign the record to someone who can edit it.
 3. Open **Dashboard → My inbox**. Search for a record number, title, or sender. Use **Filters** to narrow by module, type, date, or unread state. Open a reply notification to go to that reply.
 

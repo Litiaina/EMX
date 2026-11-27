@@ -127,6 +127,45 @@ try{
 
   const moduleHash=`#module/${requests.uid}`;
   const admin=await openAs('admin',`#admin?module=${requests.uid}`);
+  // Display settings must load and preserve their draft while login's inbox
+  // request is still pending, even when saved appearance already exists.
+  const preferences='/mx/v1/account/preferences';
+  const initial=await call(preferences,{actor:'admin'});
+  await call(preferences,{actor:'admin',method:'PUT',data:{
+    revision:initial.revision,preferences:{...initial.preferences,font_family:'mono',font_size_px:24}
+  }});
+  const inboxRoute=/\/mx\/v1\/notifications\?unread_only=false$/;
+  let resolveInbox;
+  const inboxStarted=admin.waitForRequest(inboxRoute,{timeout:10000});
+  const inboxReleased=new Promise(resolve=>{resolveInbox=resolve;});
+  const holdInbox=async route=>{
+    await inboxReleased;
+    await route.continue();
+  };
+  await admin.route(inboxRoute,holdInbox,{times:1});
+  try {
+    await admin.reload();
+    await inboxStarted;
+    await admin.getByRole('button',{name:'Personal settings',exact:true}).click();
+    const settings=admin.getByRole('dialog',{name:'Display and refresh'});
+    const font=settings.getByRole('combobox',{name:'Interface font',exact:true});
+    await font.waitFor({timeout:8000});
+    assert.equal(await font.inputValue(),'mono');
+    await font.selectOption('');
+    await settings.getByRole('button',{name:'Use administrator text size',exact:true}).click();
+    const inboxReturned=admin.waitForResponse(inboxRoute,{timeout:10000});
+    resolveInbox();
+    await (await inboxReturned).finished();
+    await settings.getByRole('button',{name:'Save preferences',exact:true}).click();
+    await settings.waitFor({state:'hidden',timeout:8000});
+    const saved=await call(preferences,{actor:'admin'});
+    assert.equal(saved.preferences.font_family,null);
+    assert.equal(saved.preferences.font_size_px,null);
+    console.log(`${engine}: returning to administrator appearance survived a delayed background inbox refresh`);
+  } finally {
+    resolveInbox();
+    await admin.unroute(inboxRoute,holdInbox);
+  }
   await admin.getByRole('heading',{name:'Set up Time off requests',exact:true}).waitFor();
   await admin.screenshot({path:join(artifacts,'setup-guide.png')});
   await admin.getByRole('button',{name:'Open Process & actions',exact:true}).click();
@@ -202,15 +241,30 @@ try{
   await form.getByLabel(/^End date/).fill('2026-11-25');
   await form.getByRole('spinbutton',{name:/Requested days/}).fill('0.5');
   await form.getByRole('textbox',{name:'Reason',exact:true}).fill('Personal appointment');
-  await form.locator(`[data-field-uid="${optionalFile.uid}"] input[type=file]`).setInputFiles({
+  await form.locator(`[data-field-uid="${optionalFile.uid}"] input[type=file]:enabled`).setInputFiles({
     name:'queue-persistence.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic file kept in the unsaved form'),
   });
+  const queuedFile = form.getByRole('button',{name:'Remove queue-persistence.txt',exact:true});
+  await queuedFile.waitFor();
+  const refreshedLayout=requester.waitForResponse(response =>
+    new URL(response.url()).pathname===base+'/workspace'&&response.request().method()==='GET');
+  await call(base+'/workspace',{actor:'admin',method:'PUT',data:savedLayout});
+  await (await refreshedLayout).finished();
+  await queuedFile.waitFor();
   const tabs=requester.getByRole('navigation',{name:'Module views'});
   await changeAnimatedTab(tabs.getByRole('button',{name:'Approvals',exact:true}),'.module-workspace > .tab-panel',1);
   await requester.getByRole('region',{name:'Approvals',exact:true}).waitFor();
   await changeAnimatedTab(tabs.getByRole('button',{name:'New request',exact:true}),'.module-workspace > .tab-panel',-1);
+  async function setPersonalMotion(reduce) {
+    await requester.getByRole('button',{name:'Personal settings',exact:true}).click();
+    const settings=requester.getByRole('dialog',{name:'Display and refresh'});
+    await settings.getByRole('checkbox',{name:'Reduce animation and motion',exact:true}).setChecked(reduce);
+    await settings.getByRole('button',{name:'Save preferences',exact:true}).click();
+    await settings.waitFor({state:'hidden'});
+    assert.equal((await call(preferences,{actor:'requester'})).preferences.reduced_motion,reduce);
+  }
   for (const via of ['app', 'system']) {
-    if (via==='app') await requester.evaluate(()=>document.documentElement.dataset.reducedMotion='true');
+    if (via==='app') await setPersonalMotion(true);
     else await requester.emulateMedia({reducedMotion:'reduce'});
     const queueTab=tabs.getByRole('button',{name:'Approvals',exact:true});
     assert.equal(await queueTab.evaluate(async tab=>{
@@ -221,11 +275,12 @@ try{
       return panel.getAnimations().length===0 && Number.parseFloat(marker.transitionDuration)<0.001;
     }),true,`Tabs respect ${via} reduced motion`);
     await tabs.getByRole('button',{name:'New request',exact:true}).click();
-    if(via==='app') await requester.evaluate(()=>document.documentElement.dataset.reducedMotion='false');
+    if(via==='app') await setPersonalMotion(false);
     else await requester.emulateMedia({reducedMotion:'no-preference'});
   }
   assert.equal(await form.getByRole('textbox',{name:/Request title/}).inputValue(),'Example annual leave');
   await form.getByText('queue-persistence.txt',{exact:false}).waitFor();
+  await requester.waitForFunction(()=>document.querySelector('.module-workspace > .tab-panel')?.getAnimations().length===0);
   await form.getByRole('button',{name:'Remove queue-persistence.txt',exact:true}).click();
   await requester.screenshot({path:join(artifacts,'request-form.png')});
   await requester.setViewportSize({width:390,height:844});
@@ -261,7 +316,40 @@ try{
   await manager.screenshot({path:join(artifacts,'approval-queue.png')});
   await queue.getByRole('button',{name:'Review record',exact:true}).click();
   await chooseDecision(manager,'Verify availability','Availability confirmed');
-  await chooseDecision(manager,'Countersign request','Confirmed by a manager');
+  // A refresh may start between approval clicks. The visible revision is
+  // still usable while the read is pending, and MX checks it when saving.
+  const workflowPanel = manager.getByRole('region',{name:'Record process',exact:true});
+  await manager.evaluate(() => {
+    const originalFetch = window.fetch;
+    let resume;
+    const held = new Promise(resolve => { resume = resolve; });
+    window.workflowTestRefresh = {
+      started: false,
+      release() { window.fetch = originalFetch; resume(); }
+    };
+    window.fetch = async (input, options) => {
+      if ((options?.method || 'GET') === 'GET' && /\/records\/[^/]+\/workflow$/.test(String(input))) {
+        window.workflowTestRefresh.started = true;
+        await held;
+      }
+      return originalFetch.call(window, input, options);
+    };
+  });
+  try {
+    // A live event may already have started the read. Otherwise request one.
+    await manager.waitForFunction(() => window.workflowTestRefresh.started
+      || document.querySelector('.record-process header button')?.disabled === false, null, {timeout:10000});
+    await workflowPanel.getByRole('button',{name:'Refresh process',exact:true}).evaluate(button => {
+      if (!window.workflowTestRefresh.started && !button.disabled) button.click();
+    });
+    await manager.waitForFunction(() => window.workflowTestRefresh.started, null, {timeout:10000});
+    await workflowPanel.getByRole('button',{name:'Countersign request',exact:true}).click({timeout:5000});
+    await workflowPanel.getByLabel(/Action note/).fill('Confirmed by a manager');
+    await workflowPanel.getByRole('button',{name:'Confirm countersign request',exact:true}).click({timeout:5000});
+    await workflowPanel.getByText('Action saved to MX with a record snapshot.',{exact:true}).waitFor();
+  } finally {
+    await manager.evaluate(() => window.workflowTestRefresh.release());
+  }
   assert.equal(await manager.getByRole('dialog').getByRole('button',{name:'Grant request',exact:true}).count(),0);
 
   await admin.goto(origin.href+moduleHash);

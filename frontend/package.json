@@ -15,6 +15,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json",
     "test": "vitest run",
     "test:origin:files": "node tests/origin-files.browser.mjs",
+    "test:origin:layout": "node tests/origin-layout.browser.mjs",
     "test:calls:browser": "node tests/call-media.browser.mjs",
     "test:network:browser": "node tests/network-resilience.browser.mjs",
     "test:eight-users:browser": "node tests/eight-user.browser.mjs",
@@ -88,6 +89,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.48.0",
-    "livekit-client": "2.25.0"
+    "livekit-client": "2.25.0",
+    "pdfjs-dist": "6.5.438"
   }
 }

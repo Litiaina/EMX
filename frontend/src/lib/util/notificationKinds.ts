@@ -26,6 +26,7 @@ export function notificationPresentation(item: Pick<MxNotification, 'kind' | 'ta
   if (kind.startsWith('file.') || kind.startsWith('attachment.')) return { category: 'file', label: 'File' };
   if (kind === 'record.created') return { category: 'record-created', label: 'Record created' };
   if (kind === 'record.deleted') return { category: 'record-deleted', label: 'Record deleted' };
+  if (kind === 'record.status.changed') return { category: 'record-updated', label: 'Status change' };
   if (kind === 'record.assigned') return { category: 'assignment', label: 'Assignment' };
   if (kind === 'record.reply') return { category: 'message', label: 'Reply' };
   if (kind.startsWith('record.')) return { category: 'record-updated', label: kind === 'record.restored' ? 'Record restored' : 'Record change' };

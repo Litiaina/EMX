@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy, tick, untrack, getContext } from 'svelte';
   import { writable, type Writable } from 'svelte/store';
-  import Bold from '@lucide/svelte/icons/bold';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import type { ModuleReadingMap } from '../api/domain';
-  import { columnPresentation, columnTone, fieldIsBold, moduleReadingContext, optionTone } from '../util/readingPreferences';
+  import { columnPresentation, columnTone, fieldIsBold, moduleReadingContext, optionTone, recordReadingLayout } from '../util/readingPreferences';
   import ModuleReadingDialog from './ModuleReadingDialog.svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
@@ -19,11 +21,14 @@
   import { ApiError } from '../api/client';
   import type { LiveMessage } from '../live/client';
   import { requestConfirmation } from '../confirmation';
-  import type { ColumnSummary, JsonValue, ModulePermission, MxRecord, SchemaResponse } from '../api/domain';
+  import type { ColumnSummary, FileAttachment, JsonValue, ModulePermission, MxRecord, SchemaResponse } from '../api/domain';
   import { summaryNames, summaryValue } from '../util/columnSummaries';
   import type { Session } from '../api/types';
   import { deleteRecord, getRecord, listRecords, loadModuleSchema, loadSchema } from '../api/workspace';
   import RecordEditor from './RecordEditor.svelte';
+  import RecordDetails from './RecordDetails.svelte';
+  import RecordAttachmentPreview from './RecordAttachmentPreview.svelte';
+  import { tabPanel } from '../util/tabIndicator';
   import type {RecordSection} from '../api/moduleViews';
   import ModuleWorkQueue from './ModuleWorkQueue.svelte';
   import ModuleBooks from './ModuleBooks.svelte';
@@ -38,12 +43,17 @@
   let schema = $state<SchemaResponse | null>(null);
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let readingOpen = $state(false);
+  let readerUid = $state('');
+  let readerPreview = $state<{recordUid:string;file:FileAttachment}|null>(null);
+  const formView = $derived(!previewOnly && recordReadingLayout($readingPreferences,moduleUid) === 'form');
   let sendRecord = $state<MxRecord | null>(null);
   let importer = $state<'new' | 'history' | null>(null);
   let importMenuOpen = $state(false);
   let importMenuAnchor = $state<HTMLButtonElement | null>(null);
   let importFocusFrame = 0;
   let rows = $state<MxRecord[]>([]);
+  const readerIndex = $derived(Math.max(0,rows.findIndex(row => row.uid === readerUid)));
+  const readerRecord = $derived(rows[readerIndex]);
   let summaries = $state<Record<string, ColumnSummary>>({});
   let page = $state(1); let pageInput = $state(1); let pages = $state(0); let total = $state(0); let pageSize = $state(50);
   let continuous = $state(false);
@@ -109,7 +119,7 @@
     : eligibleFields.filter(field=>selectedKeys.includes(field.key)));
   const summaryFields = $derived(visibleFields.filter(field => !!field.config.table_summary && field.config.table_summary !== 'none'));
   const searchableFields = $derived(schema?.fields.filter((field) => field.active && field.searchable && field.field_type !== 'attachments').sort((a, b) => a.position - b.position) || []);
-  const pinnedRows = $derived([focusedRow, rowMenuUid].filter(Boolean));
+  const pinnedRows = $derived([focusedRow, rowMenuUid, formView ? readerRecord?.uid || '' : ''].filter(Boolean));
   const columnWidths=$derived(recordColumnWidths(visibleFields,viewportWidth,measuredColumns));
   const fixedColumns=$derived(!mobileRows&&(continuous||validColumnSnapshot(measuredColumns,visibleFields,viewportWidth)));
   const tableWidth=$derived(columnWidths.reduce((sum,width)=>sum+width,0));
@@ -254,6 +264,10 @@
   function queryOptions() { return { page, limit:pageSize, q:search.trim(), match:matchMode,
     filters:Object.fromEntries(Object.entries(filters).filter(([,value])=>value.trim())), attachments:attachmentMode,sort_by:sortBy||undefined,sort_dir:sortDir }; }
   function currentAnchor(): RecordViewPosition | undefined {
+    if(formView && readerRecord) return {
+      uid:readerRecord.uid, cursor:cursors.get(readerRecord.uid), index:rowNumber(readerIndex)-1,
+      offset:lastAnchor?.offset ?? 0, horizontal:lastAnchor?.horizontal ?? 0, ...appliedQuery, page
+    };
     if(restoringAnchor)return restoringAnchor;
     if(!tableViewport?.isConnected || !rows.length)return lastAnchor;
     const bounds=tableViewport.getBoundingClientRect();
@@ -417,6 +431,7 @@
       summaries = result.summaries || {};
       appliedQuery={search,sortBy,sortDir,match:matchMode,filters:$state.snapshot(filters),attachments:attachmentMode};
       if(result.window){cursors=new Map(result.data.map((row,index)=>[row.uid,result.window!.cursors[index]]));windowBefore=result.window.has_before;windowAfter=result.window.has_after;baseIndex=sameQuery?anchor.index:0;}
+      if(formView && sameQuery && rows.some(row=>row.uid===anchor.uid)) readerUid=anchor.uid;
       rowHeights={};updatesAvailable=false;
       if(sameQuery)await restoreAnchor(anchor);else if(tableViewport){layoutAnchor=false;tableViewport.scrollTop=0;viewportTop=0;}
     } catch (reason) { if (request === refreshSequence && !controller.signal.aborted){error = reason instanceof Error ? reason.message : 'Records could not be loaded.';if(reason instanceof ApiError&&[401,403].includes(reason.status)){rows=[];cursors.clear();rowHeights={};}} }
@@ -476,7 +491,48 @@
     }
     return String(value);
   }
-  function recordTitle(row:MxRecord){const field=eligibleFields.find(field=>field.field_type!=='attachments'&&fieldState(field,row.values).visible&&row.values[field.key]!=null&&row.values[field.key]!=='');return `${recordSingular} · ${field?display(row,field.key).slice(0,200):row.uid}`;}
+  function recordHeading(row: MxRecord, index?: number) {
+    const field = eligibleFields.find(field =>
+      !['attachments','long_text'].includes(field.field_type) && fieldState(field,row.values).visible
+        && !row.restricted_fields?.includes(field.key) && row.values[field.key] != null && row.values[field.key] !== '');
+    return field ? display(row,field.key).slice(0,200) : `${recordSingular} ${index === undefined ? row.uid : rowNumber(index)}`;
+  }
+  function recordTitle(row: MxRecord) { return recordHeading(row); }
+
+  function readAt(index: number) {
+    if (!rows[index]) return;
+    readerUid = rows[index].uid;
+    rememberPosition();
+  }
+
+  async function readAdjacent(direction: -1 | 1) {
+    if (!readerRecord || loading || edgeLoading) return;
+    const prior = readerRecord.uid;
+    const target = readerIndex + direction;
+    if (rows[target]) { readAt(target); return; }
+    readerUid = prior;
+    if (continuous) {
+      if (direction === -1 ? !windowBefore : !windowAfter) return;
+      await loadEdge(direction === -1 ? 'before' : 'after');
+      const index=rows.findIndex(row=>row.uid===prior);
+      if (readerUid === prior && index>=0) readAt(index + direction);
+    } else {
+      const nextPage = page + direction;
+      if (nextPage < 1 || nextPage > pages) return;
+      await movePage(nextPage);
+      if (readerUid === prior && page === nextPage && !error && rows.length) {
+        readerUid = rows[direction === -1 ? rows.length - 1 : 0].uid;
+        rememberPosition();
+      }
+    }
+  }
+
+  function applyReading(preferences: ModuleReadingMap) {
+    const anchor = currentAnchor();
+    if (!formView && anchor && rows.some(row => row.uid === anchor.uid)) readerUid = anchor.uid;
+    $readingPreferences = preferences;
+    if (!formView && anchor) void tick().then(() => restoreAnchor(anchor));
+  }
 
   async function searchSubmit(event: SubmitEvent) { event.preventDefault(); page = 1; await refresh(); }
   function scheduleSearch() { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { page = 1; void refresh(); }, 350); }
@@ -510,12 +566,12 @@
   }
 </script>
 
-<section class="workspace-page records-page" class:continuous-page={continuous}>
+<section class="workspace-page records-page" class:continuous-page={continuous&&!formView}>
   <div class="toolbar records-toolbar">
     {#if canCreate}<button class="button primary records-new-button" onclick={() => { recordOpenSequence++;editorChanges=null;focusAttachments = false; editorWritable = true; editor = null; }}>+ New {recordSingular.toLowerCase()}</button>{/if}
     <form class="search-form" onsubmit={searchSubmit}><label class="records-search-input"><Search size={16} aria-hidden="true" /><input bind:value={search} oninput={scheduleSearch} type="search" placeholder={canAttachments ? 'Search configured fields and attachment filenames…' : 'Search configured fields…'} aria-label={`Search ${recordPlural.toLowerCase()}`} /></label><select bind:value={matchMode} onchange={() => { page = 1; void refresh(); }} aria-label="Search matching"><option value="contains">Contains</option><option value="prefix">Starts with</option><option value="exact">Exact</option></select><button class="button" type="submit">Search</button></form>
-    <details class="toolbar-menu"><summary class="button">Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>
-    <button class="button reading-settings-button" type="button" onclick={() => readingOpen = true} disabled={!schema}><Bold size={15} aria-hidden="true"/>Reading settings</button>
+    {#if !formView}<details class="toolbar-menu"><summary class="button">Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>{/if}
+    <button class="button reading-settings-button" type="button" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={15} aria-hidden="true"/>Reading settings</button>
     <button class="button records-refresh-button" onclick={() => refresh(true)}>Refresh</button>
     {#if moduleUid}<ModuleWorkQueue {moduleUid} moduleName={recordPlural} {revision} onOpen={uid=>void openLinkedRecord(uid)}/>{/if}
     {#if moduleUid}{#key moduleUid}<ModuleBooks {moduleUid} moduleName={recordPlural} {revision}/>{/key}{/if}
@@ -536,6 +592,47 @@
     <label>View<select aria-label="Record navigation" value={String(continuous)} onchange={event=>viewChanged(event.currentTarget.value==='true')}><option value="false">Pages</option><option value="true">Continuous scroll</option></select></label>
     {#if continuous}<label>Batch<select aria-label="Record batch size" bind:value={pageSize} onchange={()=>viewChanged()}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label>{/if}
   </div>
+  {#if formView}
+    <section class="records-reader workspace-enter" aria-label="Form view" aria-busy={loading}>
+      {#if readerRecord}
+        <div class="reader-navigation">
+          <div class="reader-select">
+            <label for={`reader-record-${moduleUid}`}>Record</label>
+            <select id={`reader-record-${moduleUid}`} value={readerRecord.uid} disabled={loading||edgeLoading}
+              onchange={event=>readAt(rows.findIndex(row=>row.uid===event.currentTarget.value))}>
+              {#each rows as row, index (row.uid)}
+                <option value={row.uid}>{rowNumber(index)}. {recordHeading(row,index)}</option>
+              {/each}
+            </select>
+          </div>
+          <div class="reader-steps" aria-label="Browse matching records">
+            <button class="button small icon-label" type="button" aria-label="Previous record"
+              disabled={loading||edgeLoading||(!readerIndex&&(continuous?!windowBefore:page<=1))}
+              onclick={()=>void readAdjacent(-1)}><ChevronLeft size={16}/>Previous</button>
+            <span class="reader-position" aria-live="polite">{rowNumber(readerIndex).toLocaleString()} of {total.toLocaleString()}</span>
+            <button class="button small icon-label" type="button" aria-label="Next record"
+              disabled={loading||edgeLoading||(readerIndex>=rows.length-1&&(continuous?!windowAfter:page>=pages))}
+              onclick={()=>void readAdjacent(1)}>Next<ChevronRight size={16}/></button>
+          </div>
+        </div>
+        <div use:tabPanel={{index:rowNumber(readerIndex),key:readerRecord.uid,childSelector:':scope > .reader-sheet'}}>
+          <article class="reader-sheet">
+            <header class="reader-heading">
+              <div><h2>{recordHeading(readerRecord,readerIndex)}</h2></div>
+              <div class="reader-actions">
+                <button class="button small" type="button" onclick={()=>openRecord(readerRecord)}>Open details</button>
+                {#if canUpdate}<button class="button primary small icon-label" type="button" onclick={()=>openRecord(readerRecord,false,true)}><Pencil size={15}/>Edit</button>{/if}
+              </div>
+            </header>
+            <RecordDetails record={readerRecord} fields={eligibleFields} {moduleUid} sections={recordSections} {canAttachments}
+              onPreview={file=>readerPreview={recordUid:readerRecord.uid,file}}/>
+          </article>
+        </div>
+      {:else}
+        <p class="reader-empty" role="status">{loading?'Loading records…':'No records match this view.'}</p>
+      {/if}
+    </section>
+  {:else}
   <div class="table-wrap records-table" class:continuous-records={continuous} aria-busy={loading} id={`records-table-${moduleUid || 'default'}`} bind:this={tableViewport} use:observeViewport onscroll={scrolled} onfocusin={event=>focusedRow=(event.target as Element)?.closest<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''} onfocusout={event=>focusedRow=(event.relatedTarget as Element)?.closest?.<HTMLElement>('[data-record-uid]')?.dataset.recordUid||''}>
     <table aria-label={recordPlural} aria-rowcount={continuous?-1:undefined} style:table-layout={fixedColumns?'fixed':undefined} style:width={fixedColumns?`${tableWidth}px`:undefined}>
       {#if fixedColumns}<colgroup>{#each columnWidths as width}<col style:width={`${width}px`}/>{/each}</colgroup>{/if}
@@ -582,15 +679,19 @@
       {#if summaryFields.length}<tfoot aria-label="Filtered column summaries"><tr><th scope="row" class="summary-caption">Totals</th>{#each visibleFields as field}<td data-label={field.label}>{#if field.config.table_summary && field.config.table_summary !== 'none'}<span class="column-summary"><small>{summaryNames[field.config.table_summary as keyof typeof summaryNames]}</small><strong aria-label={`${field.label} summary`}>{loading ? 'Calculating…' : summaryValue(summaries[field.key])}</strong></span>{/if}</td>{/each}<td></td></tr></tfoot>{/if}
     </table>
   </div>
+  {/if}
   {#if continuous&&edgeError}<div class="record-window-error" role="alert"><span>{edgeError}</span><button class="button small" onclick={()=>void loadEdge(edgeDirection)}>Retry</button></div>{/if}
   {#if summaryFields.length}<p class="summary-scope" role="status">Summaries cover all {total.toLocaleString()} matching records, not only the rows shown. Search and filters apply.{updatesAvailable?' Refresh to update totals.':''}</p>{/if}
-  {#if continuous&&summaryFields.length}<details class="record-mobile-totals"><summary>Totals for matching records</summary><dl>{#each summaryFields as field}<div><dt>{field.label} · {summaryNames[field.config.table_summary as keyof typeof summaryNames]}</dt><dd>{loading?'Calculating…':summaryValue(summaries[field.key])}</dd></div>{/each}</dl></details>{/if}
+  {#if (continuous||formView)&&summaryFields.length}<details class="record-mobile-totals" class:reader-totals={formView}><summary>Totals for matching records</summary><dl>{#each summaryFields as field}<div><dt>{field.label} · {summaryNames[field.config.table_summary as keyof typeof summaryNames]}</dt><dd>{loading?'Calculating…':summaryValue(summaries[field.key])}</dd></div>{/each}</dl></details>{/if}
   {#if !continuous}
   <div class="pagination records-pagination"><span>{rows.length ? `${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, total).toLocaleString()} of ${total.toLocaleString()}` : 'No records'}</span><label>Rows<select bind:value={pageSize} onchange={changePageSize}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option><option value={256}>256</option></select></label><button class="button" disabled={page <= 1 || loading} onclick={() => movePage(1)}>First</button><button class="button" disabled={page <= 1 || loading} onclick={() => movePage(page - 1)}>Previous</button><form onsubmit={goToPage}><label>Page<input type="number" min="1" max={Math.max(1, pages)} bind:value={pageInput} /></label><button class="button" aria-label="Go to page">Go</button></form><span>of {pages}</span><button class="button" disabled={page >= pages || loading} onclick={() => movePage(page + 1)}>Next</button><button class="button" disabled={page >= pages || loading} onclick={() => movePage(pages)}>Last</button></div>
   {/if}
 </section>
 
-<TableScrollbar target={tableViewport} enabled={editor === undefined} alwaysVisible={continuous} />
+{#if !formView}<TableScrollbar target={tableViewport} enabled={editor === undefined} alwaysVisible={continuous} />{/if}
+{#if readerPreview}
+  {#key readerPreview.file.uid}<RecordAttachmentPreview {moduleUid} recordUid={readerPreview.recordUid} file={readerPreview.file} onClose={()=>readerPreview=null}/>{/key}
+{/if}
 
 {#if menuRow && rowMenuAnchor}
   <div class="record-row-menu" data-record-actions={menuRow.uid} role="menu" aria-label={`${recordSingular} actions`} tabindex="-1" onkeydown={menuKeydown} use:floatingMenu={{ anchor: rowMenuAnchor, close: () => rowMenuUid = '' }}>
@@ -608,12 +709,25 @@
 
 {#if editor !== undefined && schema}<RecordEditor {schema} {moduleUid} {recordSections} record={editor} initialChanges={editorChanges} canWrite={editor === null ? canCreate : editorWritable && canUpdate} canDelete={editorWritable && canDelete} {canAttachments} allowEdit={editor !== null && canUpdate} {liveMessage} {focusAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={recordSingular} onEdit={() => editorWritable = true} onClose={closeEditor} onSaved={() => refresh(true)} />{/if}
 
-{#if readingOpen && schema}<ModuleReadingDialog {moduleUid} moduleName={recordPlural} fields={eligibleFields} onSaved={preferences => $readingPreferences = preferences} onClose={() => readingOpen = false}/>{/if}
+{#if readingOpen && schema}<ModuleReadingDialog {moduleUid} moduleName={recordPlural} fields={eligibleFields} onSaved={applyReading} onClose={() => readingOpen = false}/>{/if}
 {#if sendRecord}<SendRecordDialog recordUid={sendRecord.uid} recordLabel={recordTitle(sendRecord)} onClose={() => sendRecord = null}/>{/if}
 
 {#if importer && schema}{#key moduleUid}<ImportRecords {schema} {moduleUid} history={importer === 'history'} onClose={() => { importer = null; importMenuAnchor?.focus({ preventScroll: true }); }} onChanged={() => refresh(true)} />{/key}{/if}
 
 <style>
+  .records-reader{display:grid;gap:.85rem;min-width:0}
+  .reader-navigation,.reader-heading{display:flex;align-items:center;justify-content:space-between;gap:.7rem 1rem;flex-wrap:wrap;min-width:0}
+  .reader-navigation{padding:.7rem .85rem;border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface-2)}
+  .reader-select{display:flex;align-items:center;gap:.55rem;flex:0 1 27rem;min-width:0}
+  .reader-select select{flex:1;min-width:0;max-width:100%;text-overflow:ellipsis}
+  .reader-steps,.reader-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .reader-position{color:var(--muted);font-size:.82em;font-variant-numeric:tabular-nums}
+  .reader-sheet{min-width:0;padding:clamp(.72rem,2vw,1.3rem);border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface)}
+  .reader-heading{margin-bottom:1rem}
+  .reader-heading h2{margin:0;font-size:1.2em;font-weight:700;overflow-wrap:anywhere}
+  .reader-heading>div:first-child{min-width:0}
+  .reader-empty{margin:0;padding:1.4rem;border:1px solid var(--line);border-radius:var(--card-radius);color:var(--muted)}
+  .record-mobile-totals.reader-totals{display:block}
   .personal-field-bold,.personal-field-bold .table-sort,.personal-field-bold .attachment-cell-button{font-weight:750;}
   .long-text-cell .record-cell-value{white-space:pre-wrap;overflow-wrap:anywhere;}
   .reading-settings-button{order:3;}

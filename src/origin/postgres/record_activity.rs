@@ -30,6 +30,12 @@ pub(super) struct Policy {
     pub assignment: bool,
     pub decision_creator: bool,
     pub review_recipients: ReviewRecipients,
+    #[serde(default)]
+    pub status_field: String,
+    #[serde(default)]
+    pub status_creator: bool,
+    #[serde(default)]
+    pub status_assignee: bool,
 }
 impl Default for Policy {
     fn default() -> Self {
@@ -40,6 +46,9 @@ impl Default for Policy {
             assignment: true,
             decision_creator: true,
             review_recipients: ReviewRecipients::Assigned,
+            status_field: String::new(),
+            status_creator: false,
+            status_assignee: false,
         }
     }
 }
@@ -157,6 +166,76 @@ fn notice(
     }
 }
 
+fn public_status(field: &crate::api::mx::schema::FieldDefinition, key: &str) -> bool {
+    field.active
+        && field.key == key
+        && field.field_type == "select"
+        && field.config["access_scope"].as_str().unwrap_or("module") == "module"
+}
+
+pub(super) async fn status_changed(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    record: &str,
+    creator: &str,
+    revision: i64,
+    fields: &[crate::api::mx::schema::FieldDefinition],
+    current: &BTreeMap<String, Value>,
+    next: &BTreeMap<String, Value>,
+) -> Result<()> {
+    let (_, policy) = policy(tx, module).await?;
+    if policy.status_field.is_empty() || (!policy.status_creator && !policy.status_assignee) {
+        return Ok(());
+    }
+    let Some(field) = fields
+        .iter()
+        .find(|f| public_status(f, &policy.status_field))
+    else {
+        return Ok(());
+    };
+    let previous = current.get(&field.key).and_then(Value::as_str);
+    let changed = next.get(&field.key).and_then(Value::as_str);
+    if previous == changed {
+        return Ok(());
+    }
+    let mut recipients = std::collections::BTreeSet::new();
+    if policy.status_creator {
+        recipients.insert(creator.to_owned());
+    }
+    if policy.status_assignee {
+        recipients.extend(assignee(tx, record).await?);
+    }
+    let label = changed
+        .map(|value| {
+            field.config["option_details"]
+                .as_array()
+                .and_then(|options| {
+                    options
+                        .iter()
+                        .find(|option| option["value"].as_str() == Some(value))
+                })
+                .and_then(|option| option["label"].as_str())
+                .unwrap_or(value)
+        })
+        .unwrap_or("No status");
+    for recipient in recipients {
+        let mut notification = notice(
+            claims,
+            module,
+            record,
+            recipient,
+            "record.status.changed",
+            "Record status changed",
+        );
+        notification.body = format!("{} · {}", field.label, label);
+        notification.data["status_field_uid"] = json!(field.uid);
+        notification.dedup_key = Some(format!("record-status:{record}:{revision}"));
+        queue(tx, claims, notification).await?;
+    }
+    Ok(())
+}
+
 async fn can_target(
     tx: &mut Transaction<'_, Postgres>,
     claims: &Claims,
@@ -231,6 +310,24 @@ impl Database {
             if revision != change.revision {
                 return Err(Error::Conflict(
                     "Someone changed these notification settings. Reload before saving.",
+                ));
+            }
+            let configured = &change.policy.status_field;
+            if !configured.is_empty()
+                && !super::schema::fields(&mut tx, module, false)
+                    .await?
+                    .iter()
+                    .any(|field| public_status(field, configured))
+            {
+                return Err(Error::Validation(
+                    "Choose a module-visible Select field for status notifications.".into(),
+                ));
+            }
+            if configured.is_empty()
+                && (change.policy.status_creator || change.policy.status_assignee)
+            {
+                return Err(Error::Validation(
+                    "Choose which status change to notify people about.".into(),
                 ));
             }
             revision += 1;

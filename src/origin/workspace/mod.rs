@@ -352,10 +352,17 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                         || s.ends_with("/modules"))
             })
         || path.strip_prefix("/mx/v1/modules/").is_some_and(|p| {
-            p.split('/').count() == 2
-                && ((p.ends_with("/schema") && matches!(method, "GET" | "HEAD"))
-                    || ((p.ends_with("/workspace") || p.ends_with("/workflow"))
-                        && matches!(method, "GET" | "HEAD" | "PUT")))
+            let parts: Vec<_> = p.split('/').collect();
+            if parts.iter().any(|part| part.is_empty()) {
+                return false;
+            }
+            match parts.as_slice() {
+                [_, "schema"] => matches!(method, "GET" | "HEAD"),
+                [_, "workspace" | "workflow"] => matches!(method, "GET" | "HEAD" | "PUT"),
+                [_, "workspace", "plan", _, "records"]
+                | [_, "workspace", "plan", _, "image", _] => matches!(method, "GET" | "HEAD"),
+                _ => false,
+            }
         })
         || path.strip_prefix("/mx/v1/admin/modules/").is_some_and(|p| {
             (!p.is_empty() && !p.contains('/') && method == "PUT")

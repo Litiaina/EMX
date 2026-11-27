@@ -3,7 +3,7 @@ import {presetLayout,orderedRecordFields,sectionHeading,recordFieldText} from '.
 import type {FieldDefinition,MxRecord} from '../api/domain';
 const field=(key:string)=>({uid:key,key,label:key,active:true,field_type:'text',config:{}} as FieldDefinition);
 describe('Configurable module presentation',()=>{
- for(const [kind,opening]of [['crm','board'],['erp','overview'],['accounting','ledger'],['inventory','inventory'],['dms','documents'],['information','records']]as const)it(`${kind} starts with a distinct useful workspace`,()=>{const layout=presetLayout(kind);expect(layout.views.find(v=>v.id===layout.default_view)?.kind).toBe(opening);expect(new Set(layout.views.map(v=>v.id)).size).toBe(layout.views.length);expect(layout.views.some(v=>v.kind==='records')).toBe(true);});
+ for(const [kind,opening]of [['crm','board'],['erp','overview'],['accounting','ledger'],['inventory','inventory'],['dms','documents'],['information','profiles']]as const)it(`${kind} starts with a distinct useful workspace`,()=>{const layout=presetLayout(kind);expect(layout.views.find(v=>v.id===layout.default_view)?.kind).toBe(opening);expect(new Set(layout.views.map(v=>v.id)).size).toBe(layout.views.length);expect(layout.views.some(v=>v.kind==='records')).toBe(true);});
  it('presets are separate editable drafts, not application names or business records',()=>{const a=presetLayout('crm');a.views[0].name='My pipeline';expect(presetLayout('crm').views[0].name).toBe('Pipeline');expect(a.sections).toEqual([]);});
  it('opens Leave & time off directly in the request form and keeps approval and history separate',()=>{
   const layout=presetLayout('leave');

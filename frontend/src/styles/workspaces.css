@@ -472,17 +472,12 @@
   }
 
   @media (max-width: 520px) {
-    .record-editor-overlay { padding: 0; place-items: stretch; }
-    .record-dialog { width: 100%; max-height: 100dvh; min-height: 100dvh; padding: .85rem; border-radius: 0; }
-    .record-dialog > .dialog-head { align-items: flex-start; gap: .55rem; }
-    .record-dialog > .dialog-head .inline-actions { justify-content: flex-end; }
     .record-form { gap: .7rem; }
     .attachment-section { padding: .7rem; }
     .attachment-section .file-row { gap: .45rem; padding: .52rem; }
     .attachment-section .file-row > span { min-width: 0; overflow-wrap: anywhere; }
     .attachment-section .inline-actions { width: 100%; }
     .attachment-section .inline-actions .link-button { min-height: 2rem; padding: .3rem .4rem; }
-    .record-dialog .dialog-actions { position: sticky; bottom: -.85rem; z-index: 3; margin: 0 -.85rem -.85rem; padding: .65rem .85rem max(.65rem, env(safe-area-inset-bottom)); background: var(--surface); }
     .records-page .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
     .records-page .search-form { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 7rem auto; }
     .records-search-input { grid-column: 1 / -1; width: 100%; min-width: 0; }

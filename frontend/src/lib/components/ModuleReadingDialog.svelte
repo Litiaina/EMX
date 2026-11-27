@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
+  import PanelTop from '@lucide/svelte/icons/panel-top';
+  import Table2 from '@lucide/svelte/icons/table-2';
   import X from '@lucide/svelte/icons/x';
-  import type { ColumnPresentation, ColumnTone, FieldDefinition, ModuleReadingMap } from '../api/domain';
+  import type { ColumnPresentation, ColumnTone, FieldDefinition, ModuleReadingMap, RecordReadingLayout } from '../api/domain';
   import { loadPreferences, savePreferences } from '../api/workspace';
-  import { columnPresentation, columnTone, columnTones, withBoldFields, withColumnPresentation } from '../util/readingPreferences';
+  import { columnPresentation, columnTone, columnTones, recordReadingLayout, withBoldFields, withColumnPresentation, withRecordReadingLayout } from '../util/readingPreferences';
   import { focusDialog } from '../util/focusDialog';
   import { dismissBackdrop } from '../util/dismissBackdrop';
   import { requestConfirmation } from '../confirmation';
@@ -14,6 +16,7 @@
   } = $props();
   let selected = $state<string[]>([]);
   let columns = $state<Record<string, ColumnPresentation>>({});
+  let layout = $state<RecordReadingLayout>('table');
   let search = $state('');
   let loading = $state(true);
   let busy = $state(false);
@@ -37,7 +40,8 @@
       original = JSON.stringify(current || null);
       selected = [...(current?.bold_fields || [])];
       columns = structuredClone(current?.columns || {});
-      originalDraft = JSON.stringify({selected,columns});
+      layout = recordReadingLayout(response.preferences.module_reading || {}, moduleKey);
+      originalDraft = JSON.stringify({selected,columns,layout});
     } catch (reason) { if (!destroyed) error = reason instanceof Error ? reason.message : 'Could not load your reading settings.'; }
     finally { if (!destroyed) loading = false; }
   }
@@ -49,7 +53,7 @@
   function resetColumn(uid: string) { const next = { ...columns }; delete next[uid]; columns = next; }
   async function close() {
     if (busy || confirmingClose) return;
-    if (!loading && originalDraft && originalDraft !== JSON.stringify({selected,columns})) {
+    if (!loading && originalDraft && originalDraft !== JSON.stringify({selected,columns,layout})) {
       confirmingClose = true;
       const discard = await requestConfirmation({ title: 'Discard appearance changes?', description: 'Your saved reading settings will stay unchanged.', confirmLabel: 'Discard changes', tone: 'danger' });
       confirmingClose = false;
@@ -64,7 +68,8 @@
       if (JSON.stringify(latest.preferences.module_reading?.[moduleKey] || null) !== original) {
         throw new Error('Reading settings for this module changed in another window. Reload settings to review them before saving.');
       }
-      const next = withColumnPresentation(withBoldFields(latest.preferences.module_reading || {}, moduleKey, selected), moduleKey, columns);
+      const appearance = withColumnPresentation(withBoldFields(latest.preferences.module_reading || {}, moduleKey, selected), moduleKey, columns);
+      const next = withRecordReadingLayout(appearance, moduleKey, layout);
       const result = await savePreferences({ ...latest.preferences, module_reading: next }, latest.revision);
       if (destroyed) return;
       onSaved(result.preferences.module_reading || {});
@@ -80,6 +85,21 @@
     <div class="reading-body">
       {#if error}<div class="notice error" role="alert" tabindex="-1" bind:this={errorPanel}>{error}<button class="button small" type="button" disabled={busy||loading} onclick={()=>void load()}>Reload settings</button></div>{/if}
       {#if loading}<p role="status">Loading your preferences…</p>{:else}
+        <fieldset class="reading-layout">
+          <legend>Record layout</legend>
+          <div class="layout-choices">
+            <label class:chosen={layout === 'table'}>
+              <input type="radio" name="record-reading-layout" value="table" bind:group={layout} disabled={busy}/>
+              <Table2 size={19} aria-hidden="true"/>
+              <span><strong>Table</strong><small>Compare several records in columns.</small></span>
+            </label>
+            <label class:chosen={layout === 'form'}>
+              <input type="radio" name="record-reading-layout" value="form" bind:group={layout} disabled={busy}/>
+              <PanelTop size={19} aria-hidden="true"/>
+              <span><strong>Form view</strong><small>Read all available fields and files for one record at a time.</small></span>
+            </label>
+          </div>
+        </fieldset>
         <details class="reading-guide"><summary>How column appearance works</summary><p>Choose bold text, plain values or colored badges. Bold also applies to record forms and history. Automatic badge colors distinguish categories; they do not indicate approval or priority. Your changes do not alter records or other people’s settings.</p></details>
         <label>Find a field<input type="search" bind:value={search} placeholder="Search field names…" disabled={busy}/></label>
         <div class="reading-actions"><button class="button small" type="button" disabled={busy} onclick={()=>selected=[...new Set([...selected,...visibleFields.map(field=>field.uid)])]}>Bold shown fields</button><button class="button small" type="button" disabled={busy} onclick={()=>selected=selected.filter(uid=>!visibleFields.some(field=>field.uid===uid))}>Normal shown fields</button><span>{fields.filter(field=>selected.includes(field.uid)).length} bold</span></div>
@@ -108,6 +128,12 @@
   .reading-dialog{width:min(48rem,100%);max-height:calc(100dvh - 2rem);display:block;overflow:auto;overscroll-behavior:contain;padding:0;}
   .dialog-head,.dialog-actions{margin:0;padding:1rem 1.2rem;flex-shrink:0;}.dialog-head{align-items:flex-start;border-bottom:1px solid var(--line);}.dialog-head>div{min-width:0;}.dialog-head h2{font-size:1.1rem;overflow-wrap:anywhere;}.dialog-head p:last-child{font-size:.85rem;line-height:1.55;color:var(--muted);margin:.4rem 0 0;}
   .reading-body{padding:1.2rem;display:grid;gap:1rem;min-height:0;}.reading-body>label{display:grid;gap:.4rem;}.reading-body input[type=search]{width:100%;}
+  .reading-layout{padding:.7rem .85rem .85rem;}
+  .layout-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.65rem;}
+  .layout-choices label{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:start;gap:.65rem;padding:.75rem;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface-2);font-size:.92em;cursor:pointer;transition:background var(--motion-fast) ease,border-color var(--motion-fast) ease;}
+  .layout-choices label.chosen{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 7%,var(--surface));}
+  .layout-choices input{margin:.1rem 0 0;accent-color:var(--primary);}
+  .layout-choices small{display:block;margin-top:.25rem;color:var(--muted);font-size:.9em;font-weight:400;line-height:1.4;}
   .reading-guide{font-size:.8125rem;color:var(--text-2);}.reading-guide summary{cursor:pointer;font-weight:600;}.reading-guide p{margin:.6rem 0 0;line-height:1.6;color:var(--muted);}
   .reading-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}.reading-actions>span{margin-left:auto;color:var(--muted);font-size:.8rem;}
   .reading-fields{display:grid;border:1px solid var(--line);border-radius:.45rem;overflow:hidden;}.reading-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:.7rem;align-items:center;padding:.85rem;border-bottom:1px solid var(--line);font-size:.9rem;font-weight:400;}.reading-field:last-child{border-bottom:0;}.reading-field-name{display:flex;align-items:center;gap:.7rem;min-width:0;cursor:pointer;font-weight:400;}.reading-field-name>span{flex:1;min-width:0;overflow-wrap:anywhere;}.reading-field small{display:block;font-size:.75rem;color:var(--muted);font-weight:400;margin-top:.2rem;}.bold{font-weight:750;}

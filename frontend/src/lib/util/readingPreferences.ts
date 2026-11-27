@@ -1,4 +1,4 @@
-import type { ColumnPresentation, ColumnTone, FieldDefinition, JsonValue, ModuleReadingMap } from '../api/domain';
+import type { ColumnPresentation, ColumnTone, FieldDefinition, JsonValue, ModuleReadingMap, ModuleReadingPreferences, RecordReadingLayout } from '../api/domain';
 import { equal, optionDetails } from './formRules';
 
 // A separate context is created per signed-in Workspace, never a global account cache.
@@ -9,12 +9,26 @@ export function fieldIsBold(preferences: ModuleReadingMap, moduleUid: string, fi
 }
 
 export function withBoldFields(preferences: ModuleReadingMap, moduleUid: string, fields: string[]): ModuleReadingMap {
-  const result = { ...preferences };
-  const bold_fields = [...new Set(fields)].sort();
-  const columns = result[moduleUid || 'mx-default-records']?.columns;
-  if (bold_fields.length || Object.keys(columns || {}).length) result[moduleUid || 'mx-default-records'] = { bold_fields, ...(columns && { columns }) };
-  else delete result[moduleUid || 'mx-default-records'];
-  return result;
+  return updateReading(preferences, moduleUid, { bold_fields: [...new Set(fields)].sort() });
+}
+
+export function recordReadingLayout(preferences: ModuleReadingMap, moduleUid: string): RecordReadingLayout {
+  return preferences[moduleUid || 'mx-default-records']?.layout === 'form' ? 'form' : 'table';
+}
+
+function updateReading(preferences: ModuleReadingMap, moduleUid: string, change: Partial<ModuleReadingPreferences>): ModuleReadingMap {
+  const key = moduleUid || 'mx-default-records';
+  const next = { ...preferences };
+  const reading = { ...(next[key] ?? { bold_fields: [] }), ...change };
+  if (!Object.keys(reading.columns || {}).length) delete reading.columns;
+  if (reading.layout !== 'form') delete reading.layout;
+  if (reading.bold_fields.length || reading.columns || reading.layout) next[key] = reading;
+  else delete next[key];
+  return next;
+}
+
+export function withRecordReadingLayout(preferences: ModuleReadingMap, moduleUid: string, layout: RecordReadingLayout): ModuleReadingMap {
+  return updateReading(preferences, moduleUid, { layout });
 }
 
 const automaticTones = ['slate', 'blue', 'green', 'amber', 'violet', 'rose'] as const;
@@ -42,11 +56,5 @@ export function columnTone(presentation: ColumnPresentation, value: unknown, fie
 }
 
 export function withColumnPresentation(preferences: ModuleReadingMap, moduleUid: string, columns: Record<string, ColumnPresentation>): ModuleReadingMap {
-  const key = moduleUid || 'mx-default-records';
-  const result = { ...preferences };
-  const current = { bold_fields: result[key]?.bold_fields || [] };
-  if (Object.keys(columns).length) result[key] = { ...current, columns: { ...columns } };
-  else if (current.bold_fields.length) result[key] = current;
-  else delete result[key];
-  return result;
+  return updateReading(preferences, moduleUid, { columns });
 }

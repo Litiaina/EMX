@@ -12,6 +12,7 @@
  import ModuleCollection from './ModuleCollection.svelte';
  import ModuleBooks from './ModuleBooks.svelte';
  import ModuleWorkQueue from './ModuleWorkQueue.svelte';
+ import ModulePlan from './ModulePlan.svelte';
  import ImportRecords from './ImportRecords.svelte';
  import ModuleReadingDialog from './ModuleReadingDialog.svelte';
  import {getContext} from 'svelte';
@@ -23,14 +24,14 @@
  import Settings2 from '@lucide/svelte/icons/settings-2';
  import Plus from '@lucide/svelte/icons/plus';
  import Info from '@lucide/svelte/icons/info';
- let {session,module,modulePermission=null,openRecordUid='',openRequestRevision=0,focusLinkedAttachments=false,focusReplyUid='',revision=0,liveMessage=null,preview}:{session:Session;module:ModuleDefinition;modulePermission?:ModulePermission|null;openRecordUid?:string;openRequestRevision?:number;focusLinkedAttachments?:boolean;focusReplyUid?:string;revision?:number;liveMessage?:LiveMessage|null;preview?:{layout:ModuleLayout;viewId:string;schema:SchemaResponse}}=$props();
+ let {session,module,modulePermission=null,openRecordUid='',openRequestRevision=0,focusLinkedAttachments=false,focusReplyUid='',revision=0,liveMessage=null,preview}:{session:Session;module:ModuleDefinition;modulePermission?:ModulePermission|null;openRecordUid?:string;openRequestRevision?:number;focusLinkedAttachments?:boolean;focusReplyUid?:string;revision?:number;liveMessage?:LiveMessage|null;preview?:{layout:ModuleLayout;viewId:string;schema:SchemaResponse;planImage?:string}}=$props();
  const reading=getContext<Writable<ModuleReadingMap>>(moduleReadingContext)||writable<ModuleReadingMap>({});
  let configuration=$state<ModuleWorkspaceConfiguration|null>(null);let savedSchema=$state<SchemaResponse|null>(null);let loading=$state(true);let error=$state('');let selected=$state('');let editor=$state<MxRecord|null|undefined>(undefined);let editing=$state(false);let importer=$state(false);let readingOpen=$state(false);let recordRevision=$state(0);
  let descriptionOpen=$state(false);
  let openedForms=$state<string[]>([]);
  let savedForms=$state<Record<string,string>>({});
  let savedFormActions=$state<Record<string,HTMLButtonElement>>({});
- let controller:AbortController|undefined;let sequence=0;let dead=false;let editorSequence=0;let linked='';let linkedRequest=-1;let lastLayoutEvent:LiveMessage|null=null;
+ let controller:AbortController|undefined;let sequence=0;let dead=false;let editorSequence=0;let linked='';let linkedRequest=-1;let lastLayoutEvent:LiveMessage|null=null;let schemaSnapshot='';
  const layout=$derived(preview?.layout||configuration?.layout);
  const schema=$derived(preview?.schema||savedSchema);
  const active=$derived(layout?.views.find(v=>v.id===(preview?.viewId||selected))||layout?.views.find(v=>v.id===layout?.default_view)||layout?.views[0]||null);
@@ -40,10 +41,35 @@
  $effect(()=>{
   if(active?.kind==='form'&&!openedForms.includes(active.id))openedForms.push(active.id);
  });
- $effect(()=>{const message=liveMessage;untrack(()=>{if(message&&message!==lastLayoutEvent&&(message.type.startsWith('module.')||message.type.startsWith('schema.'))){lastLayoutEvent=message;void load();}});});
+ $effect(()=>{
+  const message=liveMessage;
+  untrack(()=>{
+   if(preview||!message||message===lastLayoutEvent||!(/^(module|schema)\./.test(message.type)))return;
+   lastLayoutEvent=message;
+   const changed=message.payload as {module_uid?:string}|null;
+   if(!changed?.module_uid||changed.module_uid===module.uid)void load();
+  });
+ });
  $effect(()=>{const uid=openRecordUid;const request=openRequestRevision;if(!uid){linked='';linkedRequest=-1;}else if(configuration?.layout.views.length&&active&&active.kind!=='records'&&(uid!==linked||request!==linkedRequest)){linked=uid;linkedRequest=request;untrack(()=>void open(uid));}});
  onDestroy(()=>{dead=true;sequence++;editorSequence++;controller?.abort();});
- async function load(){controller?.abort();const request=new AbortController();controller=request;const current=++sequence;loading=true;error='';try{const [config,structure]=await Promise.all([loadModuleWorkspace(module.uid,request.signal),loadModuleSchema(module.uid,request.signal)]);if(dead||current!==sequence)return;configuration=config;savedSchema=structure;if(!selected)selected=config.layout.default_view;else if(!config.layout.views.some(v=>v.id===selected))selected=config.layout.default_view;}catch(e){if(!request.signal.aborted&&!dead)error=e instanceof Error?e.message:String(e);}finally{if(current===sequence)loading=false;}}
+ async function load(){
+  controller?.abort();
+  const request=new AbortController();controller=request;
+  const current=++sequence;
+  const uid=module.uid;
+  loading=true;error='';
+  try{
+   const [config,structure]=await Promise.all([loadModuleWorkspace(uid,request.signal),loadModuleSchema(uid,request.signal)]);
+   if(dead||current!==sequence)return;
+   configuration=config;
+   // A repeated live event can reload the same fields while a form is open.
+   // Keep its schema identity stable so local files stay queued.
+   const snapshot=JSON.stringify([uid,structure.viewer_access_level,structure.fields,structure.system_fields]);
+   if(snapshot!==schemaSnapshot){schemaSnapshot=snapshot;savedSchema=structure;}
+   if(!selected||!config.layout.views.some(v=>v.id===selected))selected=config.layout.default_view;
+  }catch(e){if(!request.signal.aborted&&!dead)error=e instanceof Error?e.message:String(e);}
+  finally{if(current===sequence)loading=false;}
+ }
  async function open(uid:string){const current=++editorSequence;error='';try{const result=await getRecord(uid,module.uid);if(!dead&&current===editorSequence){editor=result;editing=false;}}catch(e){if(!dead&&current===editorSequence)error=e instanceof Error?e.message:String(e);}}
  function close(){editorSequence++;editor=undefined;editing=false;if(openRecordUid)location.hash=`module/${encodeURIComponent(module.uid)}`;}
  function choose(view:ModuleView){selected=view.id;descriptionOpen=false;}
@@ -78,9 +104,12 @@
   {:else if active.kind==='overview'}<ModuleOverview moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='ledger'||active.kind==='inventory'}<ModuleBooks moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} initialTab={active.kind==='ledger'?'journals':'items'}/>
   {:else if active.kind==='queue'}<ModuleWorkQueue moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} description={active.description} onOpen={uid=>void open(uid)}/>
+  {:else if active.kind==='plan'}
+   <ModulePlan moduleUid={module.uid} view={active} revision={revision+recordRevision} preview={!!preview} imageOverride={preview?.planImage}
+    onOpen={(source,uid)=>{if(source===module.uid)void open(uid);else location.hash=`module/${encodeURIComponent(source)}?record=${encodeURIComponent(uid)}`;}}/>
   {:else if active.kind==='form'}
    {#if !canCreate}<p class="notice">Your account can view this module. Ask its administrator for permission to create a {module.singular_name.toLocaleLowerCase()}.</p>{/if}
-  {:else}<ModuleCollection moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} {canAttachments} onOpen={uid=>void open(uid)}/>{/if}
+  {:else}<ModuleCollection moduleUid={module.uid} view={active} {fields} recordSections={layout.sections} revision={revision+recordRevision} {canAttachments} onOpen={uid=>void open(uid)}/>{/if}
  </div>
  {/key}
  {#if canCreate&&schema}

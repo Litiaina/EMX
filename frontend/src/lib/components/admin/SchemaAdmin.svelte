@@ -339,7 +339,7 @@
 {#if schema&&section==='summaries'}<ColumnSummariesAdmin fields={schema.fields} moduleName={selectedModule?.name || 'Module'} onSaved={refresh} />{/if}
 {#if schema&&section==='rules'}<FormRulesAdmin fields={schema.fields} moduleName={selectedModule?.name||'Module'} onConfigure={field=>void configureRules(field)}/>{/if}
 {#if schema&&section==='workflow'}{#key selectedModuleUid}<WorkflowAdmin moduleUid={selectedModuleUid} moduleName={selectedModule.name} fields={schema.fields} bind:dirty={workflowDirty}/>{/key}{/if}
-{#if schema&&section==='notifications'}{#key selectedModuleUid}<ModuleNotificationsAdmin moduleUid={selectedModuleUid} moduleName={selectedModule.name} bind:dirty={notificationDirty}/>{/key}{/if}
+{#if schema&&section==='notifications'}{#key selectedModuleUid}<ModuleNotificationsAdmin moduleUid={selectedModuleUid} moduleName={selectedModule.name} fields={schema.fields} bind:dirty={notificationDirty}/>{/key}{/if}
 {#if schema&&section==='books'}{#key selectedModuleUid}<BooksSettings moduleUid={selectedModuleUid} moduleName={selectedModule.name} bind:dirty={booksDirty}/>{/key}{/if}
 {#if schema&&section==='views'}{#key selectedModuleUid}<ModuleViewsAdmin module={selectedModule} {schema} {session} bind:dirty={viewsDirty}/>{/key}{/if}
 <div class="admin-grid module-fields-grid">

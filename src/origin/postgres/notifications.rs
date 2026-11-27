@@ -48,6 +48,10 @@ fn visible(alias: &str) -> String {
       SELECT FROM mx_workspace.records r JOIN mx_workspace.modules m ON m.uid=r.module_uid
       WHERE r.uid={alias}.target_uid AND r.module_uid={alias}.module_uid AND r.deleted_at IS NULL
       AND ($2=0 OR coalesce(m.config->>'record_visibility','module')='module' OR r.creator_uid=$1)
+      AND (NOT ({alias}.data ? 'status_field_uid') OR EXISTS(
+        SELECT FROM mx_workspace.fields f WHERE f.uid={alias}.data->>'status_field_uid'
+          AND f.module_uid=r.module_uid AND f.active AND f.field_type='select'
+          AND coalesce(f.config->>'access_scope','module')='module'))
       AND (NOT ({alias}.data ? 'attachment_field_uid') OR EXISTS(
         SELECT FROM mx_workspace.fields f WHERE f.uid={alias}.data->>'attachment_field_uid'
           AND f.module_uid=r.module_uid AND ($2=0 OR coalesce(f.config->>'access_scope','module')='module'
@@ -364,6 +368,7 @@ impl Database {
                        WHEN 'replies' THEN n.kind IN ('record.reply','mention.record')
                        WHEN 'mentions' THEN n.kind LIKE 'mention.%'
                        WHEN 'assignments' THEN n.kind='record.assigned'
+                       WHEN 'statuses' THEN n.kind='record.status.changed'
                        WHEN 'approvals' THEN n.kind LIKE 'workflow.%'
                        WHEN 'messages' THEN n.kind LIKE 'message.%'
                        ELSE $9 IS NULL END)

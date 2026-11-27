@@ -97,7 +97,8 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         admission(&mut tx, claims, module, "read").await?;
-        let cfg = layout(&mut tx, module).await?;
+        let mut cfg = layout(&mut tx, module).await?;
+        super::plan_views::restrict_areas(&mut tx, claims, module, &mut cfg.layout).await?;
         tx.commit().await?;
         Ok(cfg)
     }
@@ -126,6 +127,7 @@ impl Database {
             &books(&mut tx, module).await?,
         )
         .map_err(Error::Validation)?;
+        super::plan_views::publish_images(&mut tx, claims, module, &request.layout).await?;
         let revision = request
             .revision
             .checked_add(1)

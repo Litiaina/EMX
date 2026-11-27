@@ -6,6 +6,9 @@ export interface ModuleNotificationPolicy {
   reply_assignee: boolean;
   assignment: boolean;
   decision_creator: boolean;
+  status_field?: string;
+  status_creator?: boolean;
+  status_assignee?: boolean;
   review_recipients: 'assigned'|'eligible'|'off';
 }
 export interface NotificationPolicyState {revision:number; policy:ModuleNotificationPolicy}

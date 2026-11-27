@@ -9,6 +9,9 @@
     deployment,
     error,
     busy,
+    loading,
+    ready,
+    onRetry,
     theme = $bindable(),
     accentColor = $bindable(),
     density = $bindable(),
@@ -30,6 +33,9 @@
     deployment: DeploymentConfig;
     error: string;
     busy: boolean;
+    loading: boolean;
+    ready: boolean;
+    onRetry: () => Promise<void>;
     theme: string;
     accentColor: string;
     density: string;
@@ -66,9 +72,14 @@
       <button class="icon-button" aria-label="Close" disabled={busy} onclick={onClose}><X size={19} /></button>
     </div>
 
-    {#if error}<div class="notice error">{error}</div>{/if}
+    {#if error}<div class="notice error" role="alert">{error}</div>{/if}
+    {#if loading}
+      <p role="status">Loading your preferences…</p>
+    {:else if !ready}
+      <button class="button" type="button" onclick={() => void onRetry()}>Retry loading preferences</button>
+    {:else}
 
-    <form class="form-stack" onsubmit={(event) => { event.preventDefault(); void onSave(); }}>
+    <form class="form-stack" inert={busy} aria-busy={busy} onsubmit={(event) => { event.preventDefault(); void onSave(); }}>
       <label>
         Theme
         <select bind:value={theme} onchange={() => onThemeChange(theme)}>
@@ -107,6 +118,7 @@
         <button class="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save preferences'}</button>
       </div>
     </form>
+    {/if}
   </div>
 </div>
 

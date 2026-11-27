@@ -6,7 +6,13 @@ use crate::{
     api::{live::publish_live_event, workflows::SaveConfiguration, workspace_views::Configuration},
     middleware::auth::{Claims, auth},
 };
-use axum::{Json, Router, extract::Path, http::StatusCode, response::Response, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Path, Query},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    routing::get,
+};
 use serde_json::json;
 async fn get_layout(
     WorkspaceDatabase(db): WorkspaceDatabase,
@@ -64,6 +70,30 @@ async fn put_process(
         Err(e) => failure(e),
     }
 }
+async fn plan_image(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path((module, view, version)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    match db.pin_plan_image(&claims, &module, &view, &version).await {
+        Ok((meta, object, pin)) => {
+            super::files::stream_pinned(db, meta, object, pin, headers, true).await
+        }
+        Err(error) => failure(error),
+    }
+}
+async fn plan_search(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path((module, view)): Path<(String, String)>,
+    Query(options): Query<crate::origin::postgres::plan_views::PlanQuery>,
+) -> Response {
+    match db.search_plan(&claims, &module, &view, options).await {
+        Ok(value) => reply(StatusCode::OK, value),
+        Err(error) => failure(error),
+    }
+}
 pub(crate) fn routes() -> Router {
     Router::new()
         .route(
@@ -73,6 +103,14 @@ pub(crate) fn routes() -> Router {
         .route(
             "/mx/v1/modules/{module}/workflow",
             get(get_process).put(put_process),
+        )
+        .route(
+            "/mx/v1/modules/{module}/workspace/plan/{view}/image/{version}",
+            get(plan_image),
+        )
+        .route(
+            "/mx/v1/modules/{module}/workspace/plan/{view}/records",
+            get(plan_search),
         )
         .layer(axum::middleware::from_fn(auth))
 }

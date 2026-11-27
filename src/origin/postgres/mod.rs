@@ -45,6 +45,7 @@ pub(crate) mod modules;
 mod notification_tests;
 pub(crate) mod notifications;
 mod payloads;
+pub(crate) mod plan_views;
 pub(crate) mod record_activity;
 mod record_history;
 mod record_lifecycle;
@@ -270,6 +271,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
         27,
         include_str!("migrations/0027_personal_record_notifications.sql"),
     ),
+    (28, include_str!("migrations/0028_plan_images.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

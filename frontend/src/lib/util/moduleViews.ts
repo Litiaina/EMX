@@ -1,7 +1,7 @@
 import type {FieldDefinition,JsonValue,MxRecord} from '../api/domain';
 import type {ModuleLayout,ModuleView,ModuleViewKind,RecordSection} from '../api/moduleViews';
 import {optionLabel} from './formRules';
-export const viewNames:Record<ModuleViewKind,string>={records:'Records',board:'Pipeline board',cards:'Cards / directory',overview:'Operations overview',documents:'Document library',ledger:'Accounting workspace',inventory:'Inventory workspace',form:'Request form',queue:'Approval queue'};
+export const viewNames:Record<ModuleViewKind,string>={records:'Records',board:'Pipeline board',cards:'Cards / directory',overview:'Operations overview',documents:'Document library',ledger:'Accounting workspace',inventory:'Inventory workspace',form:'Request form',queue:'Approval queue',plan:'Layout',profiles:'Record profiles'};
 export function moduleView(id:string,kind:ModuleViewKind,name=viewNames[kind]):ModuleView{return{id,kind,name,title_field:'',fields:[],summary_fields:[],description:''};}
 export type LayoutPreset='crm'|'erp'|'accounting'|'inventory'|'dms'|'information'|'leave';
 export function presetLayout(kind:LayoutPreset):ModuleLayout{
@@ -11,13 +11,13 @@ export function presetLayout(kind:LayoutPreset):ModuleLayout{
   accounting:[['ledger','Accounting'],['overview','Overview'],['records','Source records']],
   inventory:[['inventory','Stock'],['overview','Operations'],['records','Requests']],
   dms:[['documents','Documents'],['cards','Register'],['records','All records']],
-  information:[['records','Records'],['cards','Directory'],['overview','Overview']],
+  information:[['profiles','Record profiles'],['records','Records'],['overview','Overview']],
   leave:[['form','New request'],['queue','Approvals'],['records','Request history']]
  };
  const views=kinds[kind].map(([type,name],i)=>moduleView(`view-${i+1}`,type,name));
  return{default_view:views[0].id,views,sections:[]};
 }
-export function recordFieldText(record:MxRecord,key:string,fields:FieldDefinition[]):string{
+export function recordFieldText(record:Pick<MxRecord,'values'|'relationships'|'restricted_fields'>,key:string,fields:FieldDefinition[]):string{
  if(record.restricted_fields?.includes(key))return'Restricted';
  const relationship=record.relationships?.[key];
  if(relationship)return relationship.restricted?'Restricted':relationship.items.map(item=>item.label).join(' · ')||'—';

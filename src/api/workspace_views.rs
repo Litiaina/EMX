@@ -34,6 +34,75 @@ pub(crate) struct View {
     pub summary_fields: Vec<String>,
     #[serde(default)]
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plan {
+    pub image: PlanImage,
+    pub source_module_uid: String,
+    pub relationship_field: String,
+    pub title_field: String,
+    pub search_fields: Vec<String>,
+    pub detail_fields: Vec<String>,
+    pub areas: Vec<PlanArea>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub status_field: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_statuses: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanImage {
+    pub item_uid: String,
+    pub version_uid: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanArea {
+    pub location_uid: String,
+    pub label: String,
+    pub points: Vec<[u16; 2]>,
+}
+impl Plan {
+    fn validate(&self) -> bool {
+        let valid_keys = |keys: &[String], max: usize| {
+            keys.len() <= max
+                && keys.iter().all(|key| text(key, 100))
+                && keys.iter().collect::<BTreeSet<_>>().len() == keys.len()
+        };
+        let mut locations = BTreeSet::new();
+        uuid::Uuid::parse_str(&self.image.item_uid).is_ok()
+            && uuid::Uuid::parse_str(&self.image.version_uid).is_ok()
+            && uuid::Uuid::parse_str(&self.source_module_uid).is_ok()
+            && text(&self.title_field, 100)
+            && (self.relationship_field.is_empty() || text(&self.relationship_field, 100))
+            && (1..=1024).contains(&self.areas.len())
+            && valid_keys(&self.search_fields, 8)
+            && valid_keys(&self.detail_fields, 8)
+            && (self.status_field.is_empty() || text(&self.status_field, 100))
+            && valid_keys(&self.active_statuses, 32)
+            && (!self.status_field.is_empty() || self.active_statuses.is_empty())
+            && self.areas.iter().all(|area| {
+                uuid::Uuid::parse_str(&area.location_uid).is_ok()
+                    && locations.insert(&area.location_uid)
+                    && text(&area.label, 80)
+                    && (3..=32).contains(&area.points.len())
+                    && area.points.iter().all(|p| p[0] <= 10_000 && p[1] <= 10_000)
+                    && area.points.iter().collect::<BTreeSet<_>>().len() == area.points.len()
+                    && area
+                        .points
+                        .iter()
+                        .zip(area.points.iter().cycle().skip(1))
+                        .map(|(a, b)| {
+                            i64::from(a[0]) * i64::from(b[1]) - i64::from(a[1]) * i64::from(b[0])
+                        })
+                        .sum::<i64>()
+                        .abs()
+                        >= 100
+            })
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -184,8 +253,19 @@ pub(crate) fn validate_catalog(
                 | "inventory"
                 | "form"
                 | "queue"
+                | "plan"
+                | "profiles"
         ) {
             return Err(fail("INVALID", "Choose a supported workspace view type."));
+        }
+        if view.kind == "plan" && !view.plan.as_ref().is_some_and(Plan::validate) {
+            return Err(format!(
+                "{}: select a plan image, a title field and valid areas with distinct locations.",
+                view.name
+            ));
+        }
+        if view.kind != "plan" && view.plan.is_some() {
+            return Err("Plan settings belong to a Layout view.".into());
         }
         let field_limit = if view.kind == "records" { 100 } else { 8 };
         if view.fields.len() > field_limit || view.summary_fields.len() > 4 {
@@ -390,6 +470,7 @@ mod tests {
                 fields: vec![],
                 summary_fields: vec![],
                 description: String::new(),
+                plan: None,
             }],
             sections: vec![],
         }

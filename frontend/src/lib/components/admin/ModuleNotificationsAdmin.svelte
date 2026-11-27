@@ -1,8 +1,9 @@
 <script lang="ts">
   import {onDestroy,onMount} from 'svelte';
+  import type {FieldDefinition} from '../../api/domain';
   import {loadModuleNotificationPolicy,saveModuleNotificationPolicy,type NotificationPolicyState} from '../../api/recordActivity';
 
-  let {moduleUid,moduleName,dirty=$bindable(false)}:{moduleUid:string;moduleName:string;dirty?:boolean}=$props();
+  let {moduleUid,moduleName,fields,dirty=$bindable(false)}:{moduleUid:string;moduleName:string;fields:FieldDefinition[];dirty?:boolean}=$props();
   let settings=$state<NotificationPolicyState|null>(null);
   let baseline=$state('');
   let busy=$state(false);
@@ -54,6 +55,25 @@
       <fieldset disabled={busy}>
         <legend>Someone assigns a record</legend>
         <label><input type="checkbox" bind:checked={settings.policy.assignment}/> The person receiving the assignment</label>
+      </fieldset>
+      <fieldset disabled={busy}>
+        <legend>A record changes status</legend>
+        <label class="review-choice">Status field
+          <select value={settings.policy.status_field || ''} onchange={event=>{
+            if(!settings)return;
+            settings.policy.status_field=event.currentTarget.value;
+            if(!settings.policy.status_field){settings.policy.status_creator=false;settings.policy.status_assignee=false;}
+          }}>
+            <option value="">Turn off status notifications</option>
+            {#each fields.filter(field=>field.active&&field.field_type==='select'&&(field.config.access_scope||'module')==='module') as field (field.uid)}
+              <option value={field.key}>{field.label}</option>
+            {/each}
+          </select>
+        </label>
+        {#if settings.policy.status_field}
+          <label><input type="checkbox" bind:checked={settings.policy.status_creator}/> The person who created the record</label>
+          <label><input type="checkbox" bind:checked={settings.policy.status_assignee}/> The person assigned to the record</label>
+        {/if}
       </fieldset>
       <fieldset disabled={busy}>
         <legend>Someone takes an approval action</legend>

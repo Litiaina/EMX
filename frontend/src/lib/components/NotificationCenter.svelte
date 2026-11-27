@@ -100,7 +100,7 @@
         <summary>Filters</summary>
         <div>
           <label>Module<select bind:value={module}><option value="">All modules</option>{#each modules as item (item.uid)}<option value={item.uid}>{item.name}</option>{/each}</select></label>
-          <label>Type<select bind:value={category}><option value="">All types</option><option value="replies">Record replies</option><option value="assignments">Assignments</option><option value="approvals">Approvals</option><option value="mentions">Mentions</option><option value="messages">Messages</option></select></label>
+          <label>Type<select bind:value={category}><option value="">All types</option><option value="replies">Record replies</option><option value="assignments">Assignments</option><option value="statuses">Status changes</option><option value="approvals">Approvals</option><option value="mentions">Mentions</option><option value="messages">Messages</option></select></label>
           <label>From<input type="date" bind:value={start}/></label>
           <label>Through<input type="date" bind:value={end}/></label>
           <label class="checkbox"><input type="checkbox" bind:checked={unreadOnly}/>Unread only</label>

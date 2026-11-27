@@ -1,0 +1,414 @@
+use super::{
+    Database, Error, Result, accounts::read_actor, configuration::layout, modules::can, query,
+    schema,
+};
+use crate::{
+    api::{
+        mx::{calculated, privacy, schema::FieldDefinition},
+        workspace_views::{Layout, Plan},
+    },
+    middleware::auth::Claims,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx_core::{row::Row, transaction::Transaction, types::Json};
+use sqlx_postgres::Postgres;
+use std::collections::HashSet;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+pub(crate) struct PlanQuery {
+    q: Option<String>,
+    area: Option<String>,
+    after_record: Option<String>,
+    after_area: Option<String>,
+}
+
+fn keys(plan: &Plan) -> Vec<&str> {
+    std::iter::once(plan.title_field.as_str())
+        .chain(plan.search_fields.iter().map(String::as_str))
+        .chain(plan.detail_fields.iter().map(String::as_str))
+        .collect()
+}
+
+fn usable(field: &FieldDefinition, fields: &[FieldDefinition]) -> bool {
+    field.active
+        && field.config["access_scope"].as_str().unwrap_or("module") == "module"
+        && !matches!(
+            field.field_type.as_str(),
+            "attachments" | "relationship" | "lookup" | "rollup"
+        )
+        && !calculated::live(field, fields)
+}
+
+async fn plan_fields(
+    tx: &mut Transaction<'_, Postgres>,
+    module: &str,
+    plan: &Plan,
+) -> Result<(Vec<FieldDefinition>, Option<String>)> {
+    let fields = schema::fields(tx, &plan.source_module_uid, true).await?;
+    // Apply the same transitive formula privacy as the record editor. A
+    // shared plan can only use values every authorized record viewer can see.
+    let restricted = privacy::restricted(&fields, false, 3);
+    if keys(plan).iter().any(|key| {
+        !fields.iter().any(|f| {
+            f.key == *key
+                && usable(f, &fields)
+                && !restricted.contains(&f.key)
+                && (!plan.search_fields.contains(&f.key) || f.searchable)
+        })
+    }) {
+        return Err(Error::Validation(
+            "Layout fields must be active and visible to the module. Enable search on each field you want to search.".into(),
+        ));
+    }
+    if !plan.status_field.is_empty() {
+        let status = fields
+            .iter()
+            .find(|field| {
+                field.key == plan.status_field
+                    && field.field_type == "select"
+                    && usable(field, &fields)
+                    && !restricted.contains(&field.key)
+            })
+            .ok_or_else(|| {
+                Error::Validation(
+                    "Choose an active, module-visible Select field for the area status.".into(),
+                )
+            })?;
+        if plan.active_statuses.iter().any(|value| {
+            !status.config["options"]
+                .as_array()
+                .is_some_and(|options| options.iter().any(|option| option.as_str() == Some(value)))
+        }) {
+            return Err(Error::Validation(
+                "Every counted status must be an option on the selected field.".into(),
+            ));
+        }
+    }
+    let relationship = if plan.relationship_field.is_empty() && module == plan.source_module_uid {
+        None
+    } else {
+        Some(fields.iter().find(|f| f.active && f.key == plan.relationship_field
+            && f.field_type == "relationship" && f.config["target_module_uid"] == module
+            && f.config["access_scope"].as_str().unwrap_or("module") == "module")
+            .ok_or_else(|| Error::Validation("Choose a module-visible relationship that points to this module's locations.".into()))?
+            .uid.clone())
+    };
+    Ok((fields, relationship))
+}
+
+async fn visible_locations(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    plan: &Plan,
+) -> Result<HashSet<String>> {
+    let ids = plan
+        .areas
+        .iter()
+        .map(|a| a.location_uid.as_str())
+        .collect::<Vec<_>>();
+    query(
+        "SELECT r.uid FROM mx_workspace.records r JOIN mx_workspace.modules m ON m.uid=r.module_uid
+         WHERE r.module_uid=$1 AND r.uid=ANY($2) AND r.deleted_at IS NULL
+           AND ($3=0 OR coalesce(m.config->>'record_visibility','module')='module' OR r.creator_uid=$4)",
+    )
+    .bind(module)
+    .bind(ids)
+    .bind(claims.access_level)
+    .bind(&claims.uid)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|r| Ok(r.try_get("uid")?))
+    .collect()
+}
+
+pub(super) async fn restrict_areas(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    layout: &mut Layout,
+) -> Result<()> {
+    if claims.access_level == 0
+        || !layout.views.iter().any(|view| view.plan.is_some())
+        || can(tx, claims, module, "configure").await?
+    {
+        return Ok(());
+    }
+    for plan in layout
+        .views
+        .iter_mut()
+        .filter_map(|view| view.plan.as_mut())
+    {
+        let allowed = visible_locations(tx, claims, module, plan).await?;
+        plan.areas
+            .retain(|area| allowed.contains(&area.location_uid));
+        // Source Drive identities are needed only in Administration.
+        plan.image.item_uid.clear();
+    }
+    Ok(())
+}
+
+pub(super) async fn publish_images(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    layout: &Layout,
+) -> Result<()> {
+    let mut retained = Vec::new();
+    for plan in layout.views.iter().filter_map(|view| view.plan.as_ref()) {
+        if !can(tx, claims, &plan.source_module_uid, "read").await? {
+            return Err(Error::Validation(
+                "You must be able to read the Layout's record source.".into(),
+            ));
+        }
+        plan_fields(tx, module, plan).await?;
+        if visible_locations(tx, claims, module, plan).await?.len() != plan.areas.len() {
+            return Err(Error::Validation(
+                "Every area must point to a current location record in this module.".into(),
+            ));
+        }
+        let existing = query(
+            "SELECT item_uid FROM mx_workspace.plan_images WHERE module_uid=$1 AND version_uid=$2",
+        )
+        .bind(module)
+        .bind(&plan.image.version_uid)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(row) = existing {
+            if row.try_get::<String, _>("item_uid")? != plan.image.item_uid {
+                return Err(Error::Validation(
+                    "The plan image does not match the selected version.".into(),
+                ));
+            }
+        } else {
+            // An administrator can publish an owned Drive version. Take a row
+            // share lock until the new retention reference commits.
+            let row = query(
+                "SELECT v.object_uid,v.file_name,v.mime_type,v.total_bytes
+                 FROM mx_workspace.drive_versions v JOIN mx_origin.objects o ON o.uid=v.object_uid
+                 WHERE v.item_uid=$1 AND v.uid=$2 AND mx_workspace.drive_role(v.item_uid,$3)='owner'
+                   AND o.state='ready' AND v.mime_type IN ('image/png','image/jpeg','image/webp')
+                   AND v.total_bytes BETWEEN 1 AND 20971520 FOR SHARE OF v,o",
+            )
+            .bind(&plan.image.item_uid)
+            .bind(&plan.image.version_uid)
+            .bind(&claims.uid)
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(|| {
+                Error::Validation(
+                    "Upload a PNG, JPEG or WebP plan up to 20 MiB from your account.".into(),
+                )
+            })?;
+            query("INSERT INTO mx_workspace.plan_images VALUES($1,$2,$3,$4,$5,$6,$7)")
+                .bind(module)
+                .bind(&plan.image.version_uid)
+                .bind(&plan.image.item_uid)
+                .bind(row.try_get::<Uuid, _>("object_uid")?)
+                .bind(row.try_get::<String, _>("file_name")?)
+                .bind(row.try_get::<String, _>("mime_type")?)
+                .bind(row.try_get::<i64, _>("total_bytes")?)
+                .execute(&mut **tx)
+                .await?;
+        }
+        retained.push(plan.image.version_uid.as_str());
+    }
+    query("DELETE FROM mx_workspace.plan_images WHERE module_uid=$1 AND NOT(version_uid=ANY($2))")
+        .bind(module)
+        .bind(retained)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn readable_plan(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    module: &str,
+    view: &str,
+) -> Result<Plan> {
+    read_actor(tx, claims).await?;
+    if !can(tx, claims, module, "read").await? {
+        return Err(Error::Forbidden);
+    }
+    layout(tx, module)
+        .await?
+        .layout
+        .views
+        .into_iter()
+        .find(|candidate| candidate.id == view && candidate.kind == "plan")
+        .and_then(|candidate| candidate.plan)
+        .ok_or(Error::NotFound)
+}
+
+impl Database {
+    pub(crate) async fn pin_plan_image(
+        &self,
+        claims: &Claims,
+        module: &str,
+        view: &str,
+        version: &str,
+    ) -> Result<(Value, Uuid, Uuid)> {
+        self.require_ready()?;
+        let mut tx = self.pool.begin().await?;
+        let plan = readable_plan(&mut tx, claims, module, view).await?;
+        if plan.image.version_uid != version {
+            return Err(Error::NotFound);
+        }
+        let row = query("SELECT * FROM mx_workspace.plan_images WHERE module_uid=$1 AND version_uid=$2 FOR SHARE")
+            .bind(module).bind(version).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound)?;
+        let object: Uuid = row.try_get("object_uid")?;
+        let pin = Uuid::new_v4();
+        query("INSERT INTO mx_origin.retention_pins VALUES($1,$2,'reader')")
+            .bind(pin)
+            .bind(object)
+            .execute(&mut *tx)
+            .await?;
+        let metadata = json!({"file_name":row.try_get::<String,_>("file_name")?,
+            "mime_type":row.try_get::<String,_>("mime_type")?, "size":row.try_get::<i64,_>("total_bytes")?});
+        tx.commit().await?;
+        Ok((metadata, object, pin))
+    }
+
+    pub(crate) async fn search_plan(
+        &self,
+        claims: &Claims,
+        module: &str,
+        view: &str,
+        options: PlanQuery,
+    ) -> Result<Value> {
+        self.require_ready()?;
+        let mut tx = self.pool.begin().await?;
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let plan = readable_plan(&mut tx, claims, module, view).await?;
+        if !can(&mut tx, claims, &plan.source_module_uid, "read").await? {
+            return Err(Error::Forbidden);
+        }
+        let (fields, relationship) = plan_fields(&mut tx, module, &plan).await?;
+        let allowed = visible_locations(&mut tx, claims, module, &plan).await?;
+        let (locations, labels): (Vec<&str>, Vec<&str>) = plan
+            .areas
+            .iter()
+            .filter(|area| {
+                allowed.contains(&area.location_uid)
+                    && options
+                        .area
+                        .as_deref()
+                        .is_none_or(|filter| filter == area.location_uid)
+            })
+            .map(|a| (a.location_uid.as_str(), a.label.as_str()))
+            .unzip();
+        for uid in [
+            options.area.as_deref(),
+            options.after_record.as_deref(),
+            options.after_area.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if Uuid::parse_str(uid).is_err() {
+                return Err(Error::Validation(
+                    "Invalid layout area or result cursor.".into(),
+                ));
+            }
+        }
+        if options.after_record.is_some() != options.after_area.is_some() {
+            return Err(Error::Validation("Invalid layout result cursor.".into()));
+        }
+        let search = options
+            .q
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(150)
+            .collect::<String>()
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_");
+        let title = fields
+            .iter()
+            .find(|field| field.key == plan.title_field)
+            .ok_or(Error::Identity)?;
+        let searchable = fields
+            .iter()
+            .filter(|field| {
+                plan.search_fields.contains(&field.key)
+                    || (field.uid == title.uid && field.searchable)
+            })
+            .map(|f| f.uid.as_str())
+            .collect::<Vec<_>>();
+        let status_field = fields.iter().find(|f| f.key == plan.status_field);
+        let row = query(
+            "WITH areas AS (SELECT uid,label FROM unnest($1::text[],$2::text[]) AS a(uid,label)),
+             matches AS (
+                SELECT a.uid AS area_uid,a.uid AS record_uid,a.label FROM areas a WHERE $3::text IS NULL
+                UNION ALL
+                SELECT a.uid,l.source_uid,a.label FROM areas a JOIN mx_workspace.record_links l
+                  ON l.target_uid=a.uid AND l.field_uid=$3
+             ), visible AS (
+                 SELECT a.area_uid,r.uid,a.label,sv.value#>>'{}' AS status
+                 FROM matches a JOIN mx_workspace.records r ON r.uid=a.record_uid AND r.module_uid=$4
+                 JOIN mx_workspace.modules m ON m.uid=r.module_uid
+                 LEFT JOIN mx_workspace.record_values sv ON sv.record_uid=r.uid AND sv.field_uid=$13
+                 WHERE r.deleted_at IS NULL
+                   AND ($6=0 OR coalesce(m.config->>'record_visibility','module')='module' OR r.creator_uid=$7)
+                   AND (a.label ILIKE $8 ESCAPE '!' OR EXISTS(
+                     SELECT 1 FROM mx_workspace.record_values v WHERE v.record_uid=r.uid
+                         AND v.field_uid=ANY($9) AND v.value#>>'{}' ILIKE $8 ESCAPE '!'))
+             ), page AS (
+                 SELECT a.area_uid,a.uid AS record_uid,coalesce(title.value#>>'{}',a.label) AS title,a.status,
+                   coalesce((SELECT jsonb_object_agg(f.key,v.value) FROM mx_workspace.record_values v
+                     JOIN mx_workspace.fields f ON f.uid=v.field_uid
+                     WHERE v.record_uid=a.uid AND f.module_uid=$4 AND f.active AND f.key=ANY($10)), '{}'::jsonb) AS details
+                 FROM (SELECT * FROM visible WHERE (uid,area_uid)>($11,$12) ORDER BY uid,area_uid LIMIT 41) a
+                 LEFT JOIN mx_workspace.record_values title ON title.record_uid=a.uid AND title.field_uid=$5
+             ), counts AS (
+                 SELECT status,count(DISTINCT uid) AS count FROM visible GROUP BY status
+             )
+             SELECT coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY record_uid,area_uid) FROM page),'[]'::jsonb) AS items,
+               coalesce((SELECT jsonb_agg(to_jsonb(counts) ORDER BY status NULLS LAST) FROM counts),'[]'::jsonb) AS counts",
+        )
+        .bind(locations).bind(labels).bind(relationship).bind(&plan.source_module_uid)
+        .bind(&title.uid).bind(claims.access_level).bind(&claims.uid)
+        .bind(format!("%{search}%")).bind(searchable).bind(&plan.detail_fields)
+        .bind(options.after_record.unwrap_or_default()).bind(options.after_area.unwrap_or_default())
+        .bind(status_field.map(|field| field.uid.as_str())).fetch_one(&mut *tx).await?;
+        let mut items: Vec<Value> = row.try_get::<Json<Vec<Value>>, _>("items")?.0;
+        let has_more = items.len() > 40;
+        items.truncate(40);
+        let counts = row.try_get::<Json<Vec<Value>>, _>("counts")?.0;
+        let total: i64 = counts
+            .iter()
+            .filter_map(|count| count["count"].as_i64())
+            .sum();
+        let active: i64 = counts
+            .iter()
+            .filter(|count| {
+                count["status"]
+                    .as_str()
+                    .is_some_and(|status| plan.active_statuses.iter().any(|value| value == status))
+            })
+            .filter_map(|count| count["count"].as_i64())
+            .sum();
+        let detail_fields = plan
+            .detail_fields
+            .iter()
+            .filter_map(|key| fields.iter().find(|field| &field.key == key))
+            .collect::<Vec<_>>();
+        let next = items
+            .last()
+            .filter(|_| has_more)
+            .map(|item| json!({"after_record":item["record_uid"],"after_area":item["area_uid"]}));
+        let payload = json!({"module_uid":plan.source_module_uid,"items":items,"detail_fields":detail_fields,"next":next,
+            "summary":{"total":total,"active":active,"counts":if status_field.is_some(){counts}else{vec![]}},
+            "status_field":status_field});
+        tx.commit().await?;
+        Ok(payload)
+    }
+}

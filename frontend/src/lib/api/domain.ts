@@ -238,6 +238,7 @@ export interface NotificationPreferences {
   record_created: boolean | null;
   record_updated: boolean | null;
   record_assigned: boolean | null;
+  record_status?: boolean | null;
   record_replies?: boolean | null;
   attachment_received: boolean | null;
   workflow_changes: boolean | null;
@@ -258,7 +259,8 @@ export interface NotificationSoundInfo {
 
 export type ColumnTone = 'auto' | 'slate' | 'blue' | 'green' | 'amber' | 'violet' | 'rose' | 'red' | 'teal';
 export interface ColumnPresentation { style: 'text' | 'badge'; tone: ColumnTone }
-export interface ModuleReadingPreferences { bold_fields: string[]; columns?: Record<string, ColumnPresentation> }
+export type RecordReadingLayout = 'table' | 'form';
+export interface ModuleReadingPreferences { bold_fields: string[]; columns?: Record<string, ColumnPresentation>; layout?: RecordReadingLayout }
 export type ModuleReadingMap = Record<string, ModuleReadingPreferences>;
 
 export interface UserPreferences {

@@ -62,6 +62,33 @@ async fn archive_check(tx: &mut Transaction<'_, Postgres>, uid: &str) -> Result<
     ) {
         blockers.push(ArchiveBlocker{kind:"workspace".into(),module_uid:module_uid.clone(),module_name:module_name.clone(),field_uid:None,field_label:Some("Views & layout".into()),field_key:None,field_type:None,reason,resolution:"Open Views & layout in this module. Replace or remove the field from its views and record sections, then save.".into(),section:"views".into(),count:None});
     }
+    let plans = query(
+        "SELECT m.uid,m.name,v.value->>'name' AS view_name
+         FROM mx_workspace.module_workspaces w JOIN mx_workspace.modules m ON m.uid=w.module_uid AND m.active
+         CROSS JOIN LATERAL jsonb_array_elements(w.layout->'views') v
+         WHERE v.value->'plan'->>'source_module_uid'=$1
+           AND (v.value->'plan'->>'title_field'=$2 OR v.value->'plan'->>'relationship_field'=$2 OR v.value->'plan'->>'status_field'=$2
+             OR v.value->'plan'->'search_fields' ? $2 OR v.value->'plan'->'detail_fields' ? $2)
+         ORDER BY m.name COLLATE \"C\",m.uid,v.value->>'name'",
+    )
+    .bind(&module_uid).bind(&field.key).fetch_all(&mut **tx).await?;
+    for plan in plans {
+        let name: String = plan.try_get("view_name")?;
+        blockers.push(ArchiveBlocker {
+            kind: "workspace".into(),
+            module_uid: plan.try_get("uid")?,
+            module_name: plan.try_get("name")?,
+            field_uid: None,
+            field_label: Some(name.clone()),
+            field_key: None,
+            field_type: None,
+            reason: format!("{} is used by the {} plan.", field.label, name),
+            resolution:
+                "Open Views & layout in the location module, replace this field, then save.".into(),
+            section: "views".into(),
+            count: None,
+        });
+    }
     for reason in workflows::definition_dependencies(
         &configuration::workflow(tx, &module_uid).await?.definition,
         &field.key,

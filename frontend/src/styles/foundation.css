@@ -146,8 +146,6 @@
   .clickable-row:hover td { background: color-mix(in srgb, var(--primary) 4.5%, var(--surface)); }
 
   .overlay, .collaboration-modal-backdrop { background: rgba(17, 19, 23, .48); backdrop-filter: blur(2px); }
-  /* Async process/file panels must not move the record's header under a click. */
-  .record-editor-overlay { align-items: start; }
   .dialog { border: 1px solid var(--line); border-radius: .7rem; background: var(--surface-raised); box-shadow: var(--shadow-dialog); }
   .dialog-head { border-color: var(--line); }
   .dialog-actions { border-color: var(--line); background: var(--surface-raised); }

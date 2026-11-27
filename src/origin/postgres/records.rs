@@ -648,6 +648,18 @@ impl Database {
                 .await?;
             }
         }
+        super::record_activity::status_changed(
+            &mut tx,
+            claims,
+            module,
+            uid,
+            &creator,
+            next_revision,
+            &fields,
+            &current,
+            &next,
+        )
+        .await?;
         activity(&mut tx, claims, module, uid, "record.updated").await?;
         tx.commit().await?;
         Ok(SaveRecord::Saved {
@@ -718,6 +730,18 @@ impl Database {
             )
             .await?;
         }
+        super::record_activity::status_changed(
+            &mut tx,
+            claims,
+            module,
+            uid,
+            &creator,
+            next_revision,
+            &fields,
+            &current,
+            &next,
+        )
+        .await?;
         activity(&mut tx, claims, module, uid, "record.updated").await?;
         tx.commit().await?;
         Ok(SaveRecord::Saved {

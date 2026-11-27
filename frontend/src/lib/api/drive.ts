@@ -8,7 +8,7 @@ export interface DriveItem {
   uid: string; owner_uid: string; parent_uid: string | null; name: string; kind: 'file' | 'folder'; revision: number;
   mime_type: string; size: number; created_at: number; updated_at: number; trashed_at: number | null;
   permission: 'owner' | 'editor' | 'viewer' | 'guest'; starred: boolean;
-  original_file_name?: string;
+  original_file_name?: string; current_version_uid?: string | null;
 }
 export type DriveSort = 'modified_desc' | 'modified_asc' | 'name_asc' | 'name_desc';
 export interface DriveListOptions { limit?: number; sort?: DriveSort; kind?: '' | 'file' | 'folder' }

@@ -1,0 +1,346 @@
+// Requires a fresh loopback preview using disposable PostgreSQL and N1 storage.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { chromium, firefox, request } from 'playwright';
+
+assert.equal(process.env.MX_ORIGIN_LAYOUT_TEST_CONFIRM, 'empty-local-preview');
+const origin = new URL(process.env.MX_ORIGIN_LAYOUT_TEST_URL);
+assert.equal(origin.protocol, 'https:');
+assert.equal(origin.hostname, '127.0.0.1');
+const credentials = await readFile(process.env.MX_ORIGIN_LAYOUT_TEST_ENV, 'utf8');
+const setup = credentials.match(/^AUTH_KEYS=(\S+)$/m)?.[1];
+assert.ok(setup);
+const api = await request.newContext({ baseURL:origin.href, ignoreHTTPSErrors:true });
+const accounts = {};
+const password = randomUUID()+'! disposable example';
+const email = role => `${role}@layout.test.invalid`;
+const base = module => `/mx/v1/modules/${module.uid}`;
+const run = async (path, { actor, method='GET', status=200, data } = {}) => {
+  const token = accounts[actor]?.access_token || actor;
+  const response = await api.fetch(path, { method,data,headers:token?{Authorization:'Bearer '+token}:{} });
+  assert.equal(response.status(), status, `${method} ${path}: ${response.status() >= 400 ? await response.text() : ''}`);
+  return response;
+};
+const json = async (path, options) => (await run(path, options)).json();
+const field = (module,key,label,type,config={}) => json(`/mx/v1/admin/modules/${module.uid}/fields`, {
+  actor:'admin',method:'POST',status:201,data:{key,label,field_type:type,searchable:type==='text',config},
+});
+const record = (module,actor,values) => json(base(module)+'/records', {
+  actor,method:'POST',status:201,data:{values,operation_uid:randomUUID()},
+});
+
+function twoPagePdf() {
+  const stream = (gray, drawing) => {
+    const content = `${gray} G ${drawing} S\n`;
+    return `<< /Length ${content.length} >>\nstream\n${content}endstream`;
+  };
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 240] /Contents 5 0 R /Resources << >> >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 260] /Contents 6 0 R /Resources << >> >>',
+    stream('0', '20 20 310 190 re'),
+    stream('0', '25 25 360 200 re 210 25 m 210 225 l 25 125 m 385 125 l'),
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object,i)=>{const start=pdf.length;pdf+=`${i+1} 0 obj\n${object}\nendobj\n`;return start;});
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length+1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10,'0')} 00000 n \n`;
+  return Buffer.from(pdf+`trailer\n<< /Size ${objects.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+let browser, page;
+try {
+  assert.equal((await json('/mx/v1/auth/bootstrap/status')).setup_required,true,'Refusing a populated workspace');
+  for (const [role,access_level] of [['admin',0],['staff',2],['map-only',3]]) {
+    await run(role==='admin'?'/mx/v1/auth/create':'/mx/v1/user/create', {
+      actor:role==='admin'?setup:'admin',method:'POST',status:201,data:{email:email(role),name:role,password,access_level},
+    });
+    accounts[role]=await json('/mx/v1/auth/authenticate',{method:'POST',data:{email:email(role),password}});
+  }
+  const make=async(name,config={}) => (await json('/mx/v1/admin/modules',{actor:'admin',method:'POST',status:201,data:{name,singular_name:name,config}})).module;
+  const site=await make('Location register');
+  const people=await make('People register',{record_visibility:'creator'});
+  await field(site,'code','Plot code','text');
+  await field(people,'name','Full name','text');
+  const reference=await field(people,'note','Reference','text');
+  await field(people,'status','Entry status','select',{options:['Active','Pending','Closed']});
+  const attachment=await field(people,'files','Supporting documents','attachments');
+  await field(people,'secret','Private note','text',{access_scope:'administrators'});
+  await field(people,'combined','Combined note','formula',{result_type:'text',parts:['name','secret'],separator:' ',access_scope:'administrators'});
+  await field(people,'location','Plot location','relationship',{target_module_uid:site.uid,label_field:'code'});
+  for (const role of ['staff','map-only']) {
+    const path=`/mx/v1/admin/accounts/${accounts[role].uid}/modules`;
+    const {revision}=await json(path,{actor:'admin'});
+    const grants=[site,...(role==='staff'?[people]:[])].map(module=>({
+      module_uid:module.uid,can_read:true,can_create:module===people,can_update:false,
+      can_report:false,can_attachments:false,can_configure:false,can_delete:false,
+    }));
+    await run(path,{actor:'admin',method:'PUT',data:{revision,grants}});
+  }
+  const first=await record(site,'admin',{code:'B-14'});
+  const second=await record(site,'admin',{code:'C-02'});
+  const visible=await record(people,'staff',{name:'Elena Sample',note:'REFERENCE-778',location:first.uid,status:'Active'});
+  const privateRecord=await record(people,'admin',{name:'Private Sample',secret:'CONFIDENTIAL-339',location:first.uid,status:'Pending'});
+  await record(people,'admin',{name:'Elena Sample',note:'Different matched area',location:second.uid});
+
+  const policyPath=base(people)+'/notification-policy';
+  const policy=await json(policyPath,{actor:'admin'});
+  await run(policyPath,{actor:'admin',method:'PUT',data:{...policy,policy:{...policy.policy,status_field:'status',status_creator:true}}});
+  const uploaded=await api.post(`/mx/v1/records/${visible.uid}/attachments/fields/${attachment.uid}`,{
+    headers:{Authorization:'Bearer '+accounts.admin.access_token},
+    multipart:{base_revision:String(visible.revision),operation_uid:randomUUID(),files:{
+      name:'Example permit.pdf',mimeType:'application/pdf',buffer:twoPagePdf()
+    }},
+  });
+  assert.ok(uploaded.ok(),await uploaded.text());
+  const profilePath=base(people)+'/workspace';
+  const existing=await json(profilePath,{actor:'admin'});
+  await run(profilePath,{actor:'admin',method:'PUT',data:{revision:existing.revision,layout:{
+    default_view:'profiles',views:[{id:'profiles',name:'Record profiles',kind:'profiles',title_field:'name',fields:[],summary_fields:[],description:''}],
+    sections:[{name:'Contact and status',fields:['name','note','status','location']}]
+  }}});
+  const engine=process.env.MX_ORIGIN_LAYOUT_TEST_BROWSER || 'chromium';
+  const type={chromium,firefox}[engine];
+  assert.ok(type);
+  browser=await type.launch({headless:true,executablePath:process.env.MX_ORIGIN_LAYOUT_TEST_EXECUTABLE||type.executablePath()});
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900},reducedMotion:'reduce'});
+  page=await context.newPage();
+  const browserErrors=[];
+  page.on('pageerror',error=>browserErrors.push(error.message));
+  await page.goto(origin.href,{waitUntil:'commit'});
+  await page.getByLabel('Email',{exact:true}).fill(email('admin'));
+  await page.getByLabel('Password',{exact:true}).fill(password);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.locator('.sidebar').waitFor();
+  await page.goto(origin.href+`#admin?module=${site.uid}`);
+  await page.getByRole('button',{name:'Open Views & layout',exact:true}).click();
+  const builder=page.getByRole('region',{name:'Module layout builder'});
+  await builder.getByRole('button',{name:/^Find records on a plan/}).click();
+  await builder.getByRole('button',{name:'Next: choose what to show',exact:true}).click();
+  await builder.getByLabel('Choose a plan file').setInputFiles({name:'Example site plan.pdf',mimeType:'application/pdf',buffer:twoPagePdf()});
+  await builder.getByLabel('PDF page (of 2)',{exact:true}).fill('2');
+  await builder.getByRole('button',{name:'Upload plan',exact:true}).click();
+  const editor=builder.getByRole('group',{name:'Areas and locations',exact:true});
+  await editor.getByRole('img',{name:'Site blueprint'}).waitFor();
+  assert.equal(await editor.getByRole('img',{name:'Site blueprint'}).evaluate(image=> image.naturalWidth > image.naturalHeight),true);
+  async function area(label, location, corners) {
+    await editor.getByRole('button',{name:'Draw an area',exact:true}).click();
+    const drawing=editor.locator('.draw-surface');
+    for (const [x,y] of corners) await drawing.click({position:{x,y}});
+    await editor.getByLabel('Area label',{exact:true}).fill(label);
+    await editor.getByLabel('Location record',{exact:true}).selectOption(location);
+    await editor.getByRole('button',{name:'Add area',exact:true}).click();
+  }
+  await area('Block B · B-14',first.uid,[[20,20],[90,20],[90,80],[20,80]]);
+  await area('Block C · C-02',second.uid,[[110,20],[195,20],[195,78],[110,78]]);
+  await builder.getByLabel('Record source',{exact:true}).selectOption(people.uid);
+  await builder.getByLabel('Relationship to the location',{exact:true}).selectOption('location');
+  await builder.getByLabel('Record title',{exact:true}).selectOption('name');
+  await builder.getByLabel('Area status field',{exact:true}).selectOption('status');
+  await builder.getByText('Statuses to count as active',{exact:true}).click();
+  await builder.getByRole('checkbox',{name:'Active',exact:true}).check();
+  await builder.getByText('Search fields',{exact:true}).click();
+  await builder.getByRole('checkbox',{name:'Reference',exact:true}).check();
+  await builder.getByText('Search fields',{exact:true}).click();
+  await builder.getByText('Details shown on click',{exact:true}).click();
+  await builder.getByRole('checkbox',{name:'Reference',exact:true}).check();
+  await builder.getByRole('button',{name:'Next: preview & save',exact:true}).click();
+  await builder.getByRole('button',{name:'Save workspace layout',exact:true}).click();
+  await builder.getByText('Workspace saved for Location register.',{exact:true}).waitFor();
+
+  const workspace=base(site)+'/workspace';
+  const config=await json(workspace,{actor:'admin'});
+  const view=config.layout.views[0];
+  assert.equal(view.plan.areas.length,2);
+  const path=workspace+`/plan/${view.id}`;
+  const imagePath=path+`/image/${view.plan.image.version_uid}`;
+  const file=await run(imagePath,{actor:'map-only'});
+  assert.equal(file.headers()['content-type'],'image/png');
+  assert.match(file.headers()['content-disposition'],/page%202\.png/);
+  const bytes=await file.body();
+  assert.ok(bytes.length>100);
+  assert.equal((await api.get(imagePath)).ok(),false);
+  await run(path+'/records?q=Elena',{actor:'map-only',status:403});
+  assert.equal((await json(path+'/records?q=ELENA',{actor:'admin'})).items.length,2);
+  const staffResults=await json(path+'/records?q=sample',{actor:'staff'});
+  assert.deepEqual(staffResults.items.map(item=>item.record_uid),[visible.uid]);
+  assert.ok(!JSON.stringify(staffResults).includes(privateRecord.uid));
+  assert.deepEqual((await json(path+'/records?q=CONFIDENTIAL-339',{actor:'admin'})).items,[]);
+  const areaPath=path+`/records?area=${first.uid}`;
+  const adminArea=await json(areaPath,{actor:'admin'});
+  assert.equal(adminArea.items.length,2);
+  assert.deepEqual(adminArea.summary,{total:2,active:1,counts:[{status:'Active',count:1},{status:'Pending',count:1}]});
+  assert.deepEqual((await json(areaPath,{actor:'staff'})).summary,{total:1,active:1,counts:[{status:'Active',count:1}]});
+  assert.equal((await json(path+'/records?q=reference-778',{actor:'staff'})).items[0].area_uid,first.uid);
+  const archive=await json(`/mx/v1/admin/schema/fields/${reference.uid}/archive-check`,{actor:'admin'});
+  assert.equal(archive.can_archive,false);
+  assert.ok(archive.blockers.some(blocker=>blocker.module_uid===site.uid && blocker.section==='views'));
+  const invalid=structuredClone(config);
+  invalid.layout.views[0].plan.detail_fields.push('secret');
+  await run(workspace,{actor:'admin',method:'PUT',data:invalid,status:400});
+  invalid.layout.views[0].plan.detail_fields=['combined'];
+  await run(workspace,{actor:'admin',method:'PUT',data:invalid,status:400});
+  const invalidArea=structuredClone(config);
+  invalidArea.layout.views[0].plan.areas[0].points[0]=[10001,0];
+  await run(workspace,{actor:'admin',method:'PUT',data:invalidArea,status:400});
+  const stale=structuredClone(config);
+  stale.revision--;
+  await run(workspace,{actor:'admin',method:'PUT',data:stale,status:409});
+
+  // Removing the original Drive copy must leave the published image intact.
+  const itemPath=`/mx/v1/drive/items/${view.plan.image.item_uid}`;
+  const asset=await json(itemPath,{actor:'admin'});
+  await run(itemPath,{actor:'admin',method:'PATCH',data:{action:'trash',base_revision:asset.revision}});
+  const purge=await api.delete(itemPath,{headers:{Authorization:'Bearer '+accounts.admin.access_token}});
+  assert.ok(purge.ok(),await purge.text());
+  assert.deepEqual(await (await run(imagePath,{actor:'staff'})).body(),bytes);
+  await page.goto(origin.href+`#module/${site.uid}`);
+  const map=page.getByRole('region',{name:'Layout',exact:true});
+  const viewport=map.getByRole('region',{name:'Scrollable plan'});
+  await viewport.getByRole('img',{name:'Site blueprint'}).waitFor();
+  await page.waitForFunction(()=>{
+    const map=document.querySelector('main .plan-viewport');
+    const image=map?.querySelector('img');
+    return image?.naturalWidth && map.scrollWidth<=map.clientWidth+1 && map.scrollHeight<=map.clientHeight+1;
+  });
+  await map.getByRole('searchbox',{name:'Find a record or area'}).fill('reference-778');
+  await map.getByText('REFERENCE-778',{exact:true}).waitFor();
+  assert.equal(await map.locator('polygon.selected').getAttribute('data-area'),first.uid);
+  await map.getByRole('button',{name:'Zoom in',exact:true}).click();
+  await map.getByRole('combobox',{name:'Go to an area'}).selectOption(first.uid);
+  await map.getByText('Private Sample',{exact:true}).waitFor();
+  await map.getByRole('button',{name:'Open record',exact:true}).first().click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('region',{name:'Contact and status'}).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:'Reset changes',exact:true}).count(),0);
+  assert.match(page.url(),new RegExp('/'+people.uid+'\\?record='));
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await page.goto(origin.href+`#module/${people.uid}`);
+  await page.getByRole('button',{name:'Elena Sample 1 attachment'}).click();
+  await page.getByRole('button',{name:'Preview Example permit.pdf',exact:true}).click();
+  await page.locator('iframe[title="Preview of Example permit.pdf"]').waitFor();
+  await page.getByRole('button',{name:'Close preview',exact:true}).click();
+  assert.equal(await page.locator('.profile-body').evaluate(el=>el.clientWidth>el.closest('.profile-grid').clientWidth*.9),true);
+  await page.setViewportSize({width:390,height:840});
+  await page.getByRole('region',{name:'Contact and status'}).waitFor();
+  assert.equal(await page.locator('.profile-body').evaluate(el=>el.scrollWidth <= el.clientWidth+1),true);
+  assert.equal(await page.locator('.profile-body').getByText('REFERENCE-778',{exact:true}).count(),1);
+
+  const staff=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1100,height:900}});
+  const staffPage=await staff.newPage();
+  await staffPage.goto(origin.href,{waitUntil:'commit'});
+  await staffPage.getByLabel('Email',{exact:true}).fill(email('staff'));
+  await staffPage.getByLabel('Password',{exact:true}).fill(password);
+  await staffPage.getByRole('button',{name:'Sign in',exact:true}).click();
+  await staffPage.locator('.sidebar').waitFor();
+  await staffPage.getByText('Live',{exact:true}).waitFor();
+  await staffPage.goto(origin.href+`#module/${site.uid}`);
+  const staffMap=staffPage.getByRole('region',{name:'Layout',exact:true});
+  await staffMap.getByRole('combobox',{name:'Go to an area'}).selectOption(first.uid);
+  const counts=staffMap.locator('[aria-label="Area counts"]');
+  await counts.getByText('Active records',{exact:true}).waitFor();
+  assert.equal(await counts.locator('div').filter({hasText:'Active records'}).locator('dd').textContent(),'1');
+  assert.equal(await staffMap.getByText('Private Sample',{exact:true}).count(),0);
+  const recordPath=base(people)+`/records/${visible.uid}`;
+  const saved=await json(recordPath,{actor:'admin'});
+  const changed=await json(recordPath,{actor:'admin',method:'PATCH',data:{base_revision:saved.revision,changes:{status:'Closed'}}});
+  await counts.getByText('Closed',{exact:true}).waitFor();
+  assert.equal(await counts.locator('div').filter({hasText:'Active records'}).locator('dd').textContent(),'0');
+  await run(recordPath,{actor:'admin',method:'PATCH',data:{base_revision:changed.revision,changes:{status:'Closed'}}});
+  await staffPage.goto(origin.href+'#dashboard?inbox=1');
+  await staffPage.getByText('Record status changed',{exact:true}).first().waitFor();
+  const notices=await json('/mx/v1/notifications?category=statuses',{actor:'staff'});
+  assert.equal(notices.notifications.length,1);
+  assert.match(notices.notifications[0].body,/Closed/);
+  assert.equal((await json('/mx/v1/notifications?category=statuses',{actor:'admin'})).notifications.length,0);
+  const wide=await make('Wide information register');
+  await field(wide,'name','Full name','text');
+  const wideValues={};
+  for(let index=1;index<=21;index++) {
+    const key='detail_'+index;
+    await json(`/mx/v1/admin/modules/${wide.uid}/fields`,{
+      actor:'admin',method:'POST',status:201,data:{key,label:'Detail '+index,
+        field_type:index===21?'long_text':'text',table_visible:false,config:{}}
+    });
+    wideValues[key]=index===21?'Last field · '+('Full notes and supporting details. '.repeat(35)):'Detail value '+index;
+  }
+  for(let index=1;index<=24;index++) await record(wide,'admin',{name:'Fixture record '+index});
+  await record(wide,'admin',{...wideValues,name:'Wide example'});
+  await record(wide,'admin',{...wideValues,name:'Another example'});
+  await page.setViewportSize({width:1280,height:900});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const readUrl=origin.href+`#module/${wide.uid}`;
+  await page.goto(readUrl);
+  await page.getByRole('table',{name:'Wide information register',exact:true}).getByText('Wide example',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Reading settings',exact:true}).click();
+  const settings=page.getByRole('dialog',{name:'Reading settings',exact:true});
+  await settings.getByRole('radio',{name:/Form view/}).check();
+  await settings.getByRole('button',{name:'Save my reading settings',exact:true}).click();
+  const reader=page.getByRole('region',{name:'Form view',exact:true});
+  await reader.getByRole('heading',{name:'Another example',exact:true}).waitFor();
+  assert.equal(await reader.locator('.detail-item').count(),22,'the form shows every field including those hidden in the table');
+  await reader.getByText(/^Last field/).waitFor();
+  assert.equal(await page.locator('.records-table').count(),0);
+  await page.evaluate(()=>{
+    window.observedReaderMotion=false;
+    const start=Element.prototype.animate;
+    Element.prototype.animate=function(...args) {
+      if(this.matches('.reader-sheet'))window.observedReaderMotion=true;
+      return start.apply(this,args);
+    };
+  });
+  await reader.getByRole('button',{name:'Next record',exact:true}).click();
+  await reader.getByRole('heading',{name:'Wide example',exact:true}).waitFor();
+  await page.waitForFunction(()=>window.observedReaderMotion);
+  await reader.getByRole('button',{name:'Open details',exact:true}).click();
+  const recordDialog=page.getByRole('dialog',{name:'Wide example',exact:true});
+  await recordDialog.waitFor();
+  await page.waitForFunction(()=>{
+    const dialog=document.querySelector('.record-dialog');
+    if(!dialog)return false;
+    const rect=dialog.getBoundingClientRect();
+    return Math.abs((rect.top+rect.bottom)/2-innerHeight/2)<2&&Math.abs((rect.left+rect.right)/2-innerWidth/2)<2;
+  });
+  await page.keyboard.press('Escape');
+  await recordDialog.waitFor({state:'hidden'});
+  await page.setViewportSize({width:390,height:840});
+  await reader.getByText(/^Last field/).waitFor();
+  assert.ok(await reader.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await reader.getByRole('button',{name:'Open details',exact:true}).click();
+  await recordDialog.waitFor();
+  const geometry=await recordDialog.evaluate(el=>{
+    const body=el.querySelector('.record-dialog-body');
+    const heading=el.querySelector('.dialog-head');
+    const before=heading.getBoundingClientRect().top;
+    body.scrollTop=body.scrollHeight;
+    return {headerFixed:heading.getBoundingClientRect().top===before,vertical:body.scrollHeight>body.clientHeight,horizontal:body.scrollWidth>body.clientWidth+1};
+  });
+  assert.deepEqual(geometry,{headerFixed:true,vertical:true,horizontal:false});
+  await page.keyboard.press('Escape');
+  await page.reload({waitUntil:'commit'});
+  await reader.getByText(/^Last field/).waitFor();
+  await page.getByRole('combobox',{name:'Rows',exact:true}).selectOption('25');
+  const picker=reader.getByLabel('Record',{exact:true});
+  await picker.locator('option').nth(24).waitFor({state:'attached'});
+  await picker.selectOption({index:24});
+  await reader.getByText('25 of 26',{exact:true}).waitFor();
+  await reader.getByRole('button',{name:'Next record',exact:true}).click();
+  await reader.getByText('26 of 26',{exact:true}).waitFor();
+  await reader.getByRole('button',{name:'Previous record',exact:true}).click();
+  await reader.getByText('25 of 26',{exact:true}).waitFor();
+  const preferences=await json('/mx/v1/account/preferences',{actor:'admin'});
+  assert.equal(preferences.preferences.module_reading[wide.uid].layout,'form');
+  assert.equal((await json('/mx/v1/account/preferences',{actor:'staff'})).preferences.module_reading[wide.uid],undefined);
+  assert.deepEqual(browserErrors,[]);
+  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field reading view, centered dialogs and motion passed`);
+} catch (error) {
+  if (page) console.error(await page.locator('main').ariaSnapshot().catch(()=>'Page unavailable'));
+  throw error;
+} finally {
+  await browser?.close();
+  await api.dispose();
+}

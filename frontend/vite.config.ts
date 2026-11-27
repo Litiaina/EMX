@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import officeManifest from './public/office/vendor/manifest.json' with { type: 'json' };
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { brotliDecompressSync, gzipSync } from 'node:zlib';
 
 export default defineConfig(({ mode }) => {
@@ -11,6 +11,16 @@ export default defineConfig(({ mode }) => {
   return {
     cacheDir: process.env.MX_TEST_CACHE_DIR || 'node_modules/.vite',
     plugins: [svelte(), {
+      name: 'mx-layout-pdf-assets',
+      async generateBundle() {
+        for (const folder of ['cmaps','standard_fonts','wasm','iccs']) {
+          const source = new URL(`./node_modules/pdfjs-dist/${folder}/`, import.meta.url);
+          for (const name of await readdir(source)) {
+            this.emitFile({type:'asset',fileName:`assets/layout-pdf/${folder}/${name}`,source:await readFile(new URL(name, source))});
+          }
+        }
+      }
+    }, {
       name: 'mx-office-offline-manifest',
       generateBundle: {
         // Vite's HTML hook removes inlined entry chunks. Collect assets after

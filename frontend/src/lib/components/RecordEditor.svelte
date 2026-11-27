@@ -1,12 +1,14 @@
 <script lang="ts">
   import { tick, onMount, onDestroy, untrack, getContext } from 'svelte';
   import { writable, type Writable } from 'svelte/store';
+  import { reduceMotion } from '../util/tabIndicator';
   import { fieldIsBold, moduleReadingContext } from '../util/readingPreferences';
   import type { ModuleReadingMap } from '../api/domain';
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import RecordWorkflow from './RecordWorkflow.svelte';
   import RecordDiscussion from './RecordDiscussion.svelte';
+  import RecordDetails from './RecordDetails.svelte';
   import ModuleBooks from './ModuleBooks.svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import DownloadIcon from '@lucide/svelte/icons/download';
@@ -62,6 +64,7 @@
   onDestroy(cancelRelationshipRequests);
   let original = $state<Record<string, JsonValue>>({});
   let pending = $state<Record<string, File[]>>({});
+  let attachmentDraft = '';
   let busy = $state(false);
   let error = $state('');
   let previewOpen = $state(false);
@@ -156,10 +159,23 @@
         restoredDraft = JSON.stringify(initial) !== JSON.stringify(base);
       }
     } catch { /* A malformed or unavailable session store should not block the editor. */ }
-    values = initialChanges?prepareForm(schema.fields.filter(f=>f.active),initial,initialChanges).values:initial;
+    const nextValues = initialChanges?prepareForm(schema.fields.filter(f=>f.active),initial,initialChanges).values:initial;
+    values = nextValues;
     createSubmission = restoredSubmission;
     original = cloneJson(base);
-    pending = {};
+    const scope = draftStorageKey();
+    const usableAttachments = canWrite && canAttachments && !previewOnly
+      ? schema.fields.filter(field => field.active && field.field_type==='attachments'
+        && (schema.viewer_access_level===0 || field.config.access_scope!=='administrators')
+        && !record?.restricted_fields?.includes(field.key) && fieldState(field,nextValues).visible)
+      : [];
+    // Refreshing the same draft must preserve its still-authorized files. An
+    // identity or permission change may never carry a file into another draft.
+    pending = attachmentDraft === scope
+      ? untrack(() => Object.fromEntries(usableAttachments.filter(field => pending[field.uid]?.length)
+          .map(field => [field.uid,pending[field.uid]])))
+      : {};
+    attachmentDraft = scope;
     persisted = null;
     workingRevision = restoredRevision;
     conflicts = [];
@@ -634,7 +650,7 @@
       link.href = url; link.download = entry.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
     } else if (current && entry.storedUid) await download(`/mx/v1/records/${encodeURIComponent(current.uid)}/attachments/${encodeURIComponent(entry.storedUid)}/download`, entry.name);
   }
-  function jumpToAttachments() { dialogElement?.querySelector<HTMLElement>('.attachment-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function jumpToAttachments() { dialogElement?.querySelector<HTMLElement>('.attachment-section')?.scrollIntoView({ behavior: reduceMotion() ? 'instant' : 'smooth', block: 'start' }); }
   function attemptClose() {
     if (driveCopying) { error = 'Wait for the Drive file to finish copying before closing.'; return; }
     if (busy) { error = 'Wait for the record save and attachment upload to finish.'; return; }
@@ -666,16 +682,23 @@
     <header class="inline-form-heading"><h2 id={titleId}>{formTitle}</h2>{#if formDescription}<p>{formDescription}</p>{/if}</header>
   {:else}
     <header class="dialog-head">
-      <div><p class="eyebrow">{current ? (canWrite ? 'Edit existing' : 'View existing') : 'Create new'}</p><h2 id={titleId}>{current ? `${canWrite ? 'Edit' : 'View'} ${recordLabel}` : `New ${recordLabel}`}</h2>{#if current}<p class="muted record-dialog-context">{canWrite ? 'Editing' : 'Viewing'} {recordIdentity(current)}</p>{/if}</div>
-      <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current && moduleUid && !canWrite}<button class="button small" type="button" aria-expanded={discussionOpen} onclick={()=>discussionOpen=!discussionOpen}>Discussion</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if fields.some((field) => field.field_type === 'attachments') || unassignedFiles.length}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
+      <div class="record-header-title">{#if current && !canWrite}<p class="eyebrow">{recordLabel}</p>{/if}<h2 id={titleId}>{current && !canWrite ? recordIdentity(current) : `${current ? 'Edit' : 'New'} ${recordLabel}`}</h2>{#if current && canWrite}<p class="muted record-dialog-context">{recordIdentity(current)}</p>{/if}</div>
+      <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current && moduleUid && !canWrite}<button class="button small" type="button" aria-expanded={discussionOpen} onclick={()=>discussionOpen=!discussionOpen}>Discussion</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if canAttachments && (fields.some(field => field.field_type === 'attachments' && states[field.key]?.visible) || unassignedFiles.length)}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
     </header>
   {/if}
+  <div class="record-dialog-body">
     {#if error}<div class="notice error" role="alert">{error}</div>{/if}
     {#if liveNotice}<div class="notice live-notice">{liveNotice}</div>{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<RecordWorkflow {moduleUid} recordUid={current.uid} recordRevision={workingRevision} liveRevision={workflowSignal} onReload={()=>refreshOpenRecord('Latest record values loaded. Review them before taking action.')} onChanged={onSaved} onSnapshot={async uid=>{await openHistory();try{selectedVersion=await getRecordVersion(current!.uid,uid,moduleUid);}catch(reason){historyError=reason instanceof Error?reason.message:String(reason);}}}/>{/key}{/if}
     {#if discussionOpen&&current&&moduleUid&&!canWrite}{#key current.uid}<RecordDiscussion {moduleUid} recordUid={current.uid} focusUid={focusReplyUid} {liveMessage}/>{/key}{/if}
     {#if current && moduleUid && !canWrite}{#key current.uid}<ModuleBooks {moduleUid} moduleName={recordLabel} revision={workflowSignal} source={{record_uid:current.uid,record_revision:workingRevision}}/>{/key}{/if}
     {#if conflicts.length}<section class="conflict-panel"><strong>Resolve concurrent changes</strong><p>Another user saved these fields after you opened the record.</p>{#each conflicts as conflict}<div class="conflict-row"><div><strong>{conflict.label}</strong><small>Latest: {String(conflict.current_value ?? 'Empty')} · Yours: {String(conflict.your_value ?? 'Empty')}</small></div><div class="inline-actions"><button class="button small" type="button" onclick={() => useLatest(conflict)}>Use latest</button><button class="button primary small" type="button" onclick={() => keepMine(conflict)}>Keep mine</button></div></div>{/each}</section>{/if}
+    {#if current && !canWrite}
+      <div class="record-reader">
+        <RecordDetails record={current} {fields} {moduleUid} sections={recordSections} {canAttachments} onPreview={file=>showPreview(file.uid)}/>
+        <RelatedRecords module={moduleUid || 'mx-default-records'} record={current.uid} />
+      </div>
+    {:else}
     <form class="record-form" novalidate onsubmit={submit}>
       {#if !fields.length}<div class="empty-state compact full"><strong>This deployment has no record fields yet.</strong><p>Open Administration → Record structure and add the first field.</p></div>{/if}
       {#each fields as definition}
@@ -735,6 +758,8 @@
         {#if canWrite}<button class="button primary" type="submit" disabled={busy || driveCopying || deletedRemotely || relationshipPending || relationshipFailed}>{relationshipPending ? 'Loading linked fields…' : driveCopying ? 'Copying Drive file…' : busy ? 'Saving and uploading…' : current ? `Update ${recordLabel}` : `Save ${recordLabel}`}</button>{/if}
       </footer>
     </form>
+    {/if}
+  </div>
 {/snippet}
 
 {#if driveAttachmentField}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => driveAttachmentField = null} />{/if}
@@ -772,6 +797,18 @@
 {/if}
 
 <style>
+  .record-editor-overlay{place-items:center;padding:clamp(.6rem,2.5vw,1.5rem)}
+  .record-editor-overlay>.record-dialog{display:flex;flex-direction:column;width:min(100%,64rem);max-height:calc(100dvh - clamp(1.2rem,5vw,3rem));min-height:0;padding:0;overflow:hidden;border-radius:var(--card-radius)}
+  .record-dialog>.dialog-head{flex:none;align-items:center;flex-wrap:wrap;margin:0;padding:clamp(.85rem,2vw,1.2rem);border-bottom:1px solid var(--line);background:var(--surface-raised)}
+  .record-dialog>.dialog-head .inline-actions{flex-wrap:wrap;min-width:0}
+  .record-dialog>.record-dialog-body{overflow:auto;overscroll-behavior:contain;min-height:0;min-width:0;padding:clamp(.8rem,2vw,1.2rem)}
+  .record-dialog .dialog-actions{position:static;margin:0;padding-top:.8rem;flex-wrap:wrap}
+  @media(max-width:520px){
+    .record-dialog>.dialog-head{gap:.55rem;align-items:flex-start}
+    .record-dialog>.dialog-head .inline-actions{justify-content:flex-start}
+  }
+  .record-reader{display:grid;gap:1rem;min-width:0}
+  .record-header-title{min-width:0;overflow-wrap:anywhere}
   .inline-record-form{width:min(100%,64rem);margin-inline:auto;padding:clamp(1rem,3vw,1.75rem);box-sizing:border-box;border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface)}
   .inline-form-heading{margin-bottom:1.15rem}.inline-form-heading h2{margin:0;font-size:1.25rem}.inline-form-heading p{margin:.4rem 0 0;color:var(--muted);white-space:pre-wrap}
   .inline-record-form .dialog-actions{flex-wrap:wrap}

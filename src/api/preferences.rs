@@ -17,6 +17,7 @@ pub struct NotificationPreferences {
     pub record_created: Option<bool>,
     pub record_updated: Option<bool>,
     pub record_assigned: Option<bool>,
+    pub record_status: Option<bool>,
     pub record_replies: Option<bool>,
     pub attachment_received: Option<bool>,
     pub workflow_changes: Option<bool>,
@@ -39,6 +40,7 @@ impl Default for NotificationPreferences {
             record_created: None,
             record_updated: None,
             record_assigned: None,
+            record_status: None,
             record_replies: None,
             attachment_received: None,
             workflow_changes: None,
@@ -54,8 +56,17 @@ impl Default for NotificationPreferences {
 #[serde(default, deny_unknown_fields)]
 pub struct ModuleReadingPreferences {
     pub bold_fields: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<RecordReadingLayout>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub columns: BTreeMap<String, ColumnPresentation>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordReadingLayout {
+    Table,
+    Form,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
