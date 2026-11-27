@@ -47,7 +47,6 @@ use crate::origin::workspace::storage_layout::{
 
 use crate::api::backup::{create_backup, download_backup, list_backups, verify_backup};
 use crate::api::modules::delete_module;
-use crate::api::search::global_search;
 use crate::origin::workspace::assets::{
     delete_notification_sound, get_notification_sound, get_notification_sound_info,
     upload_notification_sound,
@@ -80,6 +79,7 @@ use crate::origin::workspace::modules::{
 use crate::origin::workspace::notifications::{
     list_notifications, mark_all_notifications_read, mark_notification_read,
 };
+use crate::origin::workspace::search::global_search;
 use crate::origin::workspace::settings::{
     get_deployment_config, get_preferences, save_deployment_config, save_preferences,
 };

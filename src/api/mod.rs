@@ -19,7 +19,8 @@ pub mod preferences;
 pub mod query_handler;
 pub mod reports;
 pub mod route;
-pub mod search;
+#[cfg(test)]
+mod search;
 pub mod upload_limits;
 pub mod user;
 pub mod workflows;

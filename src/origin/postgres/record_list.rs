@@ -25,7 +25,7 @@ struct Cursor {
     id: i64,
     value: Value,
 }
-fn pattern(s: &str, mode: &str) -> String {
+pub(super) fn pattern(s: &str, mode: &str) -> String {
     let v = s.replace('!', "!!").replace('%', "!%").replace('_', "!_");
     match mode {
         "exact" => v,

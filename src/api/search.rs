@@ -1,24 +1,6 @@
-use axum::{
-    Json,
-    extract::Query,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
+use crate::api::lifecycle::ensure_record_lifecycle_schema;
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-
-use crate::{
-    api::lifecycle::ensure_record_lifecycle_schema,
-    db::connector::{SqliteDatabaseError, with_sql_connection},
-    middleware::auth::Claims,
-};
-
-#[derive(Debug, Deserialize)]
-pub struct GlobalSearchQuery {
-    pub q: String,
-    pub limit: Option<usize>,
-}
+use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 struct GlobalSearchResult {
@@ -30,10 +12,6 @@ struct GlobalSearchResult {
     color: String,
     label: String,
     context: String,
-}
-
-fn api_json(status: StatusCode, body: serde_json::Value) -> Response {
-    (status, Json(body)).into_response()
 }
 
 fn like_pattern(value: &str) -> String {
@@ -180,42 +158,6 @@ fn search_records(
             },
         )?
         .collect()
-}
-
-pub async fn global_search(claims: Claims, Query(query): Query<GlobalSearchQuery>) -> Response {
-    let value = query.q.trim().chars().take(200).collect::<String>();
-    if value.chars().count() < 2 {
-        return api_json(StatusCode::OK, json!({"results":[]}));
-    }
-    let access_level = claims.access_level;
-    let user_uid = claims.uid;
-    let limit = query.limit.unwrap_or(30).clamp(1, 50);
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<Vec<GlobalSearchResult>, SqliteDatabaseError> {
-            with_sql_connection(|connection| {
-                search_records(connection, &user_uid, access_level, &value, limit)
-            })
-        },
-    )
-    .await;
-
-    match result {
-        Ok(Ok(results)) => api_json(StatusCode::OK, json!({"results":results})),
-        Ok(Err(error)) => {
-            crate::report_error!(format!("{error}"), "search", "global_search()");
-            api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"global search failed"}),
-            )
-        }
-        Err(error) => {
-            crate::report_error!(format!("{error}"), "search", "global_search()");
-            api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"global search task failed"}),
-            )
-        }
-    }
 }
 
 #[cfg(test)]

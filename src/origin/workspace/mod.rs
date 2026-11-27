@@ -22,6 +22,7 @@ pub(crate) mod record_activity;
 pub(crate) mod records;
 pub(crate) mod relationships;
 pub(crate) mod schema;
+pub(crate) mod search;
 pub(crate) mod seminar;
 pub(crate) mod settings;
 pub(crate) mod storage_layout;
@@ -240,6 +241,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         _ => false,
     };
     let ported = dashboard_ported
+        || (path == "/mx/v1/search" && matches!(method, "GET" | "HEAD"))
         || record_ported
         || files_ported
         || drive_ported

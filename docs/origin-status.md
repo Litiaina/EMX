@@ -121,8 +121,10 @@ This is a partial business API port, not the complete database/storage swap.
 Native conversations, shared-file transfers and Drive now use PostgreSQL and
 N1 LINK, including resumable uploads, batches, Office versions, metadata copies,
 range reads and scoped sharing. See [Drive verification](origin-drive-verification.md).
-SQLite remains a compiled dependency because imports, global search and other
-inherited components still need porting, alongside exercised regression oracles.
+Workspace search uses PostgreSQL and checks module, record, field and attachment
+access before returning matches. SQLite remains a compiled dependency because
+imports and other inherited components still need porting, alongside exercised
+regression oracles.
 The existing named
 NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
 The [workspace verification report](origin-workspace-verification.md) separates
@@ -135,7 +137,7 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Porting remaining inherited SQLite business paths, global search, imports,
+- Porting remaining inherited SQLite business paths, including imports,
   backups and updater recovery to PostgreSQL without feature changes.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.

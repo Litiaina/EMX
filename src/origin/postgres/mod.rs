@@ -60,6 +60,7 @@ pub(crate) mod runtime;
 pub(crate) mod schema;
 #[cfg(test)]
 mod schema_tests;
+mod search;
 #[cfg(test)]
 mod seminar_tests;
 pub(crate) mod settings;

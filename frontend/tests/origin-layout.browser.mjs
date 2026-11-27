@@ -64,6 +64,7 @@ try {
   const site=await make('Location register');
   const people=await make('People register',{record_visibility:'creator'});
   await field(site,'code','Plot code','text');
+  await field(site,'internal','Internal reference','text',{access_scope:'administrators'});
   await field(people,'name','Full name','text');
   const reference=await field(people,'note','Reference','text');
   await field(people,'status','Entry status','select',{options:['Active','Pending','Closed']});
@@ -80,7 +81,7 @@ try {
     }));
     await run(path,{actor:'admin',method:'PUT',data:{revision,grants}});
   }
-  const first=await record(site,'admin',{code:'B-14'});
+  const first=await record(site,'admin',{code:'B-14',internal:'RESTRICTED%_519'});
   const second=await record(site,'admin',{code:'C-02'});
   const visible=await record(people,'staff',{name:'Elena Sample',note:'REFERENCE-778',location:first.uid,status:'Active'});
   const privateRecord=await record(people,'admin',{name:'Private Sample',secret:'CONFIDENTIAL-339',location:first.uid,status:'Pending'});
@@ -96,6 +97,20 @@ try {
     }},
   });
   assert.ok(uploaded.ok(),await uploaded.text());
+  const search = async (q,actor,limit=30) => (await json(
+    '/mx/v1/search?'+new URLSearchParams({q,limit:String(limit)}), {actor}
+  )).results;
+  assert.equal((await search('ELENA','admin')).length,2);
+  assert.equal((await search('elena','admin',1)).length,1);
+  assert.deepEqual((await search('ElEnA','staff')).map(result=>result.uid),[visible.uid]);
+  assert.deepEqual(await search('elena','map-only'),[]);
+  assert.deepEqual(await search('Private Sample','staff'),[]);
+  assert.deepEqual((await search('rEsTrIcTeD%_519','admin')).map(result=>result.uid),[first.uid]);
+  assert.deepEqual(await search('restricted%_519','map-only'),[]);
+  assert.deepEqual(await search('%_','staff'),[]);
+  assert.equal((await search('example PERMIT','admin'))[0]?.context,'File: Example permit.pdf');
+  assert.deepEqual(await search('Example permit','staff'),[]);
+  assert.equal((await api.get('/mx/v1/search?q=Elena')).ok(),false);
   const profilePath=base(people)+'/workspace';
   const existing=await json(profilePath,{actor:'admin'});
   await run(profilePath,{actor:'admin',method:'PUT',data:{revision:existing.revision,layout:{
@@ -115,6 +130,43 @@ try {
   await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.locator('.sidebar').waitFor();
+  await page.keyboard.press('Control+k');
+  const globalSearch=page.getByRole('combobox',{name:'Search all modules',exact:true});
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Search all modules');
+  const staleRequest = '**/mx/v1/search?q=stale-response&limit=30';
+  const {promise:releaseStale,resolve:allowStale}=Promise.withResolvers();
+  const {promise:staleSettled,resolve:markStaleSettled}=Promise.withResolvers();
+  await page.route(staleRequest,async route=>{
+    await releaseStale;
+    await route.fulfill({json:{results:[{uid:'old',label:'Superseded result'}]}}).catch(()=>{});
+    markStaleSettled();
+  });
+  const matches=page.getByRole('listbox',{name:'Workspace search results'});
+  const searchResult=matches.getByRole('option',{name:/Elena Sample.*REFERENCE-778/});
+  try {
+    const staleSeen=page.waitForRequest(request=>new URL(request.url()).searchParams.get('q')==='stale-response');
+    await globalSearch.fill('stale-response');
+    await staleSeen;
+    await globalSearch.fill('reference-778');
+    await searchResult.waitFor();
+  } finally {
+    allowStale();
+  }
+  await staleSettled;
+  assert.equal(await matches.getByRole('option').count(),1);
+  assert.equal(await searchResult.count(),1);
+  await globalSearch.press('ArrowDown');
+  assert.equal(await searchResult.getAttribute('aria-selected'),'true');
+  assert.equal(await globalSearch.getAttribute('aria-activedescendant'),await searchResult.getAttribute('id'));
+  await globalSearch.press('Escape');
+  await matches.waitFor({state:'hidden'});
+  await globalSearch.press('ArrowDown');
+  await searchResult.waitFor();
+  await globalSearch.press('ArrowDown');
+  await globalSearch.press('Enter');
+  await page.waitForURL(url=>url.hash.includes('record='+visible.uid));
+  await page.getByRole('dialog',{name:'Elena Sample',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
   await page.goto(origin.href+`#admin?module=${site.uid}`);
   await page.getByRole('button',{name:'Open Views & layout',exact:true}).click();
   const builder=page.getByRole('region',{name:'Module layout builder'});
@@ -378,7 +430,7 @@ try {
   assert.equal(preferences.preferences.module_reading[wide.uid].layout,'form');
   assert.equal((await json('/mx/v1/account/preferences',{actor:'staff'})).preferences.module_reading[wide.uid],undefined);
   assert.deepEqual(browserErrors,[]);
-  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling and centered dialogs passed`);
+  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling, centered dialogs and permission-scoped keyboard search passed`);
 } catch (error) {
   if (page) console.error(await page.locator('main').ariaSnapshot().catch(()=>'Page unavailable'));
   throw error;

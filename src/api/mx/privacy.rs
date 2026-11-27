@@ -52,6 +52,7 @@ pub(crate) fn record_sql(alias: &str, actor: &str, level: i64) -> String {
         literal(actor)
     )
 }
+#[cfg(test)]
 pub(crate) fn field_sql(field_alias: &str, record_alias: &str, actor: &str, level: i64) -> String {
     if level == 0 {
         return "1".into();
@@ -74,6 +75,7 @@ pub(crate) fn scope_sql(scope: &str, record: &str, actor: &str, level: i64) -> S
     }
     "0".into()
 }
+#[cfg(test)]
 pub(crate) fn attachment_sql(alias: &str, record_alias: &str, actor: &str, level: i64) -> String {
     if level == 0 {
         return "1".into();

@@ -157,8 +157,10 @@ export const markNotificationRead = (uid: string) =>
   apiJson<void>(`/mx/v1/notifications/${encodeURIComponent(uid)}/read`, { method: 'POST' });
 export const markAllNotificationsRead = () =>
   apiJson<{ response: string; updated: number }>('/mx/v1/notifications/read-all', { method: 'POST' });
-export const globalSearch = (q: string, limit = 30) =>
-  apiJson<{ results: GlobalSearchResult[] }>(`/mx/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+export const globalSearch = (q: string, limit = 30, signal?: AbortSignal) =>
+  apiJson<{ results: GlobalSearchResult[] }>(`/mx/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
+    signal, maxAttempts: 1, timeoutMs: 8_000,
+  });
 export const listChannels = () => apiJson<{ channels: CollaborationChannel[]; file_max_size_bytes?: number }>('/mx/v1/collaboration/channels');
 export const listCollaborationPeople = (q?: string, limit?: number) => {
   const params = new URLSearchParams();
