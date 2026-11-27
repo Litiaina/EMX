@@ -151,7 +151,7 @@ impl Database {
         let editing = office_format(item["original_file_name"].as_str().unwrap_or(""));
         if item["kind"] != "file" || editing.is_none() {
             return Err(Error::Validation(
-                "This file format is not supported by MX Office.".into(),
+                "This file format is not supported by EMX Office.".into(),
             ));
         }
         let version: String = raw(&mut tx, uid).await?.try_get("current_version_uid")?;

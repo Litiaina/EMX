@@ -41,6 +41,6 @@ export function officeOperationTimeout(command: string): number {
 }
 export function officeTimeoutMessage(command: string): string {
   if (command === 'open') return 'This document did not finish opening within 10 minutes. No changes were saved. Download the original, retry, or return to Drive.';
-  if (command === 'export') return 'The editor did not finish preparing your edited file within 10 minutes. MX has not confirmed a save. Keep this tab open; your edits may still be in the editor.';
+  if (command === 'export') return 'The editor did not finish preparing your edited file within 10 minutes. EMX has not confirmed a save. Keep this tab open; your edits may still be in the editor.';
   return 'The editor is not responding to this action. No save is confirmed by this message.';
 }

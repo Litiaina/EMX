@@ -1,6 +1,6 @@
-# MX Origin frontend
+# EMX frontend
 
-MX Origin's Svelte 5/TypeScript frontend is part of the same product as its Rust
+EMX's Svelte 5/TypeScript frontend is part of the same product as its Rust
 backend. **Target: 1.0.0, private development, unreleased.** Node.js 24+ is a
 build/test dependency, not a production application server.
 

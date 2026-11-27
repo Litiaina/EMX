@@ -68,7 +68,7 @@ describe('Office native file command boundary', () => {
     const oldFrame = frame.interceptor; const rootInterceptor = root.interceptor;
     open(); expect(releases).toEqual([oldFrame]); expect(root.interceptor).toBe(rootInterceptor);
   });
-  it('keeps Save routed to MX and disables publishing for read-only documents', async () => {
+  it('keeps Save routed to EMX and disables publishing for read-only documents', async () => {
     const { frame, messages, open } = await worker(); open(true);
     const url = { Complete: '.uno:Save' }; const dispatch = frame.interceptor!.queryDispatch(url, '', 0);
     let enabled = true;

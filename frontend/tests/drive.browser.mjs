@@ -239,7 +239,7 @@ try {
         };
         sessionStorage.setItem('mx_access_token', tokens.access_token); sessionStorage.setItem('mx_refresh_token', tokens.refresh_token);
       }, users[2]);
-      await page.goto(`https://127.0.0.1:${mx.port}/#drive`); await page.getByRole('heading', { name: 'MX Drive', exact: true }).waitFor();
+      await page.goto(`https://127.0.0.1:${mx.port}/#drive`); await page.getByRole('heading', { name: 'EMX Drive', exact: true }).waitFor();
       await page.getByRole('region',{name:'Drive storage',exact:true}).waitFor();
       await until(async()=>(await page.locator('.storage-summary').textContent()).includes('10.0 GB'),'Drive quota meter loaded');
       const authSnapshots=[];
@@ -287,7 +287,7 @@ try {
       }
       await page.getByRole('button', { name: 'New folder', exact: true }).click(); await page.getByRole('dialog', { name: 'New folder', exact: true }).getByLabel('Name', { exact: true }).fill(`UI ${engine}`); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: `More actions for UI ${engine}`, exact: true }).waitFor();
       const image = Buffer.from(await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48; const context = canvas.getContext('2d'); context.fillStyle = '#3768a6'; context.fillRect(0, 0, 64, 48); context.fillStyle = '#ffffff'; context.fillRect(12, 12, 40, 24); return canvas.toDataURL('image/png').split(',')[1]; }), 'base64');
-      await page.locator('.drive input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: `preview-${engine}.png`, mimeType: 'image/png', buffer: image }, { name: `notes-${engine}.txt`, mimeType: 'text/plain', buffer: Buffer.from('MX Drive preview text') }]);
+      await page.locator('.drive input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: `preview-${engine}.png`, mimeType: 'image/png', buffer: image }, { name: `notes-${engine}.txt`, mimeType: 'text/plain', buffer: Buffer.from('EMX Drive preview text') }]);
       await page.getByRole('button', { name: `Download preview-${engine}.png`, exact: true }).waitFor(); await until(async () => (await page.locator('.transfer').allTextContents()).every((text) => text.includes('Uploaded')), 'UI batch uploads');
       const folderName = `References-${engine}`; const directory = join(mx.directory, folderName); await mkdir(join(directory, 'nested'), { recursive: true }); await writeFile(join(directory, 'root.txt'), 'root'); await writeFile(join(directory, 'nested', 'one.txt'), 'one'); await writeFile(join(directory, 'nested', 'two.txt'), 'two');
       await page.locator('.drive input[webkitdirectory]').setInputFiles(directory);
@@ -333,8 +333,8 @@ try {
       await page.screenshot({path:join(mx.directory,`${engine}-drive-grid.png`),fullPage:true});
       await page.getByRole('button',{name:'Switch to list',exact:true}).click();
       await page.evaluate((uid) => location.hash = `collaboration?channel=${uid}`, channel.uid);
-      await page.locator('.composer-action').filter({ hasText: 'MX Drive' }).click();
-      await page.getByRole('dialog', { name: 'Choose from MX Drive', exact: true }).getByRole('button', { name: new RegExp(`notes-${engine}\\.txt`) }).click();
+      await page.locator('.composer-action').filter({ hasText: 'EMX Drive' }).click();
+      await page.getByRole('dialog', { name: 'Choose from EMX Drive', exact: true }).getByRole('button', { name: new RegExp(`notes-${engine}\\.txt`) }).click();
       await page.getByRole('button', { name: `Remove notes-${engine}.txt`, exact: true }).waitFor();
       const uploadBox=await panel.boundingBox(); const composerBox=await page.locator('.message-composer').boundingBox();
       assert.ok(uploadBox.y+uploadBox.height<composerBox.y,'Upload panel does not cover the collaboration composer');
@@ -344,9 +344,9 @@ try {
       const record = await call(`/mx/v1/modules/${moduleUid}/records`, users[2], 'POST', { operation_uid: randomUUID(), values: { title: `Reference ${engine}` } }, [201]);
       await page.evaluate(({ moduleUid, recordUid }) => location.hash = `module/${moduleUid}?record=${recordUid}`, { moduleUid, recordUid: record.uid });
       await page.getByRole('button', { name: 'Edit entry', exact: true }).click();
-      await page.getByRole('button', { name: 'Choose from MX Drive', exact: true }).click();
+      await page.getByRole('button', { name: 'Choose from EMX Drive', exact: true }).click();
       await page.route('**/mx/v1/drive/items/*/download', async (route) => { await new Promise((resolve) => setTimeout(resolve, 700)); await route.continue(); });
-      await page.getByRole('dialog', { name: 'Choose from MX Drive', exact: true }).getByRole('button', { name: new RegExp(`notes-${engine}\\.txt`) }).click();
+      await page.getByRole('dialog', { name: 'Choose from EMX Drive', exact: true }).getByRole('button', { name: new RegExp(`notes-${engine}\\.txt`) }).click();
       assert.equal(await page.locator('.record-form button[type=submit]').isDisabled(), true, 'Cannot save before the Drive copy arrives');
       await page.locator('.record-form').evaluate((form) => form.requestSubmit());
       await page.getByRole('button', { name: 'Update Entry', exact: true }).click();
@@ -359,7 +359,7 @@ try {
       await call(`${base}/items/${source.uid}`, users[2], 'PATCH', { action: 'trash', base_revision: source.revision });
       const recordCopy = await mx.api.get(`/mx/v1/records/${record.uid}/attachments/${attached.uid}/download`, { headers: headers(users[2]) });
       const chatCopy = await mx.api.get(`/mx/v1/collaboration/files/${sharedFile.uid}/download`, { headers: headers(users[3]) });
-      assert.equal(recordCopy.status(), 200); assert.equal(chatCopy.status(), 200); assert.equal(await recordCopy.text(), 'MX Drive preview text'); assert.equal(await chatCopy.text(), 'MX Drive preview text');
+      assert.equal(recordCopy.status(), 200); assert.equal(chatCopy.status(), 200); assert.equal(await recordCopy.text(), 'EMX Drive preview text'); assert.equal(await chatCopy.text(), 'EMX Drive preview text');
       const adminContext = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}}); const adminPage=await adminContext.newPage();
       await adminPage.addInitScript(tokens=>{sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},admin);
       await adminPage.goto(`https://127.0.0.1:${mx.port}/#admin`);

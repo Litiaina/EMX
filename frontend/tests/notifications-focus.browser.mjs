@@ -98,7 +98,7 @@ try{
     assert.ok((await diagnostics.innerText()).includes('browser rejected desktop delivery'),'Refocusing cannot replace a failure with Ready');
     assert.equal(await diagnostics.getByText('A test is queued.',{exact:false}).count(),0);
     assert.equal(await testButton.isEnabled(),true,'A completed rejected test can be retried');
-    await page.evaluate(()=>{window.__rejectDesktop=false;location.hash='drive';});await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+    await page.evaluate(()=>{window.__rejectDesktop=false;location.hash='drive';});await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
     await page.evaluate(()=>{location.hash='account';});await page.getByRole('heading',{name:'Notifications',exact:true}).waitFor();
     assert.ok((await diagnostics.innerText()).includes('browser rejected desktop delivery'),'Last account result survives switching modules');
     await page.screenshot({path:join(mx.directory,`${engine}-notification-settings.png`)});

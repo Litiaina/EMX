@@ -365,7 +365,7 @@ fn n1_secret() -> Result<String, MxOperationError> {
         .map(|value| value.trim().to_string())
         .map_err(|_| {
             MxOperationError::N1(
-                "N1_MX_ORIGIN_SECRET is missing from the MX Origin environment.".to_string(),
+                "N1_MX_ORIGIN_SECRET is missing from the EMX environment.".to_string(),
             )
         })
         .and_then(|value| {

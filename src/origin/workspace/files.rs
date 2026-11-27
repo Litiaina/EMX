@@ -83,7 +83,7 @@ pub(super) fn transfer_error(error: Error, operation: Option<Uuid>) -> Response 
             tracing::error!(sqlstate=%code,operation_uid=?operation,"Origin file publication was not confirmed; original operation retained");
             reply(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"response":"MX Origin could not confirm the file publication. Preserve and retry this same upload operation; do not assume the save succeeded.","operation_uid":operation}),
+                json!({"response":"EMX could not confirm the file publication. Preserve and retry this same upload operation; do not assume the save succeeded.","operation_uid":operation}),
             )
         }
         other => failure(other),

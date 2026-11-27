@@ -1,9 +1,9 @@
-# MX Origin implementation status
+# EMX implementation status
 
 [Documentation](README.md) · [Qualification gates](origin-qualification.md)
 
 **Status: private development, unreleased. Target version: 1.0.0.**
-No RC.1 or stable Origin release has been approved or published.
+No RC.1 or stable EMX release has been approved or published.
 See the [foundation verification report](origin-foundation-verification.md) for
 actual results and failures; it does not close the workspace qualification gates.
 The newer [PostgreSQL/setup verification](origin-postgres-verification.md) records
@@ -18,7 +18,7 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
 - Full original MX ancestry from `0899dcedaa26ab8990f4c4a228aa574e45181194`.
   Original release tags/notes are historical provenance.
 - Executable/package `litiaina-mx-origin`, independent configuration/secrets names,
-  Origin branding defaults, authentication-storage keys and update product/feed.
+  EMX branding defaults, authentication-storage keys and update product/feed.
 - Pinned N1 public native client/contract at
   `81a6cf6e93b7cd8f973b8dfa073260bc43be057a`.
   No N1 engine internals or M1 dependency; see
@@ -29,14 +29,14 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   multipart writes, finalization, streamed download and purge primitives.
 - Async PostgreSQL-only driver/pool with explicit verified TLS or local-only
   plaintext, session deadlines and sanitized error codes.
-- Transactional, checksum-verified federation schema migration with an Origin
+- Transactional, checksum-verified federation schema migration with an EMX
   product marker and refusal to modify unrelated populated databases.
 - PostgreSQL storage-node/pool registry; immutable per-operation placement;
   row-locked logical budgets; draining/offline state and verified endpoint changes.
 - Fenced upload claims, late-allocation observation journal, immutable part
   receipts, publication and retained references/pins with durable claimed purge jobs.
 - Explicit private-file schema preparation and separate runtime DML grants;
-  offline, journaled development preparation of PostgreSQL, Origin settings and
+  offline, journaled development preparation of PostgreSQL, EMX settings and
   an independent N1 pool. See [first setup](origin-first-deployment.md).
 - Ordered, checksummed workspace migrations for accounts/security, append-only
   audit, blank module configuration, account grants and personal/deployment settings.
@@ -115,7 +115,7 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   [feature verification](origin-files-workspace-verification.md) is not complete
   runtime/release qualification. SFTP and WebDAV are not implemented.
 - The prior SQLite catalogue is retained as a prototype/regression reference;
-  PostgreSQL is now the ONLY intended Origin runtime database, not a fallback.
+  PostgreSQL is now the ONLY intended EMX runtime database, not a fallback.
 
 This is a partial business API port, not the complete database/storage swap.
 Native conversations, shared-file transfers and Drive now use PostgreSQL and
@@ -126,7 +126,7 @@ access before returning matches. SQLite remains a compiled dependency because
 imports and other inherited components still need porting, alongside exercised
 regression oracles.
 The existing named
-NOA v1 adapter and its unit tests remain inherited source, not an Origin backend.
+NOA v1 adapter and its unit tests remain inherited source, not an EMX backend.
 The [workspace verification report](origin-workspace-verification.md) separates
 the tested account/configuration subset from full-workspace qualification.
 The subsequent [record-data verification](origin-records-verification.md) covers
@@ -148,7 +148,7 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
   the complete application, including the unused-allocation-loss boundary.
 - Operational native connection-pool/reuse tuning and complete bounded-memory
   streaming under real clients. A connection limit alone is not such a proof.
-- Fully specified Origin runtime configuration, service deployment and updater
+- Fully specified EMX runtime configuration, service deployment and updater
   activation against the new storage identity.
 - Qualified all-three-component installer: trusted offline packages, dedicated
   OS identities, production N1 members, registration and ordered systemd/reboot
@@ -178,4 +178,4 @@ workspace updates. Updater activation and unsupported APIs remain held.
 Do not create `v1.0.0`, `v1.0.0-rc.1`, GitHub Releases, signed packages or
 public visibility as a side effect of implementation or tests. Release approval
 and repository-publication approval are explicit separate gates.
-The original MX signing trust must not be treated as Origin release authority.
+The original MX signing trust must not be treated as EMX release authority.

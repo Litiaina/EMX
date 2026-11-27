@@ -47,7 +47,7 @@ try {
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole('button',{name:'Audit',exact:true}).click();await page.getByRole('button',{name:'Backups',exact:true}).click();assert.ok(await progress.isVisible(),'feedback survives operations tabs');
-  await page.goto(`${origin}/#drive`);await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+  await page.goto(`${origin}/#drive`);await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
   await page.goto(`${origin}/#admin`);await panel.waitFor();await progress.waitFor();await panel.getByText(/Observed for/).waitFor();
   const before=(await call(path,user)).backups.length;releaseUpload();mx.n1.control.beforeOneShot=undefined;
   await until(()=>panel.locator('.backup-feedback.success').count().then(count=>count===1),'server-confirmed completion after navigation');await until(()=>create.isEnabled(),'create enabled after completion');assert.equal(await progress.count(),0);

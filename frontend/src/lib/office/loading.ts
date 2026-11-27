@@ -18,11 +18,11 @@ export function officeEngineProgress(status: string): OfficeLoadingProgress | nu
   const download = /^Downloading data\.\.\.\s*\((\d+)\/(\d+)\)$/.exec(status);
   if (download) {
     const loaded = Number(download[1]), total = Number(download[2]);
-    return { phase: 'engine', detail: 'Receiving bundled editor resources from MX.',
+    return { phase: 'engine', detail: 'Receiving bundled editor resources from EMX.',
       loaded: Number.isSafeInteger(loaded) ? loaded : undefined,
       total: Number.isSafeInteger(total) && total > 0 && total >= loaded ? total : null };
   }
-  if (status.startsWith('Downloading data')) return { phase: 'engine', detail: 'Loading bundled editor resources from MX or this browser’s cache.' };
+  if (status.startsWith('Downloading data')) return { phase: 'engine', detail: 'Loading bundled editor resources from EMX or this browser’s cache.' };
   if (status === 'Running...') return { phase: 'runtime', detail: 'Initializing the editor, graphics and document workers on your device.' };
   return null;
 }

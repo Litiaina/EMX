@@ -67,7 +67,7 @@
       <div>
         <p class="eyebrow">Personal preferences</p>
         <h2 id="display-settings-title">Display and refresh</h2>
-        <p class="muted">Saved to your MX account and applied over administrator defaults.</p>
+        <p class="muted">Saved to your EMX account and applied over administrator defaults.</p>
       </div>
       <button class="icon-button" aria-label="Close" disabled={busy} onclick={onClose}><X size={19} /></button>
     </div>

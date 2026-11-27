@@ -95,7 +95,7 @@ export class MediaRecovery {
           retryable = retryableStatuses.has(response.status);
           if (response.status === 429) message = 'Storage is temporarily limiting requests.';
           else if (response.status === 401 || response.status === 403) message = 'You no longer have access to this file. Sign in again or ask its owner.';
-          else if (response.status === 404 || response.status === 410) message = 'This preview is no longer available. Close it and reopen the file from MX.';
+          else if (response.status === 404 || response.status === 410) message = 'This preview is no longer available. Close it and reopen the file from EMX.';
           else message = `Storage could not continue playback (HTTP ${response.status}).`;
           const value = response.headers.get('retry-after');
           if (value) {

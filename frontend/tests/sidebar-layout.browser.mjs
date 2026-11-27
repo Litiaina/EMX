@@ -45,7 +45,7 @@ try {
       sessionStorage.setItem('mx_refresh_token', tokens.refresh_token);
     }, tokens);
     await page.goto(`https://127.0.0.1:${mx.port}/#drive`, {waitUntil: 'networkidle'});
-    await page.getByRole('heading', {name: 'MX Drive', exact: true}).waitFor();
+    await page.getByRole('heading', {name: 'EMX Drive', exact: true}).waitFor();
     const sidebar = page.getByRole('complementary', {name: 'Workspace navigation'});
     await sidebar.locator('.sidebar-brand img').waitFor();
     for (const theme of ['light', 'dark']) for (const factor of [.85, 1, 1.6]) {
@@ -95,7 +95,7 @@ try {
       await page.screenshot({path: join(mx.directory, `${engine}-${theme}-expanded-${factor}.png`)});
       await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
       await settle();
-      const drive = sidebar.getByRole('button', {name: 'MX Drive', exact: true});
+      const drive = sidebar.getByRole('button', {name: 'EMX Drive', exact: true});
       await drive.scrollIntoViewIfNeeded();
       await drive.focus();
       assert.ok(await drive.evaluate(button => {

@@ -3,12 +3,12 @@
 15 November 2026 · [Status](origin-status.md) · [Qualification gates](origin-qualification.md)
 
 **Development foundation only. Not production or full-workspace qualification.**
-No Origin release, service activation, migration of a production database,
+No EMX release, service activation, migration of a production database,
 commit or push is part of this checkpoint.
 
 ## Source, executables and isolation
 
-Origin development base: `5ba2ff8e7dc05b2929b9b8a89c972692fec93191`, with
+EMX development base: `5ba2ff8e7dc05b2929b9b8a89c972692fec93191`, with
 the local PostgreSQL/federation/setup changes described here. Original MX remained
 clean at `0899dcedaa26ab8990f4c4a228aa574e45181194`; its ancestry and logo
 bytes were checked. N1 source was not edited; its clean checkout had advanced
@@ -16,7 +16,7 @@ independently to `07fc734bcb4a7c67e3b6a79e1f881b289e5b87ac` at final inspection.
 The 31 vendored public client/contract files still match the explicit pin
 `81a6cf6e93b7cd8f973b8dfa073260bc43be057a`.
 
-Origin development executable SHA-256:
+EMX development executable SHA-256:
 `0f34842058acb5e6b7c66622f541470d740ccc4d2a89863a93ab1d9583d4692b`.
 Rust development/test builds used the existing HDD Cargo home/target; this is
 not an optimized release profile or capacity benchmark.
@@ -64,7 +64,7 @@ for these tests were stopped afterward. No production services were changed.
 | Documentation/provenance | Local links in 14 current entry-point documents, original logo, original MX clean tree and 31 pinned client files verified |
 
 The setup case initializes an independent N1 pool and validates it offline; it
-does not start a production N1 or Origin service. Separate native tests above
+does not start a production N1 or EMX service. Separate native tests above
 exercise real N1 serving. Review-only systemd templates are not installed/reboot
 proof. The setup interruption is an injected exception with orderly cleanup, not
 a SIGKILL, physical power cut or storage-loss test.

@@ -2,7 +2,7 @@
 
 15 November 2026 · [Status](origin-status.md) · [Previous relationship checkpoint](origin-relationships-verification.md)
 
-This checkpoint follows private Origin commit
+This checkpoint follows private EMX commit
 `dbef1e122c65ea1e595ab452cc56b576c809dd79`. It ports existing recoverable record
 Trash, administrator restoration and historical **value** restoration to native
 PostgreSQL. It is not the completed storage/database migration or production

@@ -3,7 +3,7 @@
 
   let { rows, widget, recordPlural = 'Records' }: { rows: ActionRateRow[]; widget: DashboardWidget; recordPlural?: string } = $props();
   type SeriesKey = 'focused' | 'other' | 'total' | 'rate';
-  // Reporting deliberately uses the MX light/dark visualization palette. It
+  // Reporting deliberately uses the EMX light/dark visualization palette. It
   // must remain independent from administrator and personal accent colors.
   const palette = Array.from({ length: 10 }, (_, index) => `var(--chart-${index + 1})`);
   const mode = $derived(widget.chart_value || 'matched');

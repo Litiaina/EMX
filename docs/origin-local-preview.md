@@ -2,7 +2,7 @@
 
 [Implementation status](origin-status.md) · [Native storage setup](origin-storage-configuration.md)
 
-An explicit development command can serve implemented Origin features for local
+An explicit development command can serve implemented EMX features for local
 browser review while ordinary server startup, updates and release remain held:
 
 ```sh
@@ -18,7 +18,7 @@ data, initialize SQLite or qualify a release.
 The prepared PostgreSQL database must be named `origin_preview_` followed by
 32 UUID hex characters. It must use a local Unix socket and an unprivileged
 runtime role without superuser, database/role creation or RLS bypass authority.
-The private runtime file and installed Origin migration checksums undergo the
+The private runtime file and installed EMX migration checksums undergo the
 same checks as other runtime commands. An ordinary database name or a superuser
 connection is refused before serving requests. Prepare the schema and native
 registry explicitly using the existing operator commands first.

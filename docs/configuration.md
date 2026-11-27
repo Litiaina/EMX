@@ -1,4 +1,4 @@
-# MX Origin configuration
+# EMX configuration
 
 [Documentation](README.md) · [Status](origin-status.md)
 
@@ -18,7 +18,7 @@ Do not copy original MX configuration and expect a storage-engine conversion.
 
 Explicit **mutating preparation** is separate:
 `--origin-database-prepare PRIVATE_SETTINGS_JSON` checks an owner-only regular
-file, prepares only the Origin schema and grants runtime DML. The generated
+file, prepares only the EMX schema and grants runtime DML. The generated
 file contains a migration-role URL, explicit transport choice and runtime role.
 It does not create roles/databases on normal startup. The
 [three-component setup tool](origin-first-deployment.md) generates these privately;
@@ -36,16 +36,16 @@ are limited to isolated loopback testing.
 
 ## Runtime configuration still being integrated
 
-Origin uses independent `mx-origin.config`, `mx-origin.env` and
+EMX uses independent `mx-origin.config`, `mx-origin.env` and
 `mx-origin-updates.json` names. Its database must be separate from original MX.
 The target database is PostgreSQL only. SQLite remains inherited source pending
-the business-layer port; it is not a selectable Origin runtime fallback.
+the business-layer port; it is not a selectable EMX runtime fallback.
 The inherited INI parser/template remains provisional while the direct native
 transport/catalogue is connected. Its legacy HTTP settings are not a supported
-Origin storage configuration.
+EMX storage configuration.
 
 Uploads, permissions, Office and business settings retain their inherited source
-until tested through Origin. Final configuration documentation must name the
+until tested through EMX. Final configuration documentation must name the
 actual runtime keys and include startup validation/invalid-config tests before
 the deployment gate opens. No runtime setting may silently select M1, HTTP NOA v1,
 N1 Lite or insecure TLS as fallback.
@@ -64,7 +64,7 @@ settings, nonregular files, symlinks, public permissions and files owned by anot
 user are refused. URLs may contain credentials; never paste the file into logs,
 Git, a support ticket or a CLI argument. Only its path is a CLI argument.
 
-The runtime role verifies the Origin product marker and the entire ordered
+The runtime role verifies the EMX product marker and the entire ordered
 migration/checksum registry read-only. It cannot run migrations or adopt another
 application database. The installer/migrator applies upgrades explicitly.
 

@@ -1,11 +1,11 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
-# Getting started with MX Origin
+# Getting started with EMX
 
 [Documentation index](README.md) · [Deployment guide](deployment.md)
 
 This guide is for an administrator configuring a new business module and an
-operator entering records. It assumes MX Origin is running and you can sign in. It
+operator entering records. It assumes EMX is running and you can sign in. It
 does not require deleting an existing installation or knowing SQL.
 
 ## 1. Understand the three building blocks
@@ -18,7 +18,7 @@ does not require deleting an existing installation or knowing SQL.
 
 A fresh deployment starts with no modules, business fields or records.
 Administrators create the modules and fields the organization needs. The module
-names, field labels and examples in this guide are not built-in MX Origin settings.
+names, field labels and examples in this guide are not built-in EMX settings.
 Upgrades preserve existing modules, including any earlier generic Records module.
 
 ## 2. Create an Employees module
@@ -41,7 +41,7 @@ Use the new-field form in the Employees configuration. Its heading follows
 your module's singular name.
 
 1. Enter **Label:** `Name`, choose **Type:** `Text`, enable **Required** and click
-   **Add field to Employees**. Leave **Key (optional override)** empty; MX Origin generates it.
+   **Add field to Employees**. Leave **Key (optional override)** empty; EMX generates it.
 2. Enter **Label:** `Classification`, choose **Type:** `Select` and enter your
    actual classifications under **Options (comma separated)**. For example,
    `Regular, Contract`. Click **Add field to Employees**.
@@ -80,7 +80,7 @@ independently editable or remain unchanged after later employee updates.
 
 ## 6. Give operators access
 
-Create their MX Origin accounts in **Administration → Accounts**, then assign module
+Create their EMX accounts in **Administration → Accounts**, then assign module
 access. A non-administrator's role alone does not make every module visible.
 Users selecting employees need access to both Employees and the destination module.
 
@@ -106,7 +106,7 @@ Configure [module name] → Module details**:
   module can be inserted between them later. Equal positions sort by name.
 - **Navigation group:** use a name such as Human Resources or Finance. Operators
   can filter the library by this group.
-- Choose **Save changes**. Ordering and groups are saved in MX Origin; they do not
+- Choose **Save changes**. Ordering and groups are saved in EMX; they do not
   rename modules, move records, or grant additional access.
 
 The library only offers modules supplied by the signed-in account's access

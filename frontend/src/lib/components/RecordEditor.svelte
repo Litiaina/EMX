@@ -115,7 +115,7 @@
     if (attachmentPolicyRequest) return attachmentPolicyRequest;
     attachmentPolicyBusy = true;
     const request = loadUploadLimits().then(policy => {
-      if (!Number.isSafeInteger(policy.record_max_size_bytes) || policy.record_max_size_bytes < 0) throw new Error('MX returned an invalid record attachment limit. Retry when connected.');
+      if (!Number.isSafeInteger(policy.record_max_size_bytes) || policy.record_max_size_bytes < 0) throw new Error('EMX returned an invalid record attachment limit. Retry when connected.');
       if (!destroyed) attachmentMaxBytes = policy.record_max_size_bytes;
       return policy.record_max_size_bytes;
     });
@@ -642,7 +642,7 @@
     officePreviewNotice = '';
     if (current && file && officeExtension(file.file_name)) {
       if (openRecordOffice(current.uid, uid, moduleUid)) return;
-      officePreviewNotice = 'The browser blocked the viewer tab. Allow popups for MX, or download the original.';
+      officePreviewNotice = 'The browser blocked the viewer tab. Allow popups for EMX, or download the original.';
     }
     previewKey = `stored:${uid}`; previewOpen = true;
   }
@@ -662,7 +662,7 @@
   function launchOfficePreview(entry: PreviewEntry) {
     if (!current || !entry.storedUid) return;
     if (openRecordOffice(current.uid, entry.storedUid, moduleUid)) closePreview();
-    else officePreviewNotice = 'The browser blocked the viewer tab. Allow popups for MX, or download the original.';
+    else officePreviewNotice = 'The browser blocked the viewer tab. Allow popups for EMX, or download the original.';
   }
   async function downloadPreviewOriginal(entry: PreviewEntry) {
     if (entry.pendingFile) {
@@ -740,7 +740,7 @@
             {#if field.config.description}<p class="muted small">{String(field.config.description)}</p>{/if}
             {#if profilePhoto}<p class="muted small">PNG, JPEG, WebP or GIF up to 5 MiB. A replacement takes effect when saved.</p>
             {:else if !formTitle}<p class="muted attachment-field-meta">N1: <code>records/&lt;configured folders&gt;/{String(field.config.storage_name || field.label)}/file.ext</code>{#if attachmentLimit(field) > 0} · maximum {attachmentLimit(field)} file{attachmentLimit(field) === 1 ? '' : 's'}{/if}</p>{/if}
-            {#if canWrite && !profilePhoto}<button class="button small icon-label" type="button" disabled={busy || driveCopying} onclick={() => driveAttachmentField = field}><HardDrive size={15} />{driveCopying ? 'Copying Drive file…' : 'Choose from MX Drive'}</button>{/if}
+            {#if canWrite && !profilePhoto}<button class="button small icon-label" type="button" disabled={busy || driveCopying} onclick={() => driveAttachmentField = field}><HardDrive size={15} />{driveCopying ? 'Copying Drive file…' : 'Choose from EMX Drive'}</button>{/if}
             {#if !formTitle && !filesFor(field).length && !(pending[field.uid]?.length)}<p class="muted attachment-empty">{profilePhoto ? 'No profile photo uploaded.' : 'No stored files in this attachment field.'}</p>{/if}
             {#each filesFor(field) as file}
               <div class="file-row record-file-row"><RecordAttachmentThumbnail recordUid={current!.uid} {file} onOpen={() => showPreview(file.uid)} /><span class="record-file-copy"><strong>{file.file_name}</strong><small>{file.mime_type || 'application/octet-stream'} · {bytes(file.size)}</small></span><div class="inline-actions">
@@ -792,7 +792,7 @@
 {#if driveAttachmentField}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => driveAttachmentField = null} />{/if}
 {#if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
 {#if previewOpen && activePreview}
-  {#key activePreview.key}<FilePreview fileName={activePreview.name} load={() => loadPreview(activePreview)} onDownloadOriginal={() => downloadPreviewOriginal(activePreview)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(activePreview.name) ? {open:activePreview.storedUid && officeExtension(activePreview.name)?()=>launchOfficePreview(activePreview):undefined,download:()=>void downloadPreviewOriginal(activePreview).catch(reason=>officePreviewNotice=reason instanceof Error?reason.message:String(reason)),description:officePreviewNotice || (activePreview.pendingFile?'This document is not uploaded yet. Save the record, then open its attachment in MX Office. You can download the queued file now.':officeExtension(activePreview.name)?'View the original attachment read-only in a new tab. No changes are made to the record.':'This Office format cannot be opened safely in the browser. Download the original to open locally.')} : undefined} navigationItems={previewEntries} activeIndex={previewIndex} onNavigate={navigatePreview} onClose={closePreview} />{/key}
+  {#key activePreview.key}<FilePreview fileName={activePreview.name} load={() => loadPreview(activePreview)} onDownloadOriginal={() => downloadPreviewOriginal(activePreview)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(activePreview.name) ? {open:activePreview.storedUid && officeExtension(activePreview.name)?()=>launchOfficePreview(activePreview):undefined,download:()=>void downloadPreviewOriginal(activePreview).catch(reason=>officePreviewNotice=reason instanceof Error?reason.message:String(reason)),description:officePreviewNotice || (activePreview.pendingFile?'This document is not uploaded yet. Save the record, then open its attachment in EMX Office. You can download the queued file now.':officeExtension(activePreview.name)?'View the original attachment read-only in a new tab. No changes are made to the record.':'This Office format cannot be opened safely in the browser. Download the original to open locally.')} : undefined} navigationItems={previewEntries} activeIndex={previewIndex} onNavigate={navigatePreview} onClose={closePreview} />{/key}
 {/if}
 
 {#if historyOpen}

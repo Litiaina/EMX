@@ -66,7 +66,7 @@ async fn main() {
         });
     if arguments.len() == 1 && matches!(arguments[0].as_str(), "--help" | "-h") {
         println!(
-            "Litiaina MX Origin {} — development, unreleased\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nNormal server startup, update activation and package signing are held until\ndirect LINK workspace integration and release qualification are complete.\nSee docs/origin-status.md and docs/origin-qualification.md.",
+            "Litiaina EMX {} — development, unreleased\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nNormal server startup, update activation and package signing are held until\ndirect LINK workspace integration and release qualification are complete.\nSee docs/origin-status.md and docs/origin-qualification.md.",
             env!("CARGO_PKG_VERSION")
         );
         println!(
@@ -140,7 +140,7 @@ async fn main() {
             std::process::exit(2);
         }
         if let Err(error) = origin::postgres::setup::prepare(Path::new(&arguments[1])).await {
-            eprintln!("MX Origin database preparation failed: {error}");
+            eprintln!("EMX database preparation failed: {error}");
             std::process::exit(1);
         }
         println!(
@@ -166,7 +166,7 @@ async fn main() {
             Ok::<(),String>(())
         }.await;
         if let Err(message) = result {
-            eprintln!("MX Origin read-only N1 check failed: {message}");
+            eprintln!("EMX read-only N1 check failed: {message}");
             std::process::exit(1);
         }
         return;
@@ -311,13 +311,13 @@ async fn server(preview: Option<origin::postgres::Database>) {
         None => origin::postgres::runtime::open(&database_settings)
             .await
             .unwrap_or_else(|error| {
-                eprintln!("MX Origin database startup refused: {error}");
+                eprintln!("EMX database startup refused: {error}");
                 std::process::exit(1);
             }),
     };
     if development_preview {
         tracing::warn!(
-            "Isolated MX Origin development preview: unported APIs, updates and production qualification remain held"
+            "Isolated EMX development preview: unported APIs, updates and production qualification remain held"
         );
     }
     // Legacy SQLite checkpoint/outbox/Drive cleanup workers MUST NOT be started.
@@ -339,7 +339,7 @@ async fn server(preview: Option<origin::postgres::Database>) {
     let current_time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
     tracing::info!("╔════════════════════════════════════╗");
-    tracing::info!("║        L I T I A I N A  M X        ║");
+    tracing::info!("║       L I T I A I N A  E M X       ║");
     tracing::info!("╚════════════════════════════════════╝");
     tracing::info!("{} - Status: ONLINE", current_time);
     tracing::info!("Press CTRL+C to terminate");

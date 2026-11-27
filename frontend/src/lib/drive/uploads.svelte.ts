@@ -74,7 +74,7 @@ export function createDriveUploads(accountUid: string) {
   }
   function networkOnline() {
     for (const item of transfers) if (item.status === 'waiting') item.retryAt = Date.now();
-    scheduleRetry(); // The actual resumable init checks MX AND N1, not just navigator.onLine.
+    scheduleRetry(); // The actual resumable init checks EMX AND N1, not just navigator.onLine.
   }
   if (typeof window !== 'undefined') { window.addEventListener('offline', networkOffline); window.addEventListener('online', networkOnline); window.addEventListener('pagehide', persist); }
   function kick() { while (!disposed && workers < 2 && transfers.some((item) => item.status === 'queued')) { workers++; void work(); } }
@@ -150,7 +150,7 @@ export function createDriveUploads(accountUid: string) {
     async cancel(item: DriveTransfer) {
       if (!['needs_file', 'paused', 'failed'].includes(item.status) || item.controller) return;
       try { await driveCancelUpload(item.operationUid); removedRecovery.add(item.uid); transfers = transfers.filter(entry => entry !== item); persist(); }
-      catch (reason) { if (item.file) item.status = 'failed'; item.error = reason instanceof Error ? reason.message : 'Cancellation was not acknowledged. Retry when MX is available.'; }
+      catch (reason) { if (item.file) item.status = 'failed'; item.error = reason instanceof Error ? reason.message : 'Cancellation was not acknowledged. Retry when EMX is available.'; }
     },
     async enqueue(list: FileList | File[] | UploadEntry[], parent: string | null, version?: DriveItem, folderPaths: string[] = []) {
       if (disposed) return;

@@ -77,7 +77,7 @@ try{
       const engineRequests=[];fallback.on('request',request=>{if(request.url().includes('/vendor/soffice'))engineRequests.push(request.url());});
       await fallback.goto(`${origin}/office/index.html#file=${document.uid}`);
       await fallback.getByText('This browser or graphics driver cannot provide WebGL in an Office worker.',{exact:false}).first().waitFor();
-      assert.equal(await fallback.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),true);
+      assert.equal(await fallback.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),true);
       const downloadEvent=fallback.waitForEvent('download');await downloadCopy(fallback);
       const stream=await(await downloadEvent).createReadStream();const chunks=[];for await(const chunk of stream)chunks.push(chunk);
       assert.deepEqual(Buffer.concat(chunks),officeFixture('.docx'));assert.equal((await call(`${base}/items/${document.uid}`,admin)).revision,1);
@@ -125,8 +125,8 @@ try{
       await wait(async()=>(await editor.locator('#qtcanvas').getAttribute('data-native-focused'))==='true','native focus after menu dismissal');
       const marker=`MX ${name} compact editor saved`;
       await typeDocument(editor,marker);
-      await wait(()=>editor.getByRole('button',{name:'Save to MX',exact:true}).isEnabled(),'compact shell edit is unsaved');
-      assert.equal(await editor.locator('.save-feedback').getAttribute('title'),'Changes not yet saved to MX');
+      await wait(()=>editor.getByRole('button',{name:'Save to EMX',exact:true}).isEnabled(),'compact shell edit is unsaved');
+      assert.equal(await editor.locator('.save-feedback').getAttribute('title'),'Changes not yet saved to EMX');
       assert.equal((await editor.locator('.editor-stage').boundingBox()).height,862,'Dirty feedback must not resize the editor');
       let releaseSave,finishWaiting=false;const saveGate=new Promise(resolve=>releaseSave=resolve);
       const delayedFinish=async route=>{finishWaiting=true;await saveGate;await route.continue();};
@@ -139,7 +139,7 @@ try{
         assert.equal((await editor.locator('.editor-stage').boundingBox()).height,862,'Saving feedback must not resize the editor');
         releaseSave();await wait(()=>editor.locator('.save-feedback.saved').isVisible(),'compact server acknowledgement');
       }finally{releaseSave();await context.unroute('**/uploads/*/finish',delayedFinish);}
-      assert.match(await editor.locator('.save-feedback').getAttribute('title'),/Saved to MX · revision 2 · /);
+      assert.match(await editor.locator('.save-feedback').getAttribute('title'),/Saved to EMX · revision 2 · /);
       assert.match((await editedContents(document.uid,admin))['word/document.xml'],new RegExp(marker),'Verify actual exported input, not only a successful commit');
       assert.equal(rows('SELECT COUNT(DISTINCT object_key) n FROM mx_drive_versions WHERE item_uid=?',document.uid)[0].n,2);
       const downloadEvent=editor.waitForEvent('download');await downloadCopy(editor);
@@ -157,7 +157,7 @@ try{
         assert.equal(await tls.locator('.offline-details').isVisible(),false);
         assert.equal((await tls.locator('.toolbar').boundingBox()).height,38);
         await openOptions(tls);await tls.getByText('Offline reopening unavailable · details and retry',{exact:true}).click();
-        await tls.getByText('Offline reopening is unavailable because the browser does not trust MX’s HTTPS certificate.',{exact:false}).waitFor();
+        await tls.getByText('Offline reopening is unavailable because the browser does not trust EMX’s HTTPS certificate.',{exact:false}).waitFor();
         assert.equal(await tls.getByRole('button',{name:'Retry offline preparation',exact:true}).isVisible(),true);
         await tls.screenshot({path:join(mx.directory,`${name}-office-compact-tls-options.png`)});await tlsContext.close();inspectedPage=editor;
       }
@@ -167,8 +167,8 @@ try{
       await context.close();await browser.close();launched.splice(launched.indexOf(browser),1);continue;
     }
     if(!process.env.MX_TEST_OFFICE_FORMATS_ONLY){
-    const workspace=await context.newPage();await workspace.goto(`${origin}/#drive`);await workspace.getByRole('heading',{name:'MX Drive'}).waitFor();
-    const popupPromise=context.waitForEvent('page');await workspace.getByRole('button',{name:`Edit ${document.name} in MX Office`,exact:true}).click();const office=await popupPromise;
+    const workspace=await context.newPage();await workspace.goto(`${origin}/#drive`);await workspace.getByRole('heading',{name:'EMX Drive'}).waitFor();
+    const popupPromise=context.waitForEvent('page');await workspace.getByRole('button',{name:`Edit ${document.name} in EMX Office`,exact:true}).click();const office=await popupPromise;
     inspectedPage=office;
     office.on('pageerror',error=>{errors.push(error.message);console.log(`${name} JS error: ${error.message}`);});office.on('console',message=>{console.log(`${name} console: ${message.text().slice(0,400)}`);});
     office.on('dialog',dialog=>dialog.accept());
@@ -193,16 +193,16 @@ try{
     assert.deepEqual(errors,[]);
     console.log(`${name}: real bundled Office engine opens DOCX without internet`);
     await office.locator('#qtcanvas').focus();await office.keyboard.press('Control+End');await office.keyboard.press('Enter');await office.keyboard.type(`MX ${name} edited`,{delay:30});
-    await wait(()=>office.getByRole('button',{name:'Save to MX',exact:true}).isEnabled(),'UI edit makes document dirty',10000);
+    await wait(()=>office.getByRole('button',{name:'Save to EMX',exact:true}).isEnabled(),'UI edit makes document dirty',10000);
     await office.screenshot({path:join(mx.directory,`${name}-office-edited.png`)});
-    await office.getByRole('button',{name:'Save to MX',exact:true}).click();
+    await office.getByRole('button',{name:'Save to EMX',exact:true}).click();
     await wait(async()=>{const record=await call(`${base}/items/${document.uid}`,admin);return record.revision===2;},'Office save creates revision 2');
     const download=await mx.api.get(`${base}/items/${document.uid}/download`,{headers:{Authorization:`Bearer ${admin.access_token}`}});assert.equal(download.status(),200);
     const saved=await download.body();assert.match(unzip(saved)['word/document.xml'],new RegExp(`MX ${name} edited`));
     assert.equal(rows('SELECT COUNT(*) n FROM mx_drive_versions WHERE item_uid=?',document.uid)[0].n,2);
     assert.equal(rows('SELECT COUNT(DISTINCT object_key) n FROM mx_drive_versions WHERE item_uid=?',document.uid)[0].n,2);
     console.log(`${name}: real keyboard edit saved to a new N1 object with readable DOCX contents`);
-    await wait(()=>office.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),'saved document clean',10000);
+    await wait(()=>office.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),'saved document clean',10000);
     await openOptions(office);await office.getByRole('checkbox',{name:'Keep offline copy on this device'}).check();
     await wait(async()=>!!await localDraft(office,admin.uid,document.uid),'initial offline copy');
     await wait(()=>office.getByText('Editor available offline',{exact:false}).isVisible(),'offline editor fully cached');
@@ -224,17 +224,17 @@ try{
     await wait(()=>downloadButton(reopened).isEnabled(),'cold offline reopen uses cached engine and IndexedDB');
     await reopened.waitForTimeout(1000);await typeDocument(reopened,`MX ${name} reopened`);
     assert.equal(mx.n1.requests.length,beforeOffline,'Cold offline reopening never contacts N1');
-    serverReachable=true;await context.setOffline(false);await reopened.getByRole('button',{name:'Save to MX',exact:true}).click();
+    serverReachable=true;await context.setOffline(false);await reopened.getByRole('button',{name:'Save to EMX',exact:true}).click();
     await wait(async()=>(await call(`${base}/items/${document.uid}`,admin)).revision===3,'reconnected save creates revision 3');
     const recovered=(await editedContents(document.uid,admin))['word/document.xml'];assert.match(recovered,new RegExp(`MX ${name} offline`));assert.match(recovered,new RegExp(`MX ${name} reopened`));
     console.log(`${name}: edits survive connection loss, tab closure, fully offline reopening and reconnection save`);
     // Lost acknowledgements: commit on the server, drop all three responses,
     // then retry exactly the persisted upload operation. Never create duplicates.
-    await wait(()=>reopened.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),'recovered document clean',10000);
+    await wait(()=>reopened.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),'recovered document clean',10000);
     await typeDocument(reopened,`MX ${name} uncertain save`);
     const dropFinish=async route=>{await route.fetch();await route.abort('failed');};
     await context.route('**/uploads/*/finish',dropFinish);
-    await reopened.getByRole('button',{name:'Save to MX',exact:true}).click();
+    await reopened.getByRole('button',{name:'Save to EMX',exact:true}).click();
     await wait(()=>reopened.locator('.save-feedback').filter({hasText:'Not saved to MX · your document is retained'}).isVisible(),'lost save acknowledgement retained');
     assert.equal((await call(`${base}/items/${document.uid}`,admin)).revision,4);
     await context.unroute('**/uploads/*/finish',dropFinish);
@@ -243,23 +243,23 @@ try{
     await wait(async()=>!!(await localDraft(reopened,admin.uid,document.uid))?.saveFile,'uncertain upload payload retained locally');
     await reopened.reload();await reopened.getByRole('button',{name:new RegExp(document.name.replace('.','\\.'))}).click();
     await wait(()=>downloadButton(reopened).isEnabled(),'uncertain save document reopened');
-    await reopened.getByRole('button',{name:'Save to MX',exact:true}).click();
-    await wait(()=>reopened.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),'idempotent save reconciliation');
+    await reopened.getByRole('button',{name:'Save to EMX',exact:true}).click();
+    await wait(()=>reopened.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),'idempotent save reconciliation');
     assert.equal((await call(`${base}/items/${document.uid}`,admin)).revision,4);
     assert.equal(rows('SELECT COUNT(*) n FROM mx_drive_versions WHERE item_uid=?',document.uid)[0].n,4);
     assert.deepEqual(errors,[]);
     console.log(`${name}: a lost save acknowledgement reconciles to exactly one version`);
     await reopened.screenshot({path:join(mx.directory,`${name}-office-recovered.png`)});
     const competitor=await upload(admin,document.name,officeFixture('.docx'),{item_uid:document.uid,base_revision:4});assert.equal(competitor.revision,5);
-    await typeDocument(reopened,`MX ${name} conflict proposal`);await reopened.getByRole('button',{name:'Save to MX',exact:true}).click();
-    await wait(()=>reopened.getByText('This file changed in MX. Your edits have not overwritten it.',{exact:true}).isVisible(),'stale save shows deliberate conflict choice');
+    await typeDocument(reopened,`MX ${name} conflict proposal`);await reopened.getByRole('button',{name:'Save to EMX',exact:true}).click();
+    await wait(()=>reopened.getByText('This file changed in EMX. Your edits have not overwritten it.',{exact:true}).isVisible(),'stale save shows deliberate conflict choice');
     assert.equal((await call(`${base}/items/${document.uid}`,admin)).revision,5);
     await reopened.getByRole('button',{name:'Save my edits as the next version',exact:true}).click();
     await wait(async()=>(await call(`${base}/items/${document.uid}`,admin)).revision===6,'explicit conflict resolution preserves both versions');
     assert.match((await editedContents(document.uid,admin))['word/document.xml'],new RegExp(`MX ${name} conflict proposal`));
     assert.equal(rows('SELECT COUNT(*) n FROM mx_drive_versions WHERE item_uid=?',document.uid)[0].n,6);
     console.log(`${name}: stale Office save never overwrites silently; explicit resolution adds a normal version`);
-    await wait(()=>reopened.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),'resolved document clean');
+    await wait(()=>reopened.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),'resolved document clean');
     await typeDocument(reopened,`MX ${name} separate copy`);
     await reopened.keyboard.press('Control+Shift+s');
     const copyName=`Separate-${name}-${randomUUID()}.docx`;
@@ -288,19 +288,19 @@ try{
       await editor.goto(`${origin}/office/index.html#file=${file.uid}`);
       await wait(async()=>{const alerts=editor.locator('.alert:not(.warning)');if(await alerts.count())throw new Error(await alerts.innerText());return downloadButton(editor).isEnabled();},`real engine opens ${extension}`);
       await editor.waitForTimeout(1000);await editor.locator('#qtcanvas').focus();
-      if(extension==='.xlsx'){await openOptions(editor);await editor.getByRole('checkbox',{name:'Automatically save to MX when idle',exact:true}).uncheck();await closeOptions(editor);}
+      if(extension==='.xlsx'){await openOptions(editor);await editor.getByRole('checkbox',{name:'Automatically save to EMX when idle',exact:true}).uncheck();await closeOptions(editor);}
       assert.equal(await editor.getByRole('button',{name:/^Sign in(?: to save)?$/}).count(),0,'Authenticated Office must not display a sign-in action');
       if(extension==='.xlsx'){
           await editor.locator('#qtcanvas').click({position:{x:20,y:12}});
           await editor.waitForTimeout(1500);
           await editor.screenshot({path:join(mx.directory,`${name}-guarded-file-menu.png`)});
           await editor.locator('#qtcanvas').click({position:{x:75,y:65}});
-        await wait(()=>editor.getByText('Open another document from MX Drive in a separate editor tab.',{exact:false}).isVisible(),'File > Open safely routes to MX guidance',5000);
+        await wait(()=>editor.getByText('Open another document from EMX Drive in a separate editor tab.',{exact:false}).isVisible(),'File > Open safely routes to MX guidance',5000);
         await editor.waitForTimeout(1000);
         await editor.locator('#qtcanvas').click({position:{x:62,y:43}});
         await editor.waitForTimeout(1000);
         await editor.locator('#qtcanvas').focus();await editor.keyboard.press('Control+o');
-        await wait(()=>editor.getByText('Open another document from MX Drive in a separate editor tab.',{exact:false}).isVisible(),'Open shortcut routes to MX guidance',5000);
+        await wait(()=>editor.getByText('Open another document from EMX Drive in a separate editor tab.',{exact:false}).isVisible(),'Open shortcut routes to MX guidance',5000);
         await editor.screenshot({path:join(mx.directory,`${name}-guarded-native-open.png`)});
         assert.deepEqual(errors,[],'Native Open must not crash the Office engine');
         assert.equal(await editor.locator('.alert:not(.warning)').count(),0,'Native Open must not stop the editor');
@@ -311,7 +311,7 @@ try{
         await openOptions(editor);
         await editor.getByText('Presentations are read-only in this build.',{exact:false}).waitFor();
         await editor.keyboard.type(marker,{delay:30});
-        assert.equal(await editor.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),true);
+        assert.equal(await editor.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),true);
         assert.equal((await call(`${base}/items/${file.uid}/office`,admin)).editing_supported,false);
         const downloadEvent=editor.waitForEvent('download');await downloadCopy(editor);
         const stream=await(await downloadEvent).createReadStream();const chunks=[];for await(const chunk of stream)chunks.push(chunk);
@@ -322,7 +322,7 @@ try{
       }
       if(extension==='.xlsx'){await editor.locator('#qtcanvas').focus();await wait(async()=>(await editor.locator('#qtcanvas').getAttribute('data-native-focused'))==='true','native document focus restored after Open',10000);await editor.keyboard.press('Control+Home',{delay:80});await editor.keyboard.type(marker,{delay:30});await editor.keyboard.press('Enter',{delay:80});}
       else throw new Error(`No real keyboard edit fixture is implemented for ${extension}; do not count filter availability as validation.`);
-      await wait(()=>editor.getByRole('button',{name:'Save to MX',exact:true}).isEnabled(),`${extension} keyboard edit dirty`,10000);
+      await wait(()=>editor.getByRole('button',{name:'Save to EMX',exact:true}).isEnabled(),`${extension} keyboard edit dirty`,10000);
       await editor.waitForTimeout(300);await editor.screenshot({path:join(mx.directory,`${name}-office-${extension.slice(1)}-edited.png`)});
       // Delay a real save request, not the save response/UI. A pending operation
       // must never be presented as a confirmed MX save.
@@ -332,7 +332,7 @@ try{
       const delayedFinish=async route=>{finishWaiting=true;await saveGate;await route.continue();};
       await context.route('**/uploads/*/finish',delayedFinish);
       try {
-        if(extension==='.xlsx')await editor.locator('#qtcanvas').click({position:{x:106,y:43}});else await editor.getByRole('button',{name:'Save to MX',exact:true}).click();
+        if(extension==='.xlsx')await editor.locator('#qtcanvas').click({position:{x:106,y:43}});else await editor.getByRole('button',{name:'Save to EMX',exact:true}).click();
         await wait(()=>finishWaiting,`${extension} real save waits for commit`);
         assert.equal(await editor.getByRole('button',{name:'Saving…',exact:true}).isDisabled(),true);
         assert.match(await editor.locator('.save-feedback').innerText(),/Uploading|Confirming/);
@@ -351,14 +351,14 @@ try{
       const contents=await editedContents(file.uid,admin);assert.match(Object.values(contents).join(''),new RegExp(marker));
       if(extension==='.xlsx'){assert.match(contents['xl/worksheets/sheet1.xml'],/A2\*B2/);assert.match(contents['xl/worksheets/sheet1.xml'],/170000/);}
       assert.equal(rows('SELECT COUNT(DISTINCT object_key) n FROM mx_drive_versions WHERE item_uid=?',file.uid)[0].n,2);
-      await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:'Saved to MX · revision 2'}).isVisible(),'native toolbar Save acknowledges MX revision visibly');
+      await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:'Saved to EMX · revision 2'}).isVisible(),'native toolbar Save acknowledges MX revision visibly');
       await wait(()=>editor.locator('.save-feedback').filter({hasText:'newer edits still need saving'}).isVisible(),'acknowledging an older snapshot must not claim the newer input was saved');
       assert.doesNotMatch(Object.values(contents).join(''),new RegExp(`MX ${name} typed during save`));
-      await wait(()=>editor.getByRole('button',{name:'Save to MX',exact:true}).isEnabled(),'newer cell input remains saveable');
-      await editor.getByRole('button',{name:'Save to MX',exact:true}).click();
+      await wait(()=>editor.getByRole('button',{name:'Save to EMX',exact:true}).isEnabled(),'newer cell input remains saveable');
+      await editor.getByRole('button',{name:'Save to EMX',exact:true}).click();
       await wait(async()=>(await call(`${base}/items/${file.uid}`,admin)).revision===3,'save the edits made during the preceding upload');
       assert.match(Object.values(await editedContents(file.uid,admin)).join(''),new RegExp(`MX ${name} typed during save`));
-      await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:'Saved to MX · revision 3'}).isVisible(),'newer input is now acknowledged too');
+      await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:'Saved to EMX · revision 3'}).isVisible(),'newer input is now acknowledged too');
       console.log(`${name}: real ${extension} edit/export/save round trip verified${extension==='.xlsx'?' including formula and native toolbar Save':''}`);
       if(extension==='.xlsx'){
         for(const [action,column,revision] of [['shortcut',3,4],['menu',4,5]]){
@@ -382,7 +382,7 @@ try{
           const stored=await editedContents(file.uid,admin);
           assert.match(Object.values(stored).join(''),new RegExp(text));
           assert.match(stored['xl/worksheets/sheet1.xml'],/A2\*B2/);
-          await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:`Saved to MX · revision ${revision}`}).isVisible(),`${action} shows acknowledged MX save`);
+          await wait(()=>editor.locator('.save-feedback.saved').filter({hasText:`Saved to EMX · revision ${revision}`}).isVisible(),`${action} shows acknowledged MX save`);
           assert.equal(rows('SELECT COUNT(*) n FROM mx_drive_versions WHERE item_uid=?',file.uid)[0].n,revision);
           assert.equal(rows('SELECT COUNT(DISTINCT object_key) n FROM mx_drive_versions WHERE item_uid=?',file.uid)[0].n,revision);
         }
@@ -409,7 +409,7 @@ try{
       await openOptions(tls);
       assert.equal(await tls.locator('.offline-details').getAttribute('open'),null,'Technical warning must not flood the editor by default');
       await tls.getByText('Offline reopening unavailable · details and retry',{exact:true}).click();
-      await tls.getByText('Offline reopening is unavailable because the browser does not trust MX’s HTTPS certificate.',{exact:false}).waitFor();
+      await tls.getByText('Offline reopening is unavailable because the browser does not trust EMX’s HTTPS certificate.',{exact:false}).waitFor();
       await tls.screenshot({path:join(mx.directory,`${name}-office-untrusted-tls.png`)});
       await tlsContext.close();
       }
@@ -427,7 +427,7 @@ try{
       const marker=`MX ${name} retained after session revocation`;
       await editor.locator('#qtcanvas').focus();await wait(async()=>(await editor.locator('#qtcanvas').getAttribute('data-native-focused'))==='true','auth test native focus ready',10000);await editor.keyboard.press('Control+Home',{delay:80});await editor.keyboard.type(marker,{delay:30});await editor.keyboard.press('Enter',{delay:80});
       await writeFile(join(mx.directory,`${name}-initial-input-timeline.json`),JSON.stringify(await editor.evaluate(()=>window.mxOfficeInputTimeline),null,2));
-      await wait(()=>editor.getByRole('button',{name:'Save to MX',exact:true}).isEnabled(),'auth test has unsaved edits',10000);
+      await wait(()=>editor.getByRole('button',{name:'Save to EMX',exact:true}).isEnabled(),'auth test has unsaved edits',10000);
       if(process.env.MX_TEST_OFFICE_INPUT_DIAGNOSTIC){
       const beforeRevocation=editor.waitForEvent('download');
       await downloadCopy(editor);
@@ -442,7 +442,7 @@ try{
       const database=new DatabaseSync(join(mx.directory,'test.db'));
       try{database.prepare('UPDATE users SET auth_version=auth_version+1 WHERE uid=?').run(admin.uid);}finally{database.close();}
       Object.assign(admin,await call('/mx/v1/auth/authenticate',null,'POST',{email:'office-admin@test.invalid',password}));
-      await editor.getByRole('button',{name:'Save to MX',exact:true}).click();
+      await editor.getByRole('button',{name:'Save to EMX',exact:true}).click();
       await wait(()=>editor.getByLabel('Email',{exact:true}).isVisible(),'real session revocation asks for authentication');
       assert.equal((await call(`${base}/items/${file.uid}`,admin)).revision,1);
       await editor.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -455,7 +455,7 @@ try{
       await editor.getByRole('button',{name:'Sign in to save',exact:true}).click();
       await wait(()=>editor.getByText('Signed in. Your edits are still open; save when ready.',{exact:true}).isVisible(),'original account authenticated without reloading document');
       assert.equal(await editor.getByRole('button',{name:/^Sign in(?: to save)?$/}).count(),0);
-      await editor.getByRole('button',{name:'Save to MX',exact:true}).click();
+      await editor.getByRole('button',{name:'Save to EMX',exact:true}).click();
       await wait(async()=>(await call(`${base}/items/${file.uid}`,admin)).revision===2,'retained edits save after genuine sign-in');
       assert.ok(Object.values(await editedContents(file.uid,admin)).join('').includes(marker),'The complete actual typed text must survive authentication recovery and save');
       assert.equal(rows('SELECT COUNT(*) n FROM mx_drive_versions WHERE item_uid=?',file.uid)[0].n,2);
@@ -470,8 +470,8 @@ try{
       const view=await viewContext.newPage();inspectedPage=view;
       await view.goto(`${origin}/office/index.html#file=${files['.docx'].uid}`);
       await wait(()=>downloadButton(view).isEnabled(),'viewer opens real read-only Office');
-      assert.equal(await view.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),true);
-      await typeDocument(view,'Must not modify shared viewer file');assert.equal(await view.getByRole('button',{name:'Save to MX',exact:true}).isDisabled(),true);
+      assert.equal(await view.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),true);
+      await typeDocument(view,'Must not modify shared viewer file');assert.equal(await view.getByRole('button',{name:'Save to EMX',exact:true}).isDisabled(),true);
       assert.equal((await call(`${base}/items/${files['.docx'].uid}`,admin)).revision,1);
       console.log(`${name}: shared viewer opens read-only and cannot publish an edit`);await viewContext.close();
     }

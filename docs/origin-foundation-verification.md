@@ -1,14 +1,14 @@
-# MX Origin foundation verification — 15 November 2026
+# EMX foundation verification — 15 November 2026
 
 [Documentation](README.md) · [Implementation status](origin-status.md) ·
 [Release gates](origin-qualification.md)
 
-**Development checkpoint only. Not release qualification. No Origin RC.1.**
-This report records pre-commit verification of the Origin foundation on the
+**Development checkpoint only. Not release qualification. No EMX RC.1.**
+This report records pre-commit verification of the EMX foundation on the
 preserved original-MX baseline. At verification time, the GitHub repository was
 private and empty and the source had not been pushed. A subsequent development
 commit/push does not change these test results into release qualification.
-No Origin release or production deployment is authorized by this report.
+No EMX release or production deployment is authorized by this report.
 
 ## Scope and isolation
 
@@ -38,7 +38,7 @@ misrepresented as proof of that executable's source commit or latest-build statu
 
 | Check | Result and boundary |
 | --- | --- |
-| Backend regressions and Origin unit tests | 267 passed, 0 failed, 3 explicitly opt-in tests skipped; final run 50.96 seconds |
+| Backend regressions and EMX unit tests | 267 passed, 0 failed, 3 explicitly opt-in tests skipped; final run 50.96 seconds |
 | Frontend unit tests | 409 passed across 66 files |
 | Frontend build | Metadata/Office checksum verification, Svelte checks (0 errors, 0 warnings), Vite build and 14-asset verification passed; output on HDD |
 | Native fixture | One explicitly invoked live test passed; not counted as passing merely because it was ignored in the ordinary suite |
@@ -49,11 +49,11 @@ misrepresented as proof of that executable's source commit or latest-build statu
 | Catalogue callers | 100 simultaneous callers completed through the existing FIFO SQLite writer admission, retaining 100 distinct ready objects/owner references and an intact database |
 | Native read probes | 100 concurrent tasks through an 8-connection bound; no file editing or uploads in this phase |
 | CLI safety | Version/help/status and refused server/update/unknown commands left six sentinel MX/Origin config, environment and database files unchanged; read-only inspection also made no deployment writes |
-| Update identity | A genuinely signed original-MX product fixture was rejected; Origin feed/service/binary identity is separate |
+| Update identity | A genuinely signed original-MX product fixture was rejected; EMX feed/service/binary identity is separate |
 | History and branding | Complete non-shallow ancestry and unchanged original logo bytes verified |
 | Documentation | The 13 current entry-point guides had no missing local Markdown-link targets |
 
-The built Origin development executable had SHA-256
+The built EMX development executable had SHA-256
 `191b3330594a135eeab64518148d293d1efe325d24f86e8f9b90d2636a111893`.
 Unused-foundation warnings remain because the native catalogue/transport are not
 yet integrated into workspace routes. They are not evidence of integration.
@@ -70,13 +70,13 @@ yet integrated into workspace routes. They are not evidence of integration.
   succeed is made; catalogue integration must use that admission too.
 - The first native probe burst returned 429 under the fixture's default limiter.
   Only this disposable fixture's rate limiter was then disabled. Admission stayed
-  bounded at eight Origin connections. This is a configuration-conditioned pass,
+  bounded at eight EMX connections. This is a configuration-conditioned pass,
   not evidence that every production limiter setting supports that burst.
 - A TLS negative test initially expected an enum-style error label while the
   client returned the correct human-readable hostname rejection. The assertion
   was corrected; certificate verification was never disabled.
 - Four frontend assertions initially referred to original-MX session/version
-  fixtures. They were updated to assert the independent Origin identity; all
+  fixtures. They were updated to assert the independent EMX identity; all
   behavior/security assertions remain active.
 
 ## Dependency review still required
@@ -102,7 +102,7 @@ Key files: `native-unit-final.log`, `frontend-unit-retest.log`,
 Fixture secrets/signing material must never be committed or attached to support
 reports. The isolated N1 service is stopped after verification.
 
-**This does not prove 100 concurrent workspace users.** No complete Origin
+**This does not prove 100 concurrent workspace users.** No complete EMX
 business/file API, browser session, Office save, migration, restart reconciliation,
 disk-full/corruption response, power-loss durability or paired backup/restore
 acceptance was exercised. Those remain required in the

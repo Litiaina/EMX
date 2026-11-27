@@ -157,7 +157,7 @@ try {
     await page.addInitScript(tokens => { sessionStorage.setItem('mx_access_token', tokens.access_token); sessionStorage.setItem('mx_refresh_token', tokens.refresh_token); }, owner);
     const coreControls = await coreDropdowns(page, name, owner);
     await page.goto(`https://127.0.0.1:${mx.port}/#drive`);
-    await page.getByRole('heading', { name: 'MX Drive', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'EMX Drive', exact: true }).waitFor();
     await shareMenu(page, folder.name);
     const role = page.getByRole('combobox', { name: 'Access to grant', exact: true });
     const expiry = page.getByRole('combobox', { name: 'Guest link expiry', exact: true });
@@ -168,7 +168,7 @@ try {
     assert.ok(await page.getByRole('dialog', { name: 'Share file or folder' }).isVisible(), 'Dismissing a native dropdown does not close Share');
     await role.focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await until(() => role.inputValue().then(value => value === 'editor'), 'Keyboard chooses Editor');
-    await page.getByRole('textbox', { name: 'Find an MX account' }).fill('Dropdown Member');
+    await page.getByRole('textbox', { name: 'Find an EMX account' }).fill('Dropdown Member');
     await page.getByRole('button', { name: 'Find', exact: true }).click();
     // Wait for the actual commit response before checking the newly granted
     // user's ACL; a read during the in-flight POST correctly returns 404.

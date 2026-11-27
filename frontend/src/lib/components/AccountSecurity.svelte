@@ -100,7 +100,7 @@
       const response = await loadPreferences();
       accountPreferences = response.preferences;
       notifications = { ...response.preferences.notifications };
-      // Custom sound support is optional while an older MX process is being
+      // Custom sound support is optional while an older EMX process is being
       // restarted. It must never prevent Profile, Password, or 2FA from loading.
       try { notificationSound = await loadNotificationSoundInfo(); }
       catch { notificationSound = { exists: false }; }
@@ -148,7 +148,7 @@
   async function removeCustomSound() {
     if (!accountPreferences || !notifications || !notificationSound.exists || !await requestConfirmation({
       title: 'Remove custom notification sound?',
-      description: 'Your uploaded sound will be deleted and this account will return to the built-in MX notification sound.',
+      description: 'Your uploaded sound will be deleted and this account will return to the built-in EMX notification sound.',
       confirmLabel: 'Remove sound'
     })) return;
     startAction('notification-sound');
@@ -157,7 +157,7 @@
       notifications.sound_source = 'default';
       const response = await savePreferences({ ...accountPreferences, notifications });
       accountPreferences = response.preferences; notifications = { ...response.preferences.notifications };
-      notice = 'Custom notification sound removed. MX will use its built-in sound.';
+      notice = 'Custom notification sound removed. EMX will use its built-in sound.';
     } catch (reason) { fail(reason); } finally { busyAction = ''; }
   }
   async function testNotificationSound() {
@@ -191,7 +191,7 @@
   async function removeProfilePhoto() {
     if (!session.profile_photo_updated_at || !await requestConfirmation({
       title: 'Remove your profile picture?',
-      description: 'MX will return to showing your initials throughout the workspace.',
+      description: 'EMX will return to showing your initials throughout the workspace.',
       confirmLabel: 'Remove picture'
     })) return;
     startAction('profile-photo');
@@ -367,7 +367,7 @@
   }
 
   function downloadRecoveryCodes() {
-    const contents = `MX recovery codes\nGenerated: ${new Date().toISOString()}\n\n${recoveryCodes.join('\n')}\n`;
+    const contents = `EMX recovery codes\nGenerated: ${new Date().toISOString()}\n\n${recoveryCodes.join('\n')}\n`;
     const url = URL.createObjectURL(new Blob([contents], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -506,28 +506,28 @@
           <div class="panel-heading"><div><h2>Notifications</h2><p class="muted">Receive immediate in-app alerts, sound, and optional operating-system notifications. Channel-level mute settings still take priority.</p></div><Bell size={22} aria-hidden="true" /></div>
           <form onsubmit={saveNotificationSettings}>
             <div class="notification-delivery-options">
-              <label class="checkbox"><input type="checkbox" bind:checked={notifications.browser_enabled} /> Show operating-system notifications when MX is in the background</label>
+              <label class="checkbox"><input type="checkbox" bind:checked={notifications.browser_enabled} /> Show operating-system notifications when EMX is in the background</label>
               <label class="checkbox"><input type="checkbox" bind:checked={notifications.sound_enabled} /> Play sounds for immediate notifications and incoming calls</label>
             </div>
             <div class="notice" role="status" aria-label="Desktop notification diagnostics">
               <strong>{desktopAttemptAt===null?'Desktop delivery':'Last desktop alert attempt'}</strong>
               <p>{desktopExplanation(desktopStatus)}</p>
-              {#if desktopAttemptAt!==null}<small>Attempted at {new Date(desktopAttemptAt).toLocaleTimeString()}. Returning to MX does not change this result.</small>{/if}
-              <p>Browser permission: {desktopReadiness==='ready'?'Allowed':desktopReadiness==='denied'?'Blocked':desktopReadiness==='permission-needed'?'Not granted':desktopReadiness==='insecure'?'Requires trusted HTTPS':'Not supported'} · Saved MX desktop alerts: {accountPreferences?.notifications.browser_enabled?'On':'Off'}</p>
+              {#if desktopAttemptAt!==null}<small>Attempted at {new Date(desktopAttemptAt).toLocaleTimeString()}. Returning to EMX does not change this result.</small>{/if}
+              <p>Browser permission: {desktopReadiness==='ready'?'Allowed':desktopReadiness==='denied'?'Blocked':desktopReadiness==='permission-needed'?'Not granted':desktopReadiness==='insecure'?'Requires trusted HTTPS':'Not supported'} · Saved EMX desktop alerts: {accountPreferences?.notifications.browser_enabled?'On':'Off'}</p>
               {#if notificationSettingsDirty}<p><strong>Unsaved notification settings.</strong> Save them before testing or relying on desktop alerts.</p>{/if}
               <div class="button-row">
                 {#if notificationSettingsDirty}<button class="button primary small" type="submit" disabled={busyAction!==''}>Save notification settings</button>{/if}
                 <button class="button small" type="button" onclick={enableDesktopPermission} disabled={desktopReadiness==='unsupported'||desktopReadiness==='insecure'||busyAction!==''}>Enable permission</button>
                 <button class="button small" type="button" disabled={notificationSettingsDirty||!notifications.browser_enabled||desktopReadiness!=='ready'||busyAction!==''||desktopTestQueued} onclick={queueDesktopTest}>Test when I switch away</button>
               </div>
-              {#if desktopTestQueued}<small>A test is queued. Switch to another app or minimize MX; it will not open a popup while you are working here.</small>{/if}
-              <p>Focused MX uses in-app alerts. Keep MX open; browser suspension and OS notification policy can prevent banners. MX does not use an Internet push service.</p>
+              {#if desktopTestQueued}<small>A test is queued. Switch to another app or minimize EMX; it will not open a popup while you are working here.</small>{/if}
+              <p>Focused EMX uses in-app alerts. Keep EMX open; browser suspension and OS notification policy can prevent banners. EMX does not use an Internet push service.</p>
             </div>
 
             <section class:disabled={!notifications.sound_enabled} class="notification-sound-card">
-              <div class="notification-sound-heading"><span><Volume2 size={20} /></span><div><strong>Notification and call sound</strong><small>Private calls ring for up to 30 seconds; group calls chime once. A custom sound is stored privately in N1, preloaded into MX's server cache, and decoded once by this browser.</small></div></div>
+              <div class="notification-sound-heading"><span><Volume2 size={20} /></span><div><strong>Notification and call sound</strong><small>Private calls ring for up to 30 seconds; group calls chime once. A custom sound is stored privately in N1, preloaded into EMX's server cache, and decoded once by this browser.</small></div></div>
               <div class="notification-sound-controls">
-                <label>Sound<select bind:value={notifications.sound_source} disabled={!notifications.sound_enabled}><option value="default">Built-in MX chime</option><option value="custom" disabled={!notificationSound.exists}>My custom sound{notificationSound.exists && notificationSound.file_name ? ` — ${notificationSound.file_name}` : ''}</option></select></label>
+                <label>Sound<select bind:value={notifications.sound_source} disabled={!notifications.sound_enabled}><option value="default">Built-in EMX chime</option><option value="custom" disabled={!notificationSound.exists}>My custom sound{notificationSound.exists && notificationSound.file_name ? ` — ${notificationSound.file_name}` : ''}</option></select></label>
                 <label>Volume: {notifications.sound_volume}%<input type="range" min="0" max="100" step="5" bind:value={notifications.sound_volume} disabled={!notifications.sound_enabled} /></label>
                 <button class="button icon-label" type="button" onclick={testNotificationSound} disabled={!notifications.sound_enabled || busyAction !== ''}><Play size={15} />Test sound</button>
               </div>

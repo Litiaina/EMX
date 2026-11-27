@@ -1,4 +1,4 @@
-> **Original MX history—not an MX Origin release or qualification.**
+> **Original MX history—not an EMX release or qualification.**
 > Preserved from MX commit `0899dcedaa26ab8990f4c4a228aa574e45181194`.
 > These results and release versions do not certify the new LINK integration.
 

@@ -27,7 +27,7 @@ pub struct UploadLimit {
 impl UploadLimit {
     pub fn rejection(self) -> Response {
         (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"response":format!(
-            "This upload exceeds the current {} limit of {} MiB. An administrator can change it in Administration → Deployment → Upload limits. For a larger collection, send one file per request or use MX Drive.", self.name, self.bytes / MIB
+            "This upload exceeds the current {} limit of {} MiB. An administrator can change it in Administration → Deployment → Upload limits. For a larger collection, send one file per request or use EMX Drive.", self.name, self.bytes / MIB
         ), "max_size_bytes":self.bytes}))).into_response()
     }
 }

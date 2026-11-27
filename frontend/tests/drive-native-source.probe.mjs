@@ -21,7 +21,7 @@ try {
   await page.addInitScript(tokens => {sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},user);
   if (process.env.MX_PROBE_INTERCEPTION) await page.route('**/drive/uploads/*/finish', route => route.continue());
   await page.goto(`https://127.0.0.1:${mx.port}/#drive`);
-  await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
   await page.evaluate(()=>{const input=document.createElement('input');input.id='native-source';input.type='file';input.multiple=true;input.className='hidden';document.body.append(input);});
   await page.locator('#native-source').setInputFiles(source);
   console.log(JSON.stringify(await page.evaluate(async ({uid,token,xhrInit,pinSource})=>{

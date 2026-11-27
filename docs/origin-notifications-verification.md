@@ -2,7 +2,7 @@
 
 15 November 2026 · [Status](origin-status.md) · [Compiler/push gate](origin-compiler-quality.md)
 
-Private, uncommitted development after Origin `66d2d36`. This is a notification
+Private, uncommitted development after EMX `66d2d36`. This is a notification
 backend port, not completion of the database/storage swap or a release candidate.
 
 ## Implemented and verified

@@ -5,8 +5,10 @@ use serde_json::Value;
 
 const DEFAULT_PRIMARY: &str = "#39458e";
 const DEFAULT_SIDEBAR: &str = "#242a40";
-const DEFAULT_DISPLAY_NAME: &str = "MX Origin";
-const DEFAULT_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
+const DEFAULT_DISPLAY_NAME: &str = crate::origin::DISPLAY_NAME;
+const DEFAULT_SUBTITLE: &str = crate::origin::FULL_NAME;
+const FORMER_DISPLAY_NAME: &str = "MX Origin";
+const FORMER_SUBTITLE: &str = "Litiaina's Digital Workplace Platform";
 const DEFAULT_LOGO_URL: &str = "images/system-icon.png";
 #[cfg(test)]
 const LEGACY_DGS_SUBTITLE: &str = "DGS Information System";
@@ -333,6 +335,19 @@ pub(crate) fn valid_corner_style(value: &str) -> bool {
 }
 
 pub(crate) fn normalize_config(mut config: DeploymentConfig) -> DeploymentConfig {
+    // Read older installations with stock branding without rewriting settings
+    // or changing an organization's custom name, subtitle, or logo.
+    if config.branding.display_name == FORMER_DISPLAY_NAME
+        && config.branding.organization_name.trim().is_empty()
+    {
+        match config.branding.subtitle.as_str() {
+            FORMER_SUBTITLE | DEFAULT_SUBTITLE => {
+                config.branding.display_name = DEFAULT_DISPLAY_NAME.into();
+                config.branding.subtitle = DEFAULT_SUBTITLE.into();
+            }
+            _ => {}
+        }
+    }
     config.branding.display_name =
         clean_text(config.branding.display_name, DEFAULT_DISPLAY_NAME, 80);
     config.branding.subtitle = clean_text(config.branding.subtitle, DEFAULT_SUBTITLE, 160);
@@ -438,6 +453,25 @@ pub(crate) fn read_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn former_default_branding_reads_as_emx_and_keeps_the_uploaded_logo() {
+        let mut legacy = DeploymentConfig::default();
+        legacy.branding.display_name = FORMER_DISPLAY_NAME.into();
+        legacy.branding.subtitle = FORMER_SUBTITLE.into();
+        legacy.branding.logo_url = "/mx/v1/deployment/logo".into();
+
+        let updated = normalize_config(legacy.clone());
+        assert_eq!(updated.branding.display_name, "EMX");
+        assert_eq!(updated.branding.subtitle, "Extended Modular eXchange");
+        assert_eq!(updated.branding.logo_url, legacy.branding.logo_url);
+
+        legacy.branding.organization_name = "Example Organization".into();
+        let custom = normalize_config(legacy);
+        assert_eq!(custom.branding.display_name, FORMER_DISPLAY_NAME);
+        assert_eq!(custom.branding.subtitle, FORMER_SUBTITLE);
+        assert_eq!(custom.branding.organization_name, "Example Organization");
+    }
 
     #[test]
     fn product_theme_defaults_do_not_replace_saved_organization_appearance() {

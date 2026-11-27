@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Administration and security reference
 
@@ -42,7 +42,7 @@ relationship links are kept. Long text is not sortable; existing sort choices
 for that field are cleared when the records view refreshes its schema.
 
 Other datatype conversions are not automatically supported by this workflow.
-MX Origin rejects narrowing or incompatible changes instead of silently converting or
+EMX rejects narrowing or incompatible changes instead of silently converting or
 discarding values. If another administrator changes the datatype while you are
 editing, reload the settings before saving again.
 
@@ -56,9 +56,9 @@ If you archive `Classification` (key `classification`) because its datatype is
 wrong:
 
 1. In **Add a record field**, enter the label and choose the correct datatype.
-2. If the generated key is still reserved, MX Origin shows the existing field beside
+2. If the generated key is still reserved, EMX shows the existing field beside
    the key input. Submitting opens a popup with its module, datatype and status.
-3. Choose **Use key classification_2** (or the available key MX Origin suggests), then
+3. Choose **Use key classification_2** (or the available key EMX suggests), then
    click **Add field**. This keeps the new-field settings and creates a separate
    field; it does not convert or copy archived record values.
 4. Alternatively choose **View existing field** to review its settings. **Restore**
@@ -66,7 +66,7 @@ wrong:
 
 Configuration failures appear in a popup without scrolling to the top. Close it
 to correct the settings; new-field entries are retained. A suggested key is not
-reserved until creation, so MX Origin checks it again if another administrator creates
+reserved until creation, so EMX checks it again if another administrator creates
 it meanwhile. No archive, restore, key replacement or retry is performed merely
 by dismissing an error.
 
@@ -99,7 +99,7 @@ choose manual installation or a configurable automatic maintenance window, and
 inspect progress/failures/rollback history. The deployment operator must first
 provision trusted public keys, managed release slots and the independent systemd
 worker. A public repository alone is not replacement authority. See
-[MX Origin updates](updates.md) for setup, scheduling and recovery.
+[EMX updates](updates.md) for setup, scheduling and recovery.
 
 ---
 
@@ -128,7 +128,7 @@ is enforced by the backend rather than only by hiding interface controls.
 
 ## Authentication
 
-MX Origin supports:
+EMX supports:
 
 ```text
 JWT access tokens
@@ -150,7 +150,7 @@ password and second factor.
 
 ## Audit Logging
 
-MX Origin records meaningful authenticated actions for Administrator review.
+EMX records meaningful authenticated actions for Administrator review.
 
 Examples include:
 
@@ -193,7 +193,7 @@ Passwords, JWTs, authentication secrets, request bodies, uploaded file bytes, an
 
 ## Database Backups
 
-MX Origin can create a consistent live SQLite snapshot and store the verified result in N1.
+EMX can create a consistent live SQLite snapshot and store the verified result in N1.
 
 In **Administration → Backups**, choose **Create backup**. The button immediately
 shows an activity spinner and a progress panel reports elapsed time. The indicator
@@ -201,14 +201,14 @@ is deliberately indeterminate: the current API does not expose bytes, phases or
 a reliable percentage. For a backup already running when this view opens,
 **Observed for** measures how long this view has watched it, not its total age.
 
-While a backup is active, MX Origin checks its status automatically. Completion and
+While a backup is active, EMX checks its status automatically. Completion and
 errors appear beside the backup controls, and success requires a confirmed
 response or a newly recorded verified backup. **Refresh status** checks manually.
-If the response is lost, MX Origin checks history without replaying the create request;
+If the response is lost, EMX checks history without replaying the create request;
 an unconfirmed operation is not reported as successful. Long backup requests
 have a 30-minute client deadline rather than the ordinary form's 30 seconds.
 After that deadline, status is still checked before another backup is offered.
-If MX Origin reports no job running but no new completed backup, review history before
+If EMX reports no job running but no new completed backup, review history before
 retrying. These indicators do not make a backup immune to server shutdown or
 guarantee that closing its initiating browser request cannot interrupt it.
 
@@ -232,7 +232,7 @@ PRAGMA integrity_check
 N1
 ```
 
-New MX Origin backups use:
+New EMX backups use:
 
 ```text
 __mx/backups/database/YYYY/MM/DD/

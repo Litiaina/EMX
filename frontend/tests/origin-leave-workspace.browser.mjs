@@ -300,7 +300,7 @@ try{
     await panel.getByRole('button',{name:label,exact:true}).click();
     if(note)await panel.getByLabel(/Action note/).fill(note);
     await panel.getByRole('button',{name:`Confirm ${label.toLowerCase()}`,exact:true}).click();
-    await panel.getByText('Action saved to MX with a record snapshot.',{exact:true}).waitFor();
+    await panel.getByText('Action saved to EMX with a record snapshot.',{exact:true}).waitFor();
   }
   await chooseDecision(requester,'Submit request');
   await requester.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
@@ -346,7 +346,7 @@ try{
     await workflowPanel.getByRole('button',{name:'Countersign request',exact:true}).click({timeout:5000});
     await workflowPanel.getByLabel(/Action note/).fill('Confirmed by a manager');
     await workflowPanel.getByRole('button',{name:'Confirm countersign request',exact:true}).click({timeout:5000});
-    await workflowPanel.getByText('Action saved to MX with a record snapshot.',{exact:true}).waitFor();
+    await workflowPanel.getByText('Action saved to EMX with a record snapshot.',{exact:true}).waitFor();
   } finally {
     await manager.evaluate(() => window.workflowTestRefresh.release());
   }

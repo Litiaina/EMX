@@ -17,7 +17,7 @@ export function callAlertStrategy(call: ActiveCallSummary, callerName: string): 
     return {
       kind: 'direct',
       title: `Incoming private ${video ? 'video' : 'voice'} call from ${callerName}`,
-      body: 'Open MX to answer or decline.',
+      body: 'Open EMX to answer or decline.',
       requireInteraction: true,
       repeatMs: 3_000,
       audibleWindowMs: 30_000

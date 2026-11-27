@@ -16,7 +16,7 @@ describe('Desktop notification delivery policy',()=>{
   });
   afterEach(()=>vi.unstubAllGlobals());
   const alert=(uid='item-1')=>({uid,title:'Record updated',body:'A record changed',onOpen:vi.fn()});
-  it('keeps OS silent in focused MX and still allows in-app sound',async()=>{
+  it('keeps OS silent in focused EMX and still allows in-app sound',async()=>{
     const delivery=new DesktopNotifications('alice');const sound=vi.fn();
     expect(await delivery.deliver(alert(),true,sound)).toBe('focused');expect(sound).toHaveBeenCalledOnce();expect(notices).toHaveLength(0);delivery.stop();
   });
@@ -32,7 +32,7 @@ describe('Desktop notification delivery policy',()=>{
     focused=false;visible='hidden';release();
     expect(await pending).toBe('focused');expect(notices).toHaveLength(0);delivery.stop();
   });
-  it('does not popup from a background tab when another MX tab is focused',async()=>{
+  it('does not popup from a background tab when another EMX tab is focused',async()=>{
     focused=false;storage.set('mx-focus:alice',JSON.stringify({tab:'other-tab',at:Date.now()}));
     const delivery=new DesktopNotifications('alice');expect(await delivery.deliver(alert(),true)).toBe('focused');expect(notices).toHaveLength(0);delivery.stop();
   });
@@ -61,7 +61,7 @@ describe('Desktop notification delivery policy',()=>{
     permission='granted';fail=true;expect(await delivery.deliver(alert('failed'),true)).toBe('failed');
     expect(desktopExplanation('submitted')).toContain('operating system');delete (window as unknown as {Notification?:unknown}).Notification;expect(desktopCapability()).toBe('unsupported');delivery.stop();
   });
-  it('closes current banners when MX regains focus and never delivers after disposal',async()=>{
+  it('closes current banners when EMX regains focus and never delivers after disposal',async()=>{
     focused=false;const delivery=new DesktopNotifications('alice');delivery.start();await delivery.deliver(alert(),true);
     focused=true;window.dispatchEvent(new Event('focus'));expect(notices[0].close).toHaveBeenCalledOnce();delivery.stop();expect(await delivery.deliver(alert('later'),true)).toBe('disabled');
   });

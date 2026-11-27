@@ -1,28 +1,28 @@
-# MX Origin versions, migration and release policy
+# EMX versions, migration and release policy
 
 [Documentation](README.md) · [Qualification](origin-qualification.md)
 
 ## Product identity and history
 
-MX Origin is a separate system derived from original MX commit
+EMX is a separate system derived from original MX commit
 `0899dcedaa26ab8990f4c4a228aa574e45181194`. All prior Git commits/tags and original
-release notes remain preserved as original-MX history, not Origin releases.
-The initial Origin push transfers `main` and its complete ancestry only;
-original release tags remain local and in the original MX repository. No Origin
+release notes remain preserved as original-MX history, not EMX releases.
+The initial EMX push transfers `main` and its complete ancestry only;
+original release tags remain local and in the original MX repository. No EMX
 release tag is created by that push.
 
 The new product targets `1.0.0` in development. That number does not announce a
-stable release, reset original MX's versions, or authorize RC.1. No Origin release
+stable release, reset original MX's versions, or authorize RC.1. No EMX release
 tag, release assets or public visibility may be created without explicit approval.
 Original MX continues with N1 Lite independently.
 
 ## No automatic migration
 
-Origin targets federated direct N1 LINK and owns metadata in PostgreSQL; it does not require
+EMX targets federated direct N1 LINK and owns metadata in PostgreSQL; it does not require
 M1. Original NCX/NDX storage is not LINK-compatible. Replacing an old engine
 binary, changing a URL or opening the old database is not migration.
 Normal startup is held and the provisional catalogue refuses existing databases
-without Origin product identity.
+without EMX product identity.
 The provisional PostgreSQL migration also refuses unrelated populated databases;
 it creates a fresh federation schema, not a SQLite-to-PostgreSQL business migrator.
 
@@ -44,8 +44,8 @@ No migrator is implemented or authorized for production at this checkpoint.
 
 ## Release hold
 
-Before any candidate, close the [Origin gates](origin-qualification.md), retain
+Before any candidate, close the [EMX gates](origin-qualification.md), retain
 actual failures and obtain maintainer review. Publishing original MX or N1 test
-counts as Origin qualification is forbidden. Repository privacy and explicit
+counts as EMX qualification is forbidden. Repository privacy and explicit
 candidate-publication approval remain independent of successful builds/tests.
 

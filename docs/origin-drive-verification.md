@@ -1,8 +1,8 @@
-# MX Origin native Drive verification
+# EMX native Drive verification
 
 [Implementation status](origin-status.md) · [Qualification gates](origin-qualification.md)
 
-Private development verification, 22 November 2026. This is not an Origin release,
+Private development verification, 22 November 2026. This is not an EMX release,
 production cutover, or a complete-workspace capacity certificate.
 
 ## Implementation covered
@@ -58,7 +58,7 @@ changes:
 | N1 source commit | `8d7c248f7e52bf8997bacc12c6f8b225c8f7148f` |
 | N1 binary | `1.0.0-RC.2`, LINK-v1, NOA v2, native n1/1 |
 | N1 binary SHA-256 | `06d6f431474b62094c443eb452a1d90321f0038b7cc34a5d6f915fe90a760bbf` |
-| Public client compatibility | Current native-client and LINK source matches Origin's pinned vendored client |
+| Public client compatibility | Current native-client and LINK source matches EMX's pinned vendored client |
 
 Both opt-in tests passed against that engine in a sequential run lasting 21.97 s:
 
@@ -119,4 +119,4 @@ Full-workspace integration, imports/reports, backup/updater recovery, deployment
 activation, original-MX conversion and mixed-load qualification remain separate
 work. Unknown lost-allocation responses and crashed persistent read pins remain
 conservative reconciliation boundaries. SFTP and WebDAV are not implemented.
-Normal Origin startup and release remain held; see the implementation status.
+Normal EMX startup and release remain held; see the implementation status.

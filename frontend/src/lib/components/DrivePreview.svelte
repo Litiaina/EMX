@@ -7,7 +7,7 @@
   let neighbors=$state<DriveNeighbors>({previous:null,next:null,position:1,total:1});let busy=$state(true);let error=$state('');
   onMount(()=>{const controller=new AbortController();void (guestToken?guestNeighbors(guestToken,item.uid,controller.signal):driveNeighbors(item.uid,view,parent,query,sort,controller.signal)).then(result=>{neighbors=result;}).catch(reason=>{if(!controller.signal.aborted)error=reason instanceof Error?reason.message:'Could not load file navigation.';}).finally(()=>{if(!controller.signal.aborted)busy=false;});return()=>controller.abort();});
   function step(direction:-1|1){const next=direction<0?neighbors.previous:neighbors.next;if(next&&!busy)onNavigate(next);}
-  function launch(){if(openOffice(item))onClose();else error='Allow popups for MX to open the editor. Your file is unchanged.';}
+  function launch(){if(openOffice(item))onClose();else error='Allow popups for EMX to open the editor. Your file is unchanged.';}
   async function download(){try{if(guestToken){const link=document.createElement('a');link.href=guestDownloadUrl(guestToken,item);link.download=item.name;link.click();}else await driveDownload(item);}catch(reason){error=reason instanceof Error?reason.message:'Could not download the original.';}}
 </script>
 <FilePreview fileName={item.name} load={()=>guestToken?Promise.resolve(guestPreview(guestToken,item)):drivePreview(item)} onDownloadOriginal={download} officeActions={canOpenOffice(item)?{open:guestToken?undefined:launch,download:()=>void download()}:undefined} externalNavigation={{...neighbors,busy,error}} navigationNoun="file" onStep={step} {onClose}/>

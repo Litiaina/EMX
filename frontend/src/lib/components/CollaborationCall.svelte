@@ -145,7 +145,7 @@
 
   async function begin() {
     try {
-      if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') throw new Error('Voice and video calls require MX to be opened through HTTPS.');
+      if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') throw new Error('Voice and video calls require EMX to be opened through HTTPS.');
       const available = await getCallState(channelUid);
       if (ended) return;
       controller = new CallController(
@@ -368,7 +368,7 @@
       if (!detectedCameras.some((device) => device.deviceId === cameraDeviceId)) cameraDeviceId = detectedCameras[0]?.deviceId || '';
       if (!detectedOutputs.some((device) => device.deviceId === outputDeviceId)) outputDeviceId = detectedOutputs[0]?.deviceId || '';
       deviceStatus = `${detectedMicrophones.length} microphone${detectedMicrophones.length === 1 ? '' : 's'} · ${detectedCameras.length} camera${detectedCameras.length === 1 ? '' : 's'}${detectedOutputs.length ? ` · ${detectedOutputs.length} output${detectedOutputs.length === 1 ? '' : 's'}` : ''}`;
-    } catch { deviceStatus = 'MX could not refresh the browser device list.'; }
+    } catch { deviceStatus = 'EMX could not refresh the browser device list.'; }
     finally { deviceRefreshBusy = false; }
   }
   async function changeMicrophone(deviceId: string) {
@@ -486,7 +486,7 @@
 <svelte:window onresize={clampDockPosition} />
 <section bind:this={callPanel} class:expanded class:minimized class:dragging={!!dragState} class="collaboration-call" style={dockStyle} aria-label={`Call in ${channelName}`}>
   <header role="toolbar" tabindex="-1" aria-label="Call window controls; drag this bar to move the call" onpointerdown={beginDockDrag} onpointermove={moveDock} onpointerup={endDockDrag} onpointercancel={endDockDrag} title={expanded ? undefined : 'Drag to move call'}>
-    <div><i class:offline={!connected}></i><span><small>{connected ? `${channelKind === 'direct' ? 'Private call' : 'MX call'} · ${callDuration}` : 'Signaling reconnecting'}</small><strong>{channelName}</strong></span></div>
+    <div><i class:offline={!connected}></i><span><small>{connected ? `${channelKind === 'direct' ? 'Private call' : 'EMX call'} · ${callDuration}` : 'Signaling reconnecting'}</small><strong>{channelName}</strong></span></div>
     <div>{#if !minimized}<button type="button" onclick={toggleExpanded} aria-label={expanded ? 'Restore call window' : 'Expand call window'} title={expanded ? 'Restore' : 'Expand'}>{#if expanded}<Minimize2 size={16} />{:else}<Maximize2 size={16} />{/if}</button>{/if}<button type="button" onclick={() => void toggleMinimized()} aria-label={minimized ? 'Show call' : 'Minimize call'} title={minimized ? 'Show call' : 'Minimize'}>{#if minimized}<ChevronUp size={16} />{:else}<ChevronDown size={16} />{/if}</button></div>
   </header>
   {#if !minimized}

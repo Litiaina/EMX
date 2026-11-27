@@ -1,7 +1,7 @@
 # Native workspace asset verification
 
 Development evidence, 2026-11-15. This is a component port, not a completed
-Origin migration or production/release qualification.
+EMX migration or production/release qualification.
 
 Profile photos, deployment logos and personalized notification sounds now use
 PostgreSQL metadata and immutable native N1 objects. Existing HTTP paths and

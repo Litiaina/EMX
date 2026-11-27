@@ -7,34 +7,36 @@
     height="150"
   />
 
-  <h1>Litiaina MX Origin</h1>
+  <h1>Litiaina EMX</h1>
 
 </div>
 
-Free, self-hosted modular digital workspace. **Development target: 1.0.0.**
+**EMX** stands for **Extended Modular eXchange**. It is a free, self-hosted
+workspace for configurable records, files, and workflows.
+**Development target: 1.0.0.**
 
 **Development status: unreleased and not production-qualified.** The version above
 is the new product's development target, not a published stable release.
-There is no MX Origin RC.1, release tag or downloadable release. This repository
+There is no EMX RC.1, release tag or downloadable release. This repository
 remains private until a separately authorized release.
 
 ## A separate system, with preserved history
 
-MX Origin starts from original [MX](https://github.com/Litiaina/MX) commit
+EMX was previously called MX Origin. It starts from original [MX](https://github.com/Litiaina/MX) commit
 `0899dcedaa26ab8990f4c4a228aa574e45181194`. Its complete Git ancestry is
 preserved. Original release tags are retained locally and in the original MX
-repository as provenance; the initial Origin push contains `main` only, with no
-Origin release tags. Inherited release notes belong to **original MX**, not
-Origin. The original repository and production deployments are unchanged.
+repository as provenance; the initial MX Origin push contained `main` only, with no
+EMX release tags. Inherited release notes belong to **original MX**, not
+EMX. The original repository and production deployments are unchanged.
 
 - **MX** uses the N1 Lite / NCX-NDX storage lineage.
-- **MX Origin** targets **direct N1 LINK**, native NOA v2 (`n1/1`).
-- Origin's target is **PostgreSQL** for workspace metadata, file ownership,
+- **EMX** targets **direct N1 LINK**, native NOA v2 (`n1/1`).
+- EMX's target is **PostgreSQL** for workspace metadata, file ownership,
   upload journals and exact LINK identities across independent N1 servers.
-- **M1 is not required.** Origin neither embeds N1's object engine nor accesses
+- **M1 is not required.** EMX neither embeds N1's object engine nor accesses
   pool-member roots to locate files.
 
-Origin retains the configurable records, module layouts, relationships, business
+EMX retains the configurable records, module layouts, relationships, business
 processes, operational books, permissions, Collaboration, calls, Drive and Office
 source. The storage change crosses all file-bearing workflows and must be
 qualified before any of them is presented as working against LINK.
@@ -82,7 +84,7 @@ Read [implementation status](docs/origin-status.md),
 [qualification requirements](docs/origin-qualification.md) before building.
 The backend-only scope and staged implementation are described in
 [PostgreSQL and storage federation](docs/origin-federation.md).
-First deployment must automatically provision Origin, PostgreSQL and N1;
+First deployment must automatically provision EMX, PostgreSQL and N1;
 [isolated setup preparation](docs/origin-first-deployment.md) is available for
 development verification, with production activation still held.
 See the [workspace port verification](docs/origin-workspace-verification.md) for
@@ -108,7 +110,7 @@ cargo build --locked
 
 Provision the directories and Cargo dependency cache first. The native-client
 source is vendored at a reviewed checkpoint; no M1 or N1 server dependency is
-compiled into Origin.
+compiled into EMX.
 
 A read-only authenticated N1 inspection uses an independently configured N1
 native listener and the `N1_MX_ORIGIN_SECRET` environment variable. Never put
@@ -137,11 +139,11 @@ loopback addresses used in isolated testing. TLS has no insecure fallback.
 
 Every inherited workspace guide is marked provisional. Original MX test counts
 and N1's own qualification are retained as evidence for their original systems,
-not as Origin results. Availability without internet is a product requirement;
+not as EMX results. Availability without internet is a product requirement;
 initial provisioning and backup recovery must also be tested offline.
 
 ## License
 
-Apache-2.0; see [LICENSE](LICENSE). MX Origin remains free. Private preparation
+Apache-2.0; see [LICENSE](LICENSE). EMX remains free. Private preparation
 does not change the inherited license, constitute publication or authorize
 pushing production data, credentials or signing keys.

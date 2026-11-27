@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MX Origin</string>
+    <string name="app_name">EMX</string>
     <string name="server_address_help">Use the HTTPS address and port provided by your administrator.</string>
     <string name="invalid_server">Enter the HTTPS address. If you copied an HTTP link, ask for the HTTPS address and port.</string>
     <string name="server_tls_error">Couldn’t verify the server’s HTTPS certificate. Check the address and use a certificate trusted by this device.</string>

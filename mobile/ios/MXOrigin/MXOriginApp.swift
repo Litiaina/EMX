@@ -85,7 +85,7 @@ private struct WorkspaceRoot: View {
                     .scaledToFit()
                     .frame(width: 60, height: 60)
                     .accessibilityHidden(true)
-                Text("MX Origin").font(.largeTitle.bold())
+                Text("EMX").font(.largeTitle.bold())
                 Text("Connect to your organization’s workspace.").foregroundStyle(.secondary)
 
                 Text("HTTPS server address").font(.headline)

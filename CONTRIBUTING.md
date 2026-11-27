@@ -1,14 +1,14 @@
-> **MX Origin is currently private and unreleased.** Apache-2.0 licensing is retained; private preparation does not constitute publication. The original MX repository remains a separate system.
+> **EMX is currently private and unreleased.** Apache-2.0 licensing is retained; private preparation does not constitute publication. The original MX repository remains a separate system.
 
-# Contributing to MX Origin
+# Contributing to EMX
 
-Thank you for your interest in MX Origin.
+Thank you for your interest in EMX.
 
-MX Origin is open source under the **Apache License 2.0**, but the upstream MX Origin project is intentionally **maintainer-directed** and does **not accept external code contributions**.
+EMX is open source under the **Apache License 2.0**, but the upstream EMX project is intentionally **maintainer-directed** and does **not accept external code contributions**.
 
 ## Contribution Policy
 
-The official MX Origin repository does not accept:
+The official EMX repository does not accept:
 
 - pull requests;
 - unsolicited patches;
@@ -24,18 +24,18 @@ This is an intentional project-governance decision. Public source availability d
 
 ## What You May Do
 
-The Apache License 2.0 allows you to use, study, modify, and redistribute MX Origin under the terms of that license.
+The Apache License 2.0 allows you to use, study, modify, and redistribute EMX under the terms of that license.
 
 You are welcome to:
 
 - inspect the source code;
-- build MX Origin yourself;
-- use MX Origin in your own deployments;
+- build EMX yourself;
+- use EMX in your own deployments;
 - maintain your own fork;
-- modify MX Origin for your own requirements;
+- modify EMX for your own requirements;
 - redistribute your modifications in accordance with the Apache License 2.0.
 
-A fork does not become part of the official MX Origin project unless the MX Origin maintainer independently chooses to incorporate equivalent work.
+A fork does not become part of the official EMX project unless the EMX maintainer independently chooses to incorporate equivalent work.
 
 ## Bug Reports and Feedback
 
@@ -43,7 +43,7 @@ Bug reports and technical feedback are welcome when the repository's issue track
 
 Reports are most useful when they include:
 
-- the MX Origin version or commit;
+- the EMX version or commit;
 - operating system and environment;
 - clear reproduction steps;
 - expected behavior;
@@ -56,7 +56,7 @@ Please do **not** attach unsolicited replacement source files or patches with th
 
 ## Feature Requests
 
-Feature requests may be considered as feedback, but MX Origin development remains directed by the project maintainer.
+Feature requests may be considered as feedback, but EMX development remains directed by the project maintainer.
 
 There is no guarantee that a requested feature will be implemented, scheduled, or accepted into the official project.
 
@@ -70,13 +70,13 @@ If the repository provides a private security-reporting mechanism, use that mech
 
 Forking is fully supported by the Apache License 2.0.
 
-If you maintain a modified version of MX Origin, clearly distinguish your fork from the official upstream project and comply with the applicable Apache License 2.0 requirements.
+If you maintain a modified version of EMX, clearly distinguish your fork from the official upstream project and comply with the applicable Apache License 2.0 requirements.
 
-The upstream MX Origin repository is not obligated to merge changes from forks.
+The upstream EMX repository is not obligated to merge changes from forks.
 
-## Why MX Origin Uses This Model
+## Why EMX Uses This Model
 
-MX Origin is developed as a cohesive modular digital workplace platform with tightly connected behavior across:
+EMX is developed as a cohesive modular digital workplace platform with tightly connected behavior across:
 
 - the Rust backend;
 - the dynamic Record Structure;
@@ -92,16 +92,16 @@ MX Origin is developed as a cohesive modular digital workplace platform with tig
 
 The project therefore keeps upstream implementation decisions under a single maintainer-controlled development process.
 
-This model keeps the source open while preserving a consistent architectural direction for the official MX Origin distribution.
+This model keeps the source open while preserving a consistent architectural direction for the official EMX distribution.
 
 ## License
 
-MX Origin is licensed under the **Apache License 2.0**.
+EMX is licensed under the **Apache License 2.0**.
 
-The license governs your rights to use, reproduce, modify, and distribute the software. This contribution policy only describes how the **official upstream MX Origin repository** is maintained.
+The license governs your rights to use, reproduce, modify, and distribute the software. This contribution policy only describes how the **official upstream EMX repository** is maintained.
 
 In short:
 
-> **MX Origin is open source, but upstream development is not open contribution.**
+> **EMX is open source, but upstream development is not open contribution.**
 
-You may use it, study it, modify it, and fork it under the Apache License 2.0, but the official MX Origin repository does not accept external contributions.
+You may use it, study it, modify it, and fork it under the Apache License 2.0, but the official EMX repository does not accept external contributions.

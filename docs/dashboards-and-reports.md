@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Dashboards and reports reference
 
@@ -6,7 +6,7 @@
 
 ## Custom Dashboard Builder
 
-MX Origin does not ship with organization-specific dashboard assumptions.
+EMX does not ship with organization-specific dashboard assumptions.
 
 A new deployment starts with:
 
@@ -20,7 +20,7 @@ Administrators build the dashboard from Record Structure.
 
 ### Widget types
 
-MX Origin supports:
+EMX supports:
 
 ```text
 Summary number / KPI
@@ -45,7 +45,7 @@ Field is not empty
 File Attachment field has files
 ```
 
-The Administrator chooses the fields. MX Origin does not hard-code business meaning into these rules.
+The Administrator chooses the fields. EMX does not hard-code business meaning into these rules.
 
 ### Grouping
 
@@ -84,7 +84,7 @@ Not matched     50
 Match rate      50%
 ```
 
-`Action Taken` and `Division` are merely example field names. MX Origin does not require them.
+`Action Taken` and `Division` are merely example field names. EMX does not require them.
 
 ### Time-series statistics
 
@@ -137,7 +137,7 @@ Pie and donut charts use count-based values so their slices represent a meaningf
 
 ### Dashboard persistence
 
-Dashboard configuration is stored by MX Origin.
+Dashboard configuration is stored by EMX.
 
 Administrators can:
 
@@ -153,7 +153,7 @@ Only configured widgets appear on the dashboard.
 
 ## Reporting and CSV Export
 
-MX Origin performs reporting on the backend instead of fetching the entire records database into the browser.
+EMX performs reporting on the backend instead of fetching the entire records database into the browser.
 
 The reporting engine supports:
 

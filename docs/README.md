@@ -1,9 +1,13 @@
-# MX Origin documentation
+# EMX documentation
 
 [Project overview](../README.md)
 
+EMX stands for **Extended Modular eXchange**. Existing EMX deployments use the
+`litiaina-mx-origin` executable, `mx-origin` service and configuration names,
+and `/mx/v1` API paths.
+
 **1.0.0 development target — unreleased, private, not production-qualified.**
-There is no MX Origin RC.1. Normal server startup is held while direct N1 LINK
+There is no EMX RC.1. Normal server startup is held while direct N1 LINK
 workspace integration is incomplete.
 
 ## Start here
@@ -11,7 +15,7 @@ workspace integration is incomplete.
 | Question | Guide |
 | --- | --- |
 | What is actually implemented? | [Current status](origin-status.md) |
-| How is Origin different from original MX? | [Architecture](platform.md) |
+| How is EMX different from original MX? | [Architecture](platform.md) |
 | What is the PostgreSQL/federation implementation boundary? | [Backend-only federation](origin-federation.md) |
 | Does it need M1? | [Direct N1 storage](n1-storage.md) — no |
 | What has to pass before release? | [Qualification gates](origin-qualification.md) |
@@ -34,8 +38,8 @@ workspace integration is incomplete.
 
 ## Inherited workspace guides
 
-These describe the MX workspace source inherited by Origin. They are provisional
-until the affected Origin paths pass qualification; they are not deployment
+These describe the MX workspace source inherited by EMX. They are provisional
+until the affected EMX paths pass qualification; they are not deployment
 instructions or claims that file operations already use LINK.
 
 - [First modules](getting-started.md), [fields](modules-and-fields.md),
@@ -55,6 +59,6 @@ It is not the N1 API and does not imply use of the old storage backend.
 
 [TESTING.md](../TESTING.md), [the inherited concurrency report](concurrency-qualification.md)
 and all pages under `docs/releases/` retain original MX outcomes, hashes,
-failures and limitations. Their versions and tags are **not Origin releases**.
-Origin results must identify their exact source, binary, pinned N1, configuration,
+failures and limitations. Their versions and tags are **not EMX releases**.
+EMX results must identify their exact source, binary, pinned N1, configuration,
 hardware and retained evidence independently.

@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Conditional forms: show fields for the selected choice
 
@@ -43,7 +43,7 @@ exist. Keep unrelated fields, such as an existing transaction Date, unchanged.
 
 Create these fields in the same module as Attendance type. The Status options
 are your organization's choices; examples such as Pending or Approved are not
-predefined MX Origin workflow states.
+predefined EMX workflow states.
 
 | Label | Type | Type-specific setting |
 |---|---|---|
@@ -141,7 +141,7 @@ Start date and End date collect dates; this rule does not enforce End date ≥
 Start date. Form visibility is not a full attendance scheduling/approval workflow.
 
 Text/numeric controls can also determine visibility. A typed change may hide a
-detail immediately; MX Origin asks before clearing that detail on Save. A concurrent
+detail immediately; EMX asks before clearing that detail on Save. A concurrent
 user's newer dependent edit must produce a conflict before a stale branch change
 can clear it. Keeping latest branch details cancels that branch switch.
 

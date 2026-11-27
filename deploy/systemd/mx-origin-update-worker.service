@@ -1,5 +1,5 @@
 [Unit]
-Description=Litiaina MX Origin independent update worker (activation held)
+Description=Litiaina EMX independent update worker (activation held)
 After=network.target
 # Deliberately NOT PartOf=mx-origin.service: this process must survive stopping MX.
 

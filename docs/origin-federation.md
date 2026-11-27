@@ -3,12 +3,12 @@
 [Documentation](README.md) · [Status](origin-status.md) · [First deployment](origin-first-deployment.md)
 
 **Backend replacement only; no workspace feature changes.** Original MX remains
-separate. Origin targets PostgreSQL for all application/metadata authority and
+separate. EMX targets PostgreSQL for all application/metadata authority and
 direct N1 LINK for immutable file bytes. No M1 or N2 cluster is introduced.
 
 ## Ownership
 
-Origin instances authorize requests and query PostgreSQL for the exact immutable
+EMX instances authorize requests and query PostgreSQL for the exact immutable
 LINK and its owning N1 installation. They connect directly to that owner and
 stream bytes; PostgreSQL never forwards object bytes. The same logical pool ID
 and generation cannot be registered under two different node owners.
@@ -52,7 +52,7 @@ is not still active. A route lookup is internal metadata, not user authorization
 
 There is no distributed transaction between PostgreSQL and N1. Unknown outcomes
 must remain visible for reconciliation. In particular, a lost `upload.init` reply
-may hide an allocation whose key is unknown to Origin. Expiring its worker lease
+may hide an allocation whose key is unknown to EMX. Expiring its worker lease
 does not make it safe to free the reservation or initialize elsewhere. The current
 foundation preserves that held state and journals late replies. Full handling of
 that boundary, cancellation and background recovery is still incomplete.
@@ -69,7 +69,7 @@ expiry; crashed readers can leave pins requiring recovery, not unsafe deletion.
 The PostgreSQL-only asynchronous driver uses bounded pools and connection/session
 timeouts, synchronous commits, verified remote TLS or explicitly local transport.
 It does not resolve an SQLx SQLite driver or fall back to SQLite. Migration checks
-the Origin product marker and exact schema checksum before enabling repository
+the EMX product marker and exact schema checksum before enabling repository
 operations. Unknown populated databases are refused. Errors retain bounded
 categories/SQLSTATE without exposing SQL, passwords or application values.
 

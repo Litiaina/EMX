@@ -2,7 +2,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {applyBrandIcon,brandIconUrl} from './branding';
 afterEach(()=>vi.unstubAllGlobals());
 describe('Configured browser-tab branding',()=>{
-  it('resolves paths against MX rather than the Office subdirectory',()=>{
+  it('resolves paths against EMX rather than the Office subdirectory',()=>{
     for(const path of ['images/custom.png','./images/custom.png','/images/custom.png'])expect(brandIconUrl(path,'https://mx.example')).toBe('https://mx.example/images/custom.png');
     expect(brandIconUrl('https://assets.example/logo.png','https://mx.example')).toBe('https://assets.example/logo.png');
   });

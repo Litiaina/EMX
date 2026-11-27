@@ -6,6 +6,7 @@
     bootstrapRequired
   } from '../api/auth';
   import type { DeploymentConfig } from '../api/domain';
+  import { DEFAULT_BRANDING } from '../util/branding';
 
   let {
     message = '',
@@ -29,7 +30,7 @@
   let confirmPassword = $state('');
   let failedLogoUrl = $state('');
 
-  const brandName = $derived(deployment.branding.display_name.trim() || 'MX Origin');
+  const brandName = $derived(deployment.branding.display_name.trim() || DEFAULT_BRANDING.display_name);
   const brandSubtitle = $derived(deployment.branding.subtitle.trim());
   const organizationName = $derived(deployment.branding.organization_name.trim());
   const logoUrl = $derived(deployment.branding.logo_url.trim());
@@ -49,7 +50,7 @@
     } catch (error) {
       mode = 'login';
       statusIsError = true;
-      status = error instanceof Error ? error.message : 'Unable to contact MX.';
+      status = error instanceof Error ? error.message : 'Unable to contact EMX.';
     }
   });
 
@@ -121,7 +122,7 @@
       {#if mode === 'loading'}
         <div class="auth-loading" aria-busy="true">
           <div class="loader"></div>
-          <div><h2 id="auth-title">Preparing your workspace</h2><p class="muted">Checking this MX deployment…</p></div>
+          <div><h2 id="auth-title">Preparing your workspace</h2><p class="muted">Checking this EMX deployment…</p></div>
         </div>
       {:else if mode === 'bootstrap'}
         <header class="auth-form-header">

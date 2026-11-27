@@ -1,4 +1,4 @@
-//! MX Origin's independent identity and direct-LINK preparation.
+//! EMX's independent identity and direct-LINK preparation.
 //! The inherited named-object adapter is not an Origin storage implementation.
 // Superseded SQLite prototype retained only as a regression oracle. It must not
 // be linked into the PostgreSQL runtime or mistaken for a fallback backend.
@@ -15,12 +15,16 @@ pub(crate) mod storage;
 pub(crate) mod workspace;
 
 pub(crate) const PRODUCT: &str = "litiaina-mx-origin";
+pub(crate) const DISPLAY_NAME: &str = "EMX";
+pub(crate) const FULL_NAME: &str = "Extended Modular eXchange";
 pub(crate) const STATUS: &str = "development-unreleased";
 pub(crate) const N1_CHECKPOINT: &str = "81a6cf6e93b7cd8f973b8dfa073260bc43be057a";
 
 pub(crate) fn status() -> serde_json::Value {
     serde_json::json!({
         "product": PRODUCT,
+        "display_name": DISPLAY_NAME,
+        "full_name": FULL_NAME,
         "version": env!("CARGO_PKG_VERSION"),
         "status": STATUS,
         "storage_target": "N1 LINK / native NOA v2",
@@ -60,7 +64,7 @@ pub(crate) fn status() -> serde_json::Value {
 
 pub(crate) fn server_gate() -> Result<(), &'static str> {
     Err(
-        "MX Origin 1.0.0 is an unreleased development system. PostgreSQL, federated LINK workspace integration and migration are not complete. Server startup is disabled before configuration or database access; original MX deployments must remain unchanged. Use --origin-status or --origin-storage-check for preparation.",
+        "EMX 1.0.0 is an unreleased development system. PostgreSQL, federated LINK workspace integration and migration are not complete. Server startup is disabled before configuration or database access; original MX deployments must remain unchanged. Use --origin-status or --origin-storage-check for preparation.",
     )
 }
 
@@ -70,6 +74,8 @@ mod tests {
     fn identity_never_presents_inherited_mx_qualification_as_origin_readiness() {
         let status = super::status();
         assert_eq!(status["product"], "litiaina-mx-origin");
+        assert_eq!(status["display_name"], "EMX");
+        assert_eq!(status["full_name"], "Extended Modular eXchange");
         assert_eq!(status["status"], "development-unreleased");
         for key in [
             "workspace_storage_integrated",

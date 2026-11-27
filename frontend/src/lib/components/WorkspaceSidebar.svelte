@@ -118,7 +118,7 @@
       <span><MessagesSquare size={18} /></span><b>Collaboration</b>
     </button>
     {#if filesAvailable || session.access_level===0}<button class:active={view==='files'} aria-current={view==='files' ? 'page' : undefined} title="Files" onclick={()=>onNavigate('files')}><span><FolderOpen size={18}/></span><b>Files</b></button>{/if}
-    <button class:active={view === 'drive'} aria-current={view === 'drive' ? 'page' : undefined} title="MX Drive" onclick={() => onNavigate('drive')}><span><HardDrive size={18} /></span><b>MX Drive</b></button>
+    <button class:active={view === 'drive'} aria-current={view === 'drive' ? 'page' : undefined} title="EMX Drive" onclick={() => onNavigate('drive')}><span><HardDrive size={18} /></span><b>EMX Drive</b></button>
     {#if session.access_level === 0}
       <button class:active={view === 'admin'} aria-current={view === 'admin' ? 'page' : undefined} title={deployment.terminology.administration_label} onclick={() => onNavigate('admin')}>
         <span><ShieldCheck size={18} /></span><b>{deployment.terminology.administration_label}</b>

@@ -31,8 +31,8 @@
   let viewportWidth = $state(0), canvasWidth = $state(0);
   let item = $state<DriveItem | null>(null);
   let accountUid = $state(''); let extension = $state('');
-  let ready = $state(false); let working = $state(false); let status = $state('Preparing MX Office…');
-  let loading = $state<OfficeLoadingProgress>({ phase: 'access', detail: 'Checking saved copies on this device and preparing your MX session.' });
+  let ready = $state(false); let working = $state(false); let status = $state('Preparing EMX Office…');
+  let loading = $state<OfficeLoadingProgress>({ phase: 'access', detail: 'Checking saved copies on this device and preparing your EMX session.' });
   let loadingFailed = $state(false);
   let error = $state(''); let notice = $state(''); let offline = $state(!navigator.onLine);
   let saveConfirmation = $state(''); let saving = $state(false);
@@ -77,13 +77,13 @@
   const readOnly = $derived(presentation || item?.permission === 'viewer' || item?.permission === 'guest');
   const spreadsheet = $derived(['.xls','.xlsx','.ods'].includes(extension));
   const feedback = $derived(saveConfirmation || status);
-  const compactStatus = $derived(readOnly ? 'Read-only' : saving ? backgroundSaving ? 'Autosaving…' : `${saveStage==='preparing'?'Preparing':saveStage==='local'?'Saving locally':saveStage==='confirming'?'Confirming':`Uploading ${savePercent}%`}${saveSeconds>=3?` · ${saveSeconds}s`:''}` : working ? 'Working…' : error ? 'Needs attention' : dirty ? storedGeneration===generation&&!uncommittedInput?'Saved locally':'Unsaved' : saveConfirmation ? 'Saved to MX' : ready ? 'Up to date' : 'Loading…');
+  const compactStatus = $derived(readOnly ? 'Read-only' : saving ? backgroundSaving ? 'Autosaving…' : `${saveStage==='preparing'?'Preparing':saveStage==='local'?'Saving locally':saveStage==='confirming'?'Confirming':`Uploading ${savePercent}%`}${saveSeconds>=3?` · ${saveSeconds}s`:''}` : working ? 'Working…' : error ? 'Needs attention' : dirty ? storedGeneration===generation&&!uncommittedInput?'Saved locally':'Unsaved' : saveConfirmation ? 'Saved to EMX' : ready ? 'Up to date' : 'Loading…');
   const requestedUid = new URLSearchParams(location.hash.slice(1)).get('file');
   type OpenContext = { item: DriveItem; version_uid: string };
 
   onMount(() => {
     needsSignIn = !hasAuthTokens();
-    engine = new OfficeEngine((value) => { generation = Math.max(generation,value); if(inputCommitSequence===inputSequence&&value>inputBaseGeneration)uncommittedInput=false; saveConfirmation=''; if(!working)status='Changes not yet saved to MX';activity(); }, (message) => { error = message; ready = false; loadingFailed=true; status='Office stopped · your last prepared copy is still downloadable'; }, (copy) => { if(copy)offerCopy();else void save(); }, message=>{notice=message;void focusDocument();}, cell=>{selectedCell=cell;if(ready)activity();}, progress=>{if(!disposed&&!ready&&!loadingFailed&&['engine','runtime'].includes(loading.phase))loading=progress;});
+    engine = new OfficeEngine((value) => { generation = Math.max(generation,value); if(inputCommitSequence===inputSequence&&value>inputBaseGeneration)uncommittedInput=false; saveConfirmation=''; if(!working)status='Changes not yet saved to EMX';activity(); }, (message) => { error = message; ready = false; loadingFailed=true; status='Office stopped · your last prepared copy is still downloadable'; }, (copy) => { if(copy)offerCopy();else void save(); }, message=>{notice=message;void focusDocument();}, cell=>{selectedCell=cell;if(ready)activity();}, progress=>{if(!disposed&&!ready&&!loadingFailed&&['engine','runtime'].includes(loading.phase))loading=progress;});
     void initialize();
     const network = () => { void checkConnection(); };
     const expired = () => { requireSignIn(); error = 'Sign in again to save. Your open document and local draft are retained.'; };
@@ -95,7 +95,7 @@
         // Keep Qt's key-down/key-up stream intact. Its Open dispatch is guarded
         // too; suppressing only one half leaves native modifier/input state stale.
         event.preventDefault();
-        notice='Open another document from MX Drive in a separate editor tab. This editor stays bound to its original file.';
+        notice='Open another document from EMX Drive in a separate editor tab. This editor stays bound to its original file.';
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if(event.shiftKey)offerCopy();else void save(); return; }
@@ -107,7 +107,7 @@
         const pendingInput=uncommittedInput;
         uncommittedInput = true; inputSequence++; inputBaseGeneration=generation;
         inputCommitSequence=(event.ctrlKey||event.metaKey)&&(['z','y'].includes(event.key.toLowerCase())||(!pendingInput&&event.key.toLowerCase()==='v'))?inputSequence:-1;
-        saveConfirmation = ''; if(!working)status='Changes not yet saved to MX';
+        saveConfirmation = ''; if(!working)status='Changes not yet saved to EMX';
         activity();
       }
     };
@@ -156,7 +156,7 @@
       finally{clearTimeout(timeout);}
     }
     if(disposed||sequence!==connectionSequence)return;
-    if(offline&&reachable){notice=automaticSave?'Connection restored. Pending saves will retry with the same operation.':'Connection restored. Save to MX when ready.';if(ready&&dirty&&!conflict&&!needsSignIn&&automaticSave){error='';scheduleDraft();}}
+    if(offline&&reachable){notice=automaticSave?'Connection restored. Pending saves will retry with the same operation.':'Connection restored. Save to EMX when ready.';if(ready&&dirty&&!conflict&&!needsSignIn&&automaticSave){error='';scheduleDraft();}}
     offline=!reachable;
   }
 
@@ -184,9 +184,9 @@
   }
   function message(reason: unknown) { return reason instanceof Error ? reason.message : String(reason); }
   async function initialize() {
-    if (!requestedUid) { try{drafts=await listDrafts();}catch(reason){recoveryError=message(reason);}status = 'Choose a recovery/offline copy, or open an Office file from MX Drive.';void prepareOffline();return; }
+    if (!requestedUid) { try{drafts=await listDrafts();}catch(reason){recoveryError=message(reason);}status = 'Choose a recovery/offline copy, or open an Office file from EMX Drive.';void prepareOffline();return; }
     try {
-      loading = { phase: 'access', detail: 'Checking your MX account and looking for an offline copy of this document.' };
+      loading = { phase: 'access', detail: 'Checking your EMX account and looking for an offline copy of this document.' };
       const session = await documentSession(); accountUid = session.uid;
       if(openingCancelled || disposed)return;
       try{drafts=await listDrafts(accountUid,requestedUid);}catch(reason){recoveryError=message(reason);}
@@ -197,8 +197,8 @@
       if(openingCancelled || disposed)return;
       try{drafts=await listDrafts();}catch{/* Server error remains actionable. */}
       const draft = drafts.find(value => value.item.uid === requestedUid && (value.retainOffline??true));
-      if (draft && !(reason instanceof ApiError && [401,403,404].includes(reason.status))) { offered = draft; status = 'MX is unreachable. You can continue with your offline copy.'; offline = true; }
-      else { error = message(reason); loadingFailed=true; status = 'Open the editor from MX Drive after signing in.'; if (reason instanceof ApiError && reason.status === 401) requireSignIn(); }
+      if (draft && !(reason instanceof ApiError && [401,403,404].includes(reason.status))) { offered = draft; status = 'EMX is unreachable. You can continue with your offline copy.'; offline = true; }
+      else { error = message(reason); loadingFailed=true; status = 'Open the editor from EMX Drive after signing in.'; if (reason instanceof ApiError && reason.status === 401) requireSignIn(); }
     }
   }
   async function startEngine() {
@@ -238,8 +238,8 @@
       // Boot the public engine while the authenticated, exact-version document
       // downloads. Inspection still completes before any document is opened.
       const boot=startEngine();void boot.catch(()=>{});
-      status = 'Loading your document from MX…';
-      loading = { phase: 'document', detail: `Downloading saved revision ${context.item.revision} from your MX server. Your file is not being saved or modified.` };
+      status = 'Loading your document from EMX…';
+      loading = { phase: 'document', detail: `Downloading saved revision ${context.item.revision} from your EMX server. Your file is not being saved or modified.` };
       let progressAt = 0;
       let progressTimer: ReturnType<typeof setTimeout> | undefined;
       let received = { loaded: 0, total: null as number | null };
@@ -266,14 +266,14 @@
       pendingCopy = undefined; copyOperation = undefined; copying = false;
       saveConfirmation = '';
       activeDraftKey=draftKey(accountUid,item.uid,editorUid);storedAt=0;storedGeneration=-1;
-      status = readOnly ? 'Read-only · you can download this document.' : `No unsaved changes · MX revision ${item.revision}`;
-      document.title = `${item.name} · MX Office`;
+      status = readOnly ? 'Read-only · you can download this document.' : `No unsaved changes · EMX revision ${item.revision}`;
+      document.title = `${item.name} · EMX Office`;
       await showCanvas();
       if(openingCancelled || disposed)return;
       openingFocus=false;
       scheduleOfflinePreparation();
       if (persist) await checkpoint();
-    } catch (reason) { engine.dispose();ready=false;openingFocus=false;error = message(reason); loadingFailed=true; status='Office could not open · download the loaded copy or return to MX Drive'; if (reason instanceof ApiError && reason.status === 401) requireSignIn(); }
+    } catch (reason) { engine.dispose();ready=false;openingFocus=false;error = message(reason); loadingFailed=true; status='Office could not open · download the loaded copy or return to EMX Drive'; if (reason instanceof ApiError && reason.status === 401) requireSignIn(); }
     finally { working = false; }
   }
   async function openLocal(draft: OfficeDraft) {
@@ -281,7 +281,7 @@
     openingController=new AbortController();
     working = true; ready = false; error = ''; loadingFailed=false; offered = null;
     openingFocus=true;
-    loading = { phase: 'document', detail: 'Loading the offline copy saved in this browser. MX access and the latest revision will be checked when you save.', loaded: draft.blob.size, total: draft.blob.size };
+    loading = { phase: 'document', detail: 'Loading the offline copy saved in this browser. EMX access and the latest revision will be checked when you save.', loaded: draft.blob.size, total: draft.blob.size };
     if(viewport)viewport.scrollLeft=0;
     try {
       await localWork.idle();
@@ -303,8 +303,8 @@
       pendingCopy = await recoveredUpload(draft.copyFile,draft.copyGeneration===draft.generation?openedSnapshot.blob:undefined); copyOperation = draft.copyOperation;
       copyGeneration = draft.copyFile && draft.copyGeneration === draft.generation ? 0 : -1;
       if (pendingCopy) { copyName = pendingCopy.name; copying = true; }
-      notice = 'Opened the local copy. MX will check the latest revision and your access before saving.';
-      status = 'Offline copy opened'; document.title = `${item.name} · MX Office`;
+      notice = 'Opened the local copy. EMX will check the latest revision and your access before saving.';
+      status = 'Offline copy opened'; document.title = `${item.name} · EMX Office`;
       await showCanvas();
       if(openingCancelled || disposed)return;
       openingFocus=false;
@@ -352,7 +352,7 @@
   async function checkpoint(force = false, preparedOnly = false, background = false) {
     return localWork.run(async () => {
       if (!item || !ready || disposed || (readOnly&&!persist)) return;
-      if(background&&backgroundDelay()>0){status='Changes not yet saved to MX · background preparation is waiting while you work';return;}
+      if(background&&backgroundDelay()>0){status='Changes not yet saved to EMX · background preparation is waiting while you work';return;}
       try {
       if (!readOnly && !preparedOnly && (!snapshot || snapshot.generation !== generation || uncommittedInput || force)) snapshot = await captureSnapshot(!background);
       if (!snapshot) return;
@@ -364,14 +364,14 @@
         copyFile: pendingCopy, copyOperation, copyGeneration, retainOffline:persist,expiresAt:persist?undefined:Date.now()+7*86400000 };
       await storeDraft(draft); storedAt = draft.updatedAt;storedGeneration=snapshot.generation;recoveryError='';recoveryFingerprint=fingerprint;
       if(restoredDraftKey && restoredDraftKey!==activeDraftKey){await removeDraft(restoredDraftKey);restoredDraftKey='';}
-      if(!saving&&dirty)status='Recovery copy saved on this device · not yet saved to MX';
+      if(!saving&&dirty)status='Recovery copy saved on this device · not yet saved to EMX';
       } catch (reason) { recoveryError = message(reason);throw reason; }
     });
   }
   async function toggleOffline(enabled: boolean) {
     if (!item) return;
     if (enabled && !confirm('Keep a copy of this document in this browser profile? Anyone using this profile may read it while offline. Only enable this on a trusted device.')) return;
-    if (!enabled && !confirm('Remove this document’s offline copy from this device? Your open document and MX versions are kept.')) return;
+    if (!enabled && !confirm('Remove this document’s offline copy from this device? Your open document and EMX versions are kept.')) return;
     persist = enabled;
     if (enabled) {
       // Firefox can leave a persistence permission prompt pending indefinitely.
@@ -391,14 +391,14 @@
     let uploadStarted=false;let payloadRecovered=false;
     try {
       await localWork.idle();
-      if(background&&backgroundDelay()>0){status='Changes not yet saved to MX · background preparation is waiting while you work';return;}
+      if(background&&backgroundDelay()>0){status='Changes not yet saved to EMX · background preparation is waiting while you work';return;}
       let preparedSnapshot: OfficeSnapshot | null = null;
       // A Calc cell can still be in its input editor and not marked modified.
       // Explicit Save accepts it before checking generation. Background saves
       // wait for accepted cell input and never change its selection/input mode.
       if (!pendingFile) {
         const prepared=await localWork.run(() => background&&backgroundDelay()>0?Promise.resolve(null):captureSnapshot(!background));
-        if(!prepared){status='Changes not yet saved to MX · background preparation is waiting while you work';return;}
+        if(!prepared){status='Changes not yet saved to EMX · background preparation is waiting while you work';return;}
         snapshot = preparedSnapshot = prepared;
         // A newer native modification can arrive while a snapshot is exporting.
         // Never move the live generation backwards to that older snapshot.
@@ -425,14 +425,14 @@
       // No second export here: preserve exactly the prepared retry payload,
       // operation ID and original base revision before uncertain network work.
       saveStage='local';status='Saving a recovery copy on this device…';
-      try{await checkpoint(false,true);payloadRecovered=true;}catch(reason){if(!allowVolatile){directSave=true;throw new Error('Browser recovery storage failed. Upload has not started. Download a copy, free browser storage, or explicitly save directly to MX.');}notice='Saving without a device recovery copy. Keep this tab open until MX confirms the save.';}
+      try{await checkpoint(false,true);payloadRecovered=true;}catch(reason){if(!allowVolatile){directSave=true;throw new Error('Browser recovery storage failed. Upload has not started. Download a copy, free browser storage, or explicitly save directly to EMX.');}notice='Saving without a device recovery copy. Keep this tab open until EMX confirms the save.';}
       await documentSession();
-      saveStage='uploading';status=payloadRecovered?'Recovery copy saved on this device · uploading to MX…':'Uploading to MX without a device recovery copy…';uploadStarted=true;
+      saveStage='uploading';status=payloadRecovered?'Recovery copy saved on this device · uploading to EMX…':'Uploading to EMX without a device recovery copy…';uploadStarted=true;
       const next = await uploadDriveFile(pendingFile, { accountUid, parentUid: item.parent_uid, versionOf: $state.snapshot(item), operationUid: pendingOperation,
-        onProgress: value => { savePercent=Math.round(value.total?value.loaded/value.total*100:0);saveStage=value.phase==='finalizing'?'confirming':'uploading';status = value.phase === 'finalizing' ? 'Confirming the saved MX version…' : `Uploading to MX · ${savePercent}%${storedAt?' · recovery copy on this device':''}`; } });
+        onProgress: value => { savePercent=Math.round(value.total?value.loaded/value.total*100:0);saveStage=value.phase==='finalizing'?'confirming':'uploading';status = value.phase === 'finalizing' ? 'Confirming the saved EMX version…' : `Uploading to EMX · ${savePercent}%${storedAt?' · recovery copy on this device':''}`; } });
       item = next; acknowledged = pendingGeneration; engine.committed(pendingGeneration); pendingFile = undefined; pendingOperation = undefined; offline = false;
       const newerEdits = generation !== acknowledged || uncommittedInput;
-      conflict = false; status = newerEdits ? 'Saved snapshot · newer edits are not saved yet' : 'All changes saved to MX';
+      conflict = false; status = newerEdits ? 'Saved snapshot · newer edits are not saved yet' : 'All changes saved to EMX';
       saveConfirmation = savedToMx(next.revision, Date.now(), newerEdits);
       if(persist||newerEdits)await checkpoint(false,true).catch(()=>{});
       else if(activeDraftKey){await removeDraft(activeDraftKey).catch(reason=>recoveryError=message(reason));storedAt=0;storedGeneration=-1;}
@@ -476,13 +476,13 @@
       saveStage='local';await checkpoint(false,true);
       const originalKey = activeDraftKey;
       const copy = await uploadDriveFile(pendingCopy,{accountUid,parentUid:null,operationUid:copyOperation,
-        onProgress:value=>{savePercent=Math.round(value.total?value.loaded/value.total*100:0);saveStage=value.phase==='finalizing'?'confirming':'uploading';status=value.phase==='finalizing'?'Confirming separate file…':`Saving copy to MX · ${savePercent}%`;}});
+        onProgress:value=>{savePercent=Math.round(value.total?value.loaded/value.total*100:0);saveStage=value.phase==='finalizing'?'confirming':'uploading';status=value.phase==='finalizing'?'Confirming separate file…':`Saving copy to EMX · ${savePercent}%`;}});
       item = copy; acknowledged = copyGeneration; engine.committed(acknowledged);
       pendingFile=undefined; pendingOperation=undefined; pendingCopy=undefined; copyOperation=undefined; conflict=false; copying=false;
       activeDraftKey=draftKey(accountUid,item.uid,editorUid);
       try { await removeDraft(originalKey);storedAt=0;storedGeneration=-1; } catch(reason){recoveryError=message(reason);}
       const newerEdits=generation!==acknowledged || uncommittedInput;
-      offline=false; status=newerEdits?'Saved copy · newer edits are not saved yet':'All changes saved to MX';
+      offline=false; status=newerEdits?'Saved copy · newer edits are not saved yet':'All changes saved to EMX';
       saveConfirmation=savedToMx(copy.revision,Date.now(),newerEdits);
       notice='Saved as a separate file in your My Drive. The original file was not changed.';if(persist||newerEdits)await checkpoint(false,true).catch(()=>{});
     } catch (reason) {
@@ -499,7 +499,7 @@
     finally{working=false;}
   }
   async function deleteLocal(draft: OfficeDraft) {
-    if(!confirm(`Remove the offline copy of ${draft.item.name} from this device? MX files are not changed.`))return;
+    if(!confirm(`Remove the offline copy of ${draft.item.name} from this device? EMX files are not changed.`))return;
     try{await removeDraft(draft.key);drafts=drafts.filter(value=>value.key!==draft.key);}
     catch(reason){offlineError=message(reason);}
   }
@@ -508,14 +508,14 @@
 <main>
   <UpdateNotice compact isAdmin={false} onOpenUpdates={()=>{}}/>
   <header class="toolbar">
-    <div class="identity"><FileText size={16}/><strong title={item?.name || 'MX Office'}>{item?.name || 'MX Office'}</strong></div>
+    <div class="identity"><FileText size={16}/><strong title={item?.name || 'EMX Office'}>{item?.name || 'EMX Office'}</strong></div>
     <div class="save-feedback" class:saved={!!saveConfirmation && !saving} class:pending={dirty && !saving} class:failed={!!error} role="status" aria-live="polite" title={feedback}>
       {#if saveConfirmation && !saving && !dirty}<CheckCircle size={14}/>{:else}<Save size={14}/>{/if}
       <span aria-hidden="true">{compactStatus}</span><span class="sr-only">{feedback}</span>
       {#if selectedCell}<small class="sr-only" aria-label="Selected cell">{selectedCell}</small>{/if}
     </div>
-    {#if offline}<span class="disconnected" title="MX is unreachable. Your open document is retained." aria-label="MX is offline"><WifiOff size={15}/></span>{/if}
-    <button class="primary save-button" aria-label={saving?'Saving…':'Save to MX'} title="Save to MX (Ctrl/Cmd+S)" disabled={!ready || working || readOnly || !dirty || conflict} onclick={()=>void save()}><Save size={15}/><span>{saving?'Saving…':'Save'}</span></button>
+    {#if offline}<span class="disconnected" title="EMX is unreachable. Your open document is retained." aria-label="EMX is offline"><WifiOff size={15}/></span>{/if}
+    <button class="primary save-button" aria-label={saving?'Saving…':'Save to EMX'} title="Save to EMX (Ctrl/Cmd+S)" disabled={!ready || working || readOnly || !dirty || conflict} onclick={()=>void save()}><Save size={15}/><span>{saving?'Saving…':'Save'}</span></button>
     {#if needsSignIn && !signIn}<button class="sign-in-button" onclick={()=>signIn=true}>Sign in to save</button>{/if}
     <button class="options-button" bind:this={optionsButton} aria-label="Document options" title="Document options" aria-expanded={optionsOpen} aria-controls="document-options" onclick={()=>void toggleOptions()}><MoreHorizontal size={19}/></button>
   </header>
@@ -525,7 +525,7 @@
     <button class="option-action" disabled={(!ready && !snapshot) || working} onclick={()=>{optionsOpen=false;void downloadCopy();}}><Download size={17}/>Download copy</button>
     {#if !readOnly}<button class="option-action" disabled={!ready || working} onclick={()=>{optionsOpen=false;offerCopy();}}><Save size={17}/>Save as a copy</button>{/if}
     <section class="offline-settings" aria-label="Offline settings">
-      <label><input type="checkbox" bind:checked={automaticSave} onchange={()=>{if(automaticSave)scheduleDraft();}}/>Automatically save to MX when idle</label>
+      <label><input type="checkbox" bind:checked={automaticSave} onchange={()=>{if(automaticSave)scheduleDraft();}}/>Automatically save to EMX when idle</label>
       <small>Background preparation waits for a pause in typing, scrolling and dragging. Finish a spreadsheet cell with Enter/Tab, or use Ctrl/Cmd+S to save unfinished input. Large exports can still briefly occupy the editor.</small>
       <small>Recovery is automatic and separate from offline retention. Copies expire after 7 days and are cleaned on the next recovery scan; a confirmed save removes its automatic copy. Other people using this browser profile may access them. Changes since the last checkpoint may be lost if the device stops.</small>
       <label><input type="checkbox" checked={persist} disabled={!ready || working} onchange={async event=>{const input=event.currentTarget;await toggleOffline(input.checked);input.checked=persist;}}/>Keep offline copy on this device</label>
@@ -539,14 +539,14 @@
   </div>
   <div class="messages">
   {#if error}<div class="alert" role="alert"><span>{error}</span>{#if recoveryError&&snapshot}<button disabled={working} onclick={()=>void downloadCopy()}>Download recovery copy</button>{/if}<button class="icon-button" aria-label="Dismiss error" onclick={()=>error=''}><X size={16}/></button></div>{/if}
-  {#if directSave}<div class="notice"><span>Device recovery is unavailable. A direct save cannot survive closing this tab before MX confirms it.</span><button disabled={working} onclick={()=>{if(confirm('Save without a recovery copy on this device? Keep this tab open until MX confirms the save.'))void save(false,true);}}>Save directly to MX</button></div>{/if}
+  {#if directSave}<div class="notice"><span>Device recovery is unavailable. A direct save cannot survive closing this tab before EMX confirms it.</span><button disabled={working} onclick={()=>{if(confirm('Save without a recovery copy on this device? Keep this tab open until EMX confirms the save.'))void save(false,true);}}>Save directly to EMX</button></div>{/if}
   {#if notice}<div class="notice" role="status"><span>{notice}</span><button class="icon-button" aria-label="Dismiss message" onclick={()=>notice=''}><X size={16}/></button></div>{/if}
-  {#if conflict}<div class="conflict" role="alert"><strong>This file changed in MX. Your edits have not overwritten it.</strong><p>You can keep both files, or deliberately add your edits as a new version after the latest saved version. Another simultaneous change will be checked again.</p><div><button onclick={()=>{copyName=`${item?.name.replace(/\.[^.]+$/,'')} (my copy)`;copying=true;}}>Save as separate file</button><button disabled={working} onclick={()=>{if(confirm('Add your edited document as the new current version? The other user’s version remains in history.'))void save(true);}}>Save my edits as the next version</button><button disabled={working} onclick={()=>{if(item&&confirm('Discard the open edits and load the current MX version? Download a copy first if you want to keep them.'))void openCurrent(item.uid);}}>Discard edits and load latest</button></div></div>{/if}
+  {#if conflict}<div class="conflict" role="alert"><strong>This file changed in EMX. Your edits have not overwritten it.</strong><p>You can keep both files, or deliberately add your edits as a new version after the latest saved version. Another simultaneous change will be checked again.</p><div><button onclick={()=>{copyName=`${item?.name.replace(/\.[^.]+$/,'')} (my copy)`;copying=true;}}>Save as separate file</button><button disabled={working} onclick={()=>{if(confirm('Add your edited document as the new current version? The other user’s version remains in history.'))void save(true);}}>Save my edits as the next version</button><button disabled={working} onclick={()=>{if(item&&confirm('Discard the open edits and load the current EMX version? Download a copy first if you want to keep them.'))void openCurrent(item.uid);}}>Discard edits and load latest</button></div></div>{/if}
   {#if copying}<form class="inline-form" onsubmit={event=>{event.preventDefault();void saveCopy();}}><label>New file name<input required disabled={!!pendingCopy} bind:value={copyName}/></label><button class="primary" disabled={working}>Save copy to My Drive</button><button type="button" disabled={working} onclick={()=>{if(!pendingCopy){copying=false;}else if(confirm('Stop retrying this copy? It may already exist in My Drive if the server response was lost. Your open edits are kept.')){pendingCopy=undefined;copyOperation=undefined;copying=false;void checkpoint().catch(reason=>error=message(reason));}}}>Cancel</button></form>{/if}
   {#if signIn}<form class="inline-form" onsubmit={login}><label>Email<input type="email" autocomplete="username" required bind:value={email}/></label><label>Password<input type="password" autocomplete="current-password" required bind:value={password}/></label><label>OTP or recovery code<input autocomplete="one-time-code" bind:value={factor}/></label><button disabled={working}>Sign in to save</button><button type="button" onclick={()=>signIn=false}>Cancel</button></form>{/if}
   </div>
-  {#if offered}<section class="recovery"><h1>Continue your local copy?</h1><p>{offered.item.name} · saved on this device {new Date(offered.updatedAt).toLocaleString()}</p><p>It may contain changes that were not saved to MX. Interrupted saves reuse their original operation to check whether MX already committed them. Your access and the original revision are checked.</p><button class="primary" onclick={()=>void openLocal(offered!)}>Open local copy</button><button disabled={offline} onclick={()=>{if(offered&&confirm('Discard this local draft and open the current MX version?')){const uid=offered.item.uid;void removeDraft(offered.key).then(()=>openCurrent(uid));}}}>Discard local draft and open MX version</button></section>
-  {:else if !requestedUid && !ready && !working && !item}<section class="recovery"><h1>Offline documents</h1><p>Only documents you explicitly kept on this device appear here. Open other files from MX Drive while connected.</p>{#each drafts as draft}<div class="draft-row"><button onclick={()=>void openLocal(draft)}>{draft.item.name}<small>{new Date(draft.updatedAt).toLocaleString()}</small></button><button onclick={()=>void deleteLocal(draft)}>Remove local copy</button></div>{:else}<p>No offline copies have been saved in this browser profile.</p>{/each}<a href="/">Open MX</a></section>{/if}
+  {#if offered}<section class="recovery"><h1>Continue your local copy?</h1><p>{offered.item.name} · saved on this device {new Date(offered.updatedAt).toLocaleString()}</p><p>It may contain changes that were not saved to EMX. Interrupted saves reuse their original operation to check whether EMX already committed them. Your access and the original revision are checked.</p><button class="primary" onclick={()=>void openLocal(offered!)}>Open local copy</button><button disabled={offline} onclick={()=>{if(offered&&confirm('Discard this local draft and open the current EMX version?')){const uid=offered.item.uid;void removeDraft(offered.key).then(()=>openCurrent(uid));}}}>Discard local draft and open EMX version</button></section>
+  {:else if !requestedUid && !ready && !working && !item}<section class="recovery"><h1>Offline documents</h1><p>Only documents you explicitly kept on this device appear here. Open other files from EMX Drive while connected.</p>{#each drafts as draft}<div class="draft-row"><button onclick={()=>void openLocal(draft)}>{draft.item.name}<small>{new Date(draft.updatedAt).toLocaleString()}</small></button><button onclick={()=>void deleteLocal(draft)}>Remove local copy</button></div>{:else}<p>No offline copies have been saved in this browser profile.</p>{/each}<a href="/">Open EMX</a></section>{/if}
   <div class="editor-stage office-stage">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus the overflow region so arrow keys can scroll beyond the document canvas.) -->
     <div class="office-scrollport" bind:this={viewport} bind:clientWidth={viewportWidth} class:inactive={!ready} role="region" aria-label="Scrollable Office editor" tabindex={ready && canvasWidth > viewportWidth ? 0 : undefined}>

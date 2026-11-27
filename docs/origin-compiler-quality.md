@@ -1,4 +1,4 @@
-# Origin compiler and push quality gate
+# EMX compiler and push quality gate
 
 [Current status](origin-status.md) · [Qualification](origin-qualification.md)
 
@@ -40,7 +40,7 @@ default to the source checkout's `target` or the home-directory Cargo cache.
 
 ## Enforce before a push
 
-For this private Origin checkout, the repository-local pre-push hook additionally
+For this private EMX checkout, the repository-local pre-push hook additionally
 requires a committed, clean tree, including no untracked source. This prevents
 verifying one local source state while pushing a different committed state.
 Check for an existing custom hook before enabling it; do not replace another
@@ -56,5 +56,5 @@ Existing explicitly supplied external `CARGO_HOME` and `CARGO_TARGET_DIR` caches
 may be reused. Without them the gate uses its explicit external artifact root.
 The hook never commits, pushes, tags, releases, changes repository visibility or
 activates a server. Do not bypass it to publish unfinished or warning-heavy work.
-The ordinary Origin startup/release/qualification gates remain independent and
+The ordinary EMX startup/release/qualification gates remain independent and
 closed while the whole application migration is incomplete.

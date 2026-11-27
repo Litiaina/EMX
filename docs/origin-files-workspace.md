@@ -1,11 +1,11 @@
-# MX Origin Files workspace
+# EMX Files workspace
 
 Files is a read-only file manager for published record attachments, Drive files,
-conversation attachments and workspace assets. It uses MX Origin’s interface,
+conversation attachments and workspace assets. It uses EMX’s interface,
 not an embedded or copied N1 Console. Discovery does not move or duplicate stored
 objects.
 
-This is local, unreleased Origin work. It does not complete the backend migration
+This is local, unreleased EMX work. It does not complete the backend migration
 or enable ordinary server startup. Original MX and N1 source are unchanged.
 
 ## Administrator setup
@@ -99,20 +99,20 @@ not completed delivery, and does not invent an archive-preparation percentage.
 This is not a restart-durable background export job: restarting the application
 interrupts preparation; request another export. A disconnected caller may finish
 bounded admitted preparation before its unused result/spools close. Process-crash
-read pins retain Origin’s existing conservative reconciliation limitation.
+read pins retain EMX’s existing conservative reconciliation limitation.
 
 ## SFTP and WebDAV availability
 
-Drive and Files are available in the web workspace. MX Origin currently has no
+Drive and Files are available in the web workspace. EMX currently has no
 SFTP or WebDAV endpoint.
 
-A future adapter would map each login to an Origin account and recheck business
+A future adapter would map each login to an EMX account and recheck business
 permissions for each listing and download. Files would use the administrator’s
 Files policy and original source access rules. Drive would use its existing
 sharing grants. A username-and-password challenge requires HTTPS. A client with
 no second-factor prompt can use a separately revocable app password if support
-is added for MFA accounts. The adapter would route through Origin's catalogue,
-with N1 serving authorized objects through Origin.
+is added for MFA accounts. The adapter would route through EMX's catalogue,
+with N1 serving authorized objects through EMX.
 
 See [verification](origin-files-workspace-verification.md) for the tested scope
 and remaining holds. This feature is not whole-product enterprise certification.

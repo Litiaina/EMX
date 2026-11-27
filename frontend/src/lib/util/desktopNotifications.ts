@@ -1,4 +1,4 @@
-/** Desktop delivery is best-effort; durable MX notifications remain authoritative.
+/** Desktop delivery is best-effort; durable EMX notifications remain authoritative.
  * Focus belongs to the account across tabs, not to whichever tab wins a timer.
  */
 export type DesktopStatus = 'ready'|'unsupported'|'insecure'|'denied'|'permission-needed'|'focused'|'disabled'|'duplicate'|'submitted'|'failed';
@@ -11,7 +11,7 @@ export function desktopCapability(): DesktopStatus {
   return Notification.permission === 'granted' ? 'ready' : Notification.permission === 'denied' ? 'denied' : 'permission-needed';
 }
 export function desktopExplanation(status: DesktopStatus): string {
-  return ({ready:'Ready while MX is unfocused or minimized. Keep MX open; operating-system Do Not Disturb and browser background suspension can prevent alerts.',unsupported:'This browser does not provide desktop notifications. MX notifications remain available in the notification center.',insecure:'Desktop notifications require a trusted HTTPS connection. Install/trust your organization’s certificate; bypassing a certificate warning may not be sufficient.',denied:'Notifications are blocked for this site. Allow them in your browser’s site settings and check operating-system notification settings.', 'permission-needed':'Allow notifications for this site using Enable permission below.',focused:'MX is in focus. Notifications stay inside MX; no operating-system popup is sent.',disabled:'Desktop notifications are disabled in your MX preferences.',duplicate:'This notification was already handled by another MX tab.',submitted:'Submitted to the browser. The operating system controls whether a banner is displayed.',failed:'The browser rejected desktop delivery. Check site permission, the HTTPS certificate and operating-system notification settings.'})[status];
+  return ({ready:'Ready while EMX is unfocused or minimized. Keep EMX open; operating-system Do Not Disturb and browser background suspension can prevent alerts.',unsupported:'This browser does not provide desktop notifications. EMX notifications remain available in the notification center.',insecure:'Desktop notifications require a trusted HTTPS connection. Install/trust your organization’s certificate; bypassing a certificate warning may not be sufficient.',denied:'Notifications are blocked for this site. Allow them in your browser’s site settings and check operating-system notification settings.', 'permission-needed':'Allow notifications for this site using Enable permission below.',focused:'EMX is in focus. Notifications stay inside EMX; no operating-system popup is sent.',disabled:'Desktop notifications are disabled in your EMX preferences.',duplicate:'This notification was already handled by another EMX tab.',submitted:'Submitted to the browser. The operating system controls whether a banner is displayed.',failed:'The browser rejected desktop delivery. Check site permission, the HTTPS certificate and operating-system notification settings.'})[status];
 }
 type Alert = { uid:string; title:string; body:string; icon?:string; onOpen:()=>void };
 export class DesktopNotifications {
@@ -105,7 +105,7 @@ export class DesktopNotifications {
       try{localStorage.setItem(this.#deliveredKey,JSON.stringify(Object.fromEntries(entries)));}catch{/* In-memory de-duplication remains active. */}
       try { sound?.(); } catch { /* A failed optional sound must not block OS delivery. */ }
       // Receipt persistence can yield while the user switches applications.
-      // An alert received in focused MX must not become a late OS popup.
+      // An alert received in focused EMX must not become a late OS popup.
       if(focusedAtArrival||this.focused()||this.#otherFocused())return 'focused';
       if(!enabled)return 'disabled';
       const capability=desktopCapability();

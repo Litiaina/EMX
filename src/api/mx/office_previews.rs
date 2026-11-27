@@ -19,8 +19,8 @@ const MAX_EXPANDED: u64 = 32 * 1024 * 1024;
 const MAX_PDF: u64 = 32 * 1024 * 1024;
 const CONVERSION_TIMEOUT: Duration = Duration::from_secs(45);
 const COOLDOWN: Duration = Duration::from_secs(30);
-const BUSY: &str = "Another Office preview is being prepared. Try again shortly, open the file in MX Office, or download the original.";
-const TOO_LARGE: &str = "This document is too complex for a server PDF preview. Open it in MX Office or download the original. Your file is unchanged.";
+const BUSY: &str = "Another Office preview is being prepared. Try again shortly, open the file in EMX Office, or download the original.";
+const TOO_LARGE: &str = "This document is too complex for a server PDF preview. Open it in EMX Office or download the original. Your file is unchanged.";
 type Outcome = Result<Arc<Vec<u8>>, String>;
 struct Entry {
     receiver: watch::Receiver<Option<Outcome>>,
@@ -194,18 +194,18 @@ fn bounded_command(mut command: Command, timeout: Duration) -> Result<(), String
         }
     }
     let mut child = ConversionChild(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
-        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "PDF preview is unavailable on this server. Open in MX Office or download the original.".into() } else { format!("Could not start the PDF preview: {e}") })?);
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "PDF preview is unavailable on this server. Open in EMX Office or download the original.".into() } else { format!("Could not start the PDF preview: {e}") })?);
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.0.try_wait().map_err(|e| e.to_string())? {
             return if status.success() {
                 Ok(())
             } else {
-                Err("The PDF converter could not render this document within its resource limits. Open in MX Office or download the original.".into())
+                Err("The PDF converter could not render this document within its resource limits. Open in EMX Office or download the original.".into())
             };
         }
         if Instant::now() >= deadline {
-            return Err("PDF preview stopped after 45 seconds. Open in MX Office or download the original; your file is unchanged.".into());
+            return Err("PDF preview stopped after 45 seconds. Open in EMX Office or download the original; your file is unchanged.".into());
         }
         std::thread::sleep(Duration::from_millis(25));
     }

@@ -126,7 +126,7 @@
   let stopDirectCallRingtone: (() => void) | null = null;
   const selectedModule = $derived(modules.find((module) => module.uid === selectedModuleUid) || null);
   const selectedModulePermission = $derived(selectedModule?.effective_permission || selectedModule?.permissions.find((permission) => permission.access_level === session.access_level) || null);
-  const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'MX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
+  const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'EMX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
   const incomingCall = $derived(ongoingCalls
     .filter((call) => call.channel_uid !== activeCall?.channelUid && !call.participants.some((participant) => participant.user_uid === session.uid) && !dismissedCallUids.includes(call.channel_uid))
     .sort((left, right) => right.started_at - left.started_at)[0] || null);
@@ -165,7 +165,7 @@
     const restoreNotifications=()=>{pageLeaving=false;if(notificationRequests.signal.aborted)notificationRequests=new AbortController();void catchUpNotifications();};
     window.addEventListener('beforeunload',pauseNotifications);window.addEventListener('pagehide',pauseNotifications);window.addEventListener('pageshow',restoreNotifications);
     const requestDesktopTest=()=>{desktopTestRequested=true;};
-    const runDesktopTest=()=>{if(desktopTestRequested&&!desktopAlerts.focused()){desktopTestRequested=false;void desktopAlerts.deliver({uid:`test:${crypto.randomUUID()}`,title:'MX notification test',body:'MX is in the background. Normal updates use this path too.',onOpen:()=>{location.hash='account';}},!!notificationPreferences.browser_enabled).then(status=>window.dispatchEvent(new CustomEvent('mx-desktop-test-result',{detail:status})));}};
+    const runDesktopTest=()=>{if(desktopTestRequested&&!desktopAlerts.focused()){desktopTestRequested=false;void desktopAlerts.deliver({uid:`test:${crypto.randomUUID()}`,title:'EMX notification test',body:'EMX is in the background. Normal updates use this path too.',onOpen:()=>{location.hash='account';}},!!notificationPreferences.browser_enabled).then(status=>window.dispatchEvent(new CustomEvent('mx-desktop-test-result',{detail:status})));}};
     window.addEventListener('mx-test-desktop-notification',requestDesktopTest);window.addEventListener('blur',runDesktopTest);document.addEventListener('visibilitychange',runDesktopTest);
     window.addEventListener('offline',offlineNotifications);window.addEventListener('online',resumeNotifications);window.addEventListener('focus',resumeNotifications);
     document.addEventListener('visibilitychange',resumeNotifications);
@@ -283,7 +283,7 @@
     if (activeCall?.channelUid === channel.uid) return;
     if (activeCall && !await requestConfirmation({
       title: `Leave the call in ${activeCall.channelName}?`,
-      description: `MX can connect this browser to one call at a time. Starting a call in ${channel.name} will leave the current call.`,
+      description: `EMX can connect this browser to one call at a time. Starting a call in ${channel.name} will leave the current call.`,
       confirmLabel: 'Switch call',
       tone: 'primary'
     })) return;
@@ -299,7 +299,7 @@
       const freshIncoming = newestIncomingCall(ongoingCalls);
       if (freshIncoming) void deliverIncomingCallAlert(freshIncoming, freshIncoming.participants[0]?.user_name || freshIncoming.channel_name);
     }
-    catch { /* Live call events continue to maintain state while MX retries. */ }
+    catch { /* Live call events continue to maintain state while EMX retries. */ }
   }
   function applyGlobalCallEvent(message: LiveMessage) {
     if (!message.payload || typeof message.payload !== 'object') return;
@@ -354,7 +354,7 @@
   function endLocalCall(reason?: 'replaced') {
     activeCall = null;
     if (reason !== 'replaced') return;
-    callSessionNotice = 'This call continued in another MX tab signed in to your account.';
+    callSessionNotice = 'This call continued in another EMX tab signed in to your account.';
     window.clearTimeout(callSessionNoticeTimer);
     callSessionNoticeTimer = window.setTimeout(() => callSessionNotice = '', 7000);
   }
@@ -493,7 +493,7 @@
   }
   async function deliverDeviceAlert(item: MxNotification) {
     if(disposed||!notificationPreferencesReady||!alertImmediately()||inQuietHours(notificationPreferences.quiet_hours_start,notificationPreferences.quiet_hours_end))return;
-    await desktopAlerts.deliver({uid:item.uid,title:item.title||deployment.branding.display_name,body:item.body||'You have a new MX notification.',icon:deployment.branding.logo_url||'/images/system-icon.png',onOpen:()=>openNotification(item)},!!notificationPreferences.browser_enabled,()=>{
+    await desktopAlerts.deliver({uid:item.uid,title:item.title||deployment.branding.display_name,body:item.body||'You have a new EMX notification.',icon:deployment.branding.logo_url||'/images/system-icon.png',onOpen:()=>openNotification(item)},!!notificationPreferences.browser_enabled,()=>{
       if(notificationPreferences.sound_enabled)void playNotificationSound(notificationPreferences.sound_source==='custom'?customNotificationSound:null,notificationPreferences.sound_volume??70).catch(()=>undefined);
     });
   }
@@ -736,7 +736,7 @@
         <h2>Create your first module</h2><p>This workspace starts empty. Define your own modules and fields before entering records.</p>
         <button class="button primary" type="button" onclick={() => { localStorage.setItem('mx_admin_tab','schema');go('admin'); }}>Open Modules &amp; fields</button>
       {:else}
-        <h2>No module access</h2><p>Your account has not been granted access to any active record module. Ask an MX administrator to assign the modules needed for your work.</p>
+        <h2>No module access</h2><p>Your account has not been granted access to any active record module. Ask an EMX administrator to assign the modules needed for your work.</p>
         <button class="button" type="button" onclick={() => go('collaboration')}>Open collaboration</button>
       {/if}
     </section>

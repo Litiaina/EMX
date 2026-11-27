@@ -60,7 +60,7 @@ try {
       try {new PerformanceObserver(list=>window.officeMeasurements.longTasks.push(...list.getEntries().map(e=>({at:e.startTime,ms:e.duration})))).observe({type:'longtask',buffered:true});}catch{}
     },auth);
     const page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss());
-    const errors=[],messages=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.text().startsWith('MX Office:'))messages.push({message:m.text(),at:Date.now()});});
+    const errors=[],messages=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.text().startsWith('EMX Office:'))messages.push({message:m.text(),at:Date.now()});});
     for(const cache of (process.env.MX_OFFICE_BENCHMARK_PASSES || 'cold,warm').split(',')) {
       console.log(`${name} ${cache}: opening actual ${bytes.length} byte workbook`);
       const start=Date.now();

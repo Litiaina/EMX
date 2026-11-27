@@ -31,7 +31,7 @@
   let engine: OfficeEngine, disposed = false;
 
   onMount(() => {
-    const readOnlyNotice = () => { notice = `This ${sourceName} attachment is read-only. Download the original to edit a local copy, or use a shared MX Drive file for editable versions.`; };
+    const readOnlyNotice = () => { notice = `This ${sourceName} attachment is read-only. Download the original to edit a local copy, or use a shared EMX Drive file for editable versions.`; };
     engine = new OfficeEngine(() => {}, message => { if (!disposed) { error = message; ready = false; failed = true; } }, readOnlyNotice, message => { notice = message; }, () => {}, value => {
       if (!disposed && !ready && !failed && ['engine', 'runtime'].includes(progress.phase)) progress = value;
     });
@@ -45,7 +45,7 @@
 
   async function openDocument() {
     try {
-      if (recordSource ? !recordUid || !attachmentUid : !fileUid) throw new Error('Open an Office attachment from an MX record or conversation.');
+      if (recordSource ? !recordUid || !attachmentUid : !fileUid) throw new Error('Open an Office attachment from an EMX record or conversation.');
       // Ticket issuance and streaming both enforce current access, including
       // record/field privacy. A return-module URL is never authorization.
       const ticket = recordSource ? await issueRecordAttachmentPreviewTicket(recordUid, attachmentUid, controller.signal) : await issueMessageFilePreviewTicket(fileUid, controller.signal);
@@ -53,9 +53,9 @@
       fileName = ticket.file_name;
       const extension = officeExtension(fileName);
       if (!extension) throw new Error('This Office format cannot be viewed in the browser. Download the original instead.');
-      document.title = `${fileName} · MX Office`;
+      document.title = `${fileName} · EMX Office`;
       const boot = engine.start(canvas); void boot.catch(() => {});
-      progress = { phase: 'document', detail: `Loading the original ${sourceName} attachment from MX. No conversion or save is running on the server.` };
+      progress = { phase: 'document', detail: `Loading the original ${sourceName} attachment from EMX. No conversion or save is running on the server.` };
       let displayedAt = 0;
       const file = await apiFile(ticket.url, { signal: controller.signal, maxAttempts: 1, onProgress: (loaded, total) => {
         try { checkOfficeInputSize(Math.max(loaded, total || 0), sourceName); }

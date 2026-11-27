@@ -9,14 +9,14 @@
   import { loadDeployment } from './lib/api/workspace';
   import { currentSession, endSession, reloadSession, restoreSession } from './lib/auth/session';
   import { DEFAULT_APPEARANCE, applyPrimaryAccent, applyUiFont, cornerSizes, primaryForeground, textSize, usesProductAccent } from './lib/util/appearance';
-  import { applyBrandIcon } from './lib/util/branding';
+  import { applyBrandIcon, DEFAULT_BRANDING } from './lib/util/branding';
 
   let loading = $state(true);
   let authMessage = $state('');
   let connectionError = $state('');
   let guestToken = $state(location.hash.match(/^#\/?drive-share\/([a-f0-9]{64})$/i)?.[1] || '');
   const defaults: DeploymentConfig = {
-    branding: { display_name: 'MX Origin', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
+    branding: { ...DEFAULT_BRANDING },
     appearance: { ...DEFAULT_APPEARANCE },
     terminology: { record_singular: 'Record', record_plural: 'Records', dashboard_label: 'Dashboard', administration_label: 'Administration' },
     navigation: { show_dashboard: true, show_records: true, show_quick_actions: true, default_workspace: 'dashboard' },
@@ -54,7 +54,7 @@
     }
     document.documentElement.style.setProperty('--brand-sidebar', deployment.appearance.sidebar_color);
     document.documentElement.style.setProperty('--on-brand', primaryForeground(deployment.appearance.sidebar_color));
-    document.title = deployment.branding.display_name.trim() || 'MX Origin';
+    document.title = deployment.branding.display_name.trim() || DEFAULT_BRANDING.display_name;
     applyBrandIcon(deployment.branding.logo_url);
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeColor) themeColor.content = deployment.appearance.sidebar_color;
@@ -69,7 +69,7 @@
     loading = true; connectionError = '';
     if (guestToken) { await reloadDeployment(); loading = false; return; }
     const [sessionResult] = await Promise.allSettled([restoreSession(), reloadDeployment()]);
-    if (sessionResult.status === 'rejected') connectionError = sessionResult.reason instanceof Error ? sessionResult.reason.message : 'MX is temporarily unavailable. Your session has been kept.';
+    if (sessionResult.status === 'rejected') connectionError = sessionResult.reason instanceof Error ? sessionResult.reason.message : 'EMX is temporarily unavailable. Your session has been kept.';
     loading = false;
   }
 
@@ -87,7 +87,7 @@
 {#if loading}
   <main class="loading-page" aria-busy="true">
     <div class="loader"></div>
-    <p>Loading MX Origin…</p>
+    <p>Loading EMX…</p>
   </main>
 {:else if guestToken}
   {#key guestToken}<GuestDriveView token={guestToken} />{/key}

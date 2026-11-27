@@ -72,7 +72,7 @@ function pageOperation(key: string): string {
 function uploadIdentity(file: File, options: DriveUploadOptions) {
   const { signal } = options;
   signal?.throwIfAborted();
-  // Metadata only, as in console. N1 and MX own durable session recovery.
+  // Metadata only, as in console. N1 and EMX own durable session recovery.
   const identity = JSON.stringify([options.accountUid, options.parentUid, options.versionOf?.uid, options.versionOf?.revision, file.name, file.size, file.type, file.lastModified]);
   return { key: identity, operation_uid: options.operationUid || pageOperation(identity), last_modified: file.lastModified };
 }
@@ -86,9 +86,9 @@ export async function uploadDriveFile(file: File, options: DriveUploadOptions): 
   options.onOperation?.(operation_uid);
   if (state.completed && state.item) { pageOperations.delete(identity.key); progress('finalizing', file.size); return state.item; }
   const partSize = state.part_size;
-  if (!Number.isSafeInteger(partSize) || !partSize || partSize <= 0 || partSize > 50 * 1024 * 1024) throw new Error('MX returned an invalid multipart size.');
+  if (!Number.isSafeInteger(partSize) || !partSize || partSize <= 0 || partSize > 50 * 1024 * 1024) throw new Error('EMX returned an invalid multipart size.');
   const parts = Math.max(1, Math.ceil(file.size / partSize)); const present = new Set(state.uploaded_parts || []);
-  if ([...present].some((index) => !Number.isSafeInteger(index) || index < 0 || index >= parts)) throw new Error('MX returned an invalid stored part index.');
+  if ([...present].some((index) => !Number.isSafeInteger(index) || index < 0 || index >= parts)) throw new Error('EMX returned an invalid stored part index.');
   let loaded = Array.from(present).reduce((size, index) => size + Math.max(0, Math.min(partSize, file.size - index * partSize)), 0);
   let nextIndex = state.ready_to_finalize ? parts : 0;
   if (state.ready_to_finalize) loaded = file.size;
@@ -99,7 +99,7 @@ export async function uploadDriveFile(file: File, options: DriveUploadOptions): 
   const emit = (force = false) => { if (force || performance.now() - lastEmission >= 200) { lastEmission = performance.now(); onProgress?.({ phase: retrying.size ? 'retrying' : 'uploading', total: file.size, storedBytes: loaded, resumedParts: present.size, ...meter.snapshot(), ...(retrying.size ? { loaded, bytesPerSecond: 0, etaSeconds: null } : {}) }); } };
   const timer = setInterval(() => emit(), 1000);
   // Start at console's 1/2/3/4 workers, then grow after successful acknowledgements
-  // if MX allows it. All concurrent Drive uploads share an eight-part budget.
+  // if EMX allows it. All concurrent Drive uploads share an eight-part budget.
   let stopped = false;
   const workers = Math.max(1, Math.min(4, state.workers || 2));
   const maximum = Math.max(workers, Math.min(8, state.max_workers || workers));

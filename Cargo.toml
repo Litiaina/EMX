@@ -1,7 +1,7 @@
 [package]
 name = "litiaina-mx-origin"
 version = "1.0.0"
-description = "MX Origin: unreleased digital workspace targeting PostgreSQL and federated direct N1 LINK storage"
+description = "EMX (Extended Modular eXchange): self-hosted workspace for records, files, and workflows"
 edition = "2024"
 
 [profile.release]

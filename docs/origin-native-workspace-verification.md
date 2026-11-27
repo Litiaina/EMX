@@ -2,7 +2,7 @@
 
 [Implementation status](origin-status.md) · [Qualification gates](origin-qualification.md)
 
-Private development checkpoint, 22 November 2026. No Origin release, production
+Private development checkpoint, 22 November 2026. No EMX release, production
 cutover or complete-workspace capacity certification follows from these results.
 Original MX and N1 source remain unchanged. Tests, builds, logs and databases
 reside under the designated HDD fixture:
@@ -26,10 +26,10 @@ neither physical redundancy nor a separate-application-process qualification.
 | Unmodified N1 source commit | `8d7c248f7e52bf8997bacc12c6f8b225c8f7148f` |
 | Release executable | `litiaina-n1 1.0.0-RC.2`, LINK-v1, NOA v2, native n1/1 |
 | Executable SHA-256 | `06d6f431474b62094c443eb452a1d90321f0038b7cc34a5d6f915fe90a760bbf` |
-| Origin public client pin | `81a6cf6e93b7cd8f973b8dfa073260bc43be057a` |
+| EMX public client pin | `81a6cf6e93b7cd8f973b8dfa073260bc43be057a` |
 
 The current N1 native-client and LINK source matches the vendored public-client
-source. Origin uses that public contract; it does not embed engine internals.
+source. EMX uses that public contract; it does not embed engine internals.
 
 ## Final checks
 
@@ -50,7 +50,7 @@ All 23 distinct native scenarios have passing results across the full run and
 the focused rerun. **There is no single 23/23 successful full-run result.** The
 ordinary backend suite includes inherited SQLite regression oracles; its count
 must not be described as 275 PostgreSQL runtime scenarios. Browser checks use
-controlled API responses, not a running complete Origin application.
+controlled API responses, not a running complete EMX application.
 
 ## Concurrency and recovery evidence
 

@@ -242,8 +242,8 @@ try {
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
    await navigation.getByRole('button',{name:'Dashboard',exact:true}).click();
    await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
-   await navigation.getByRole('button',{name:'MX Drive',exact:true}).click();
-   await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+   await navigation.getByRole('button',{name:'EMX Drive',exact:true}).click();
+   await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
    await page.getByRole('navigation',{name:'Drive views',exact:true}).waitFor();
    await navigation.getByRole('button',{name:'Administration',exact:true}).click();
    await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();

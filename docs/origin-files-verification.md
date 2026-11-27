@@ -1,6 +1,6 @@
 # Native record-file verification
 
-Development evidence, 2026-11-15. **Not complete Origin migration, production,
+Development evidence, 2026-11-15. **Not complete EMX migration, production,
 release or whole-workspace qualification.** Original MX and N1 source and
 production deployments were not changed.
 
@@ -21,7 +21,7 @@ An allocation never silently moves to another owner or gets a replacement key.
 Ambiguous allocation replies remain held for reconciliation.
 
 Native durable transfer/finalization happens outside database transactions.
-Even when stat succeeds after a lost reply, Origin requires the idempotent
+Even when stat succeeds after a lost reply, EMX requires the idempotent
 native finalize acknowledgement before publishing metadata. The native integrity
 root is not labelled as the SHA-256 of raw file bytes. Record revision, current
 and history references, upload receipt and pending event commit atomically.

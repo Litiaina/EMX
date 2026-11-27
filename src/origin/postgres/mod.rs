@@ -138,7 +138,7 @@ impl std::fmt::Display for Error {
             Self::Forbidden => write!(f, "Origin workspace access denied"),
             Self::Identity => write!(
                 f,
-                "The database is not the expected MX Origin schema/version; no automatic import is permitted"
+                "The database is not the expected EMX schema/version; no automatic import is permitted"
             ),
             Self::Conflict(message) => write!(f, "Origin storage conflict: {message}"),
             Self::NoPlacement => write!(

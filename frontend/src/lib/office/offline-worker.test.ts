@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const code=readFileSync(new URL('../../../public/office/offline-worker.js',import.meta.url),'utf8');
 const origin='https://mx.test';
-function harness(contents=new Map<string,Map<string,Response>>(), fetcher: (path:string)=>Promise<Response>=async()=>{throw new Error('MX unreachable');}) {
+function harness(contents=new Map<string,Map<string,Response>>(), fetcher: (path:string)=>Promise<Response>=async()=>{throw new Error('EMX unreachable');}) {
   const handlers=new Map<string,(event:Record<string,unknown>)=>void>();
   const caches={
     keys:async()=>[...contents.keys()],delete:async(name:string)=>contents.delete(name),

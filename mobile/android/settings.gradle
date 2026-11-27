@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'MX Origin'
+rootProject.name = 'EMX'
 include ':app'

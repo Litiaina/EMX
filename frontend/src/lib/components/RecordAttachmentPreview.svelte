@@ -10,7 +10,7 @@
   let officeError = $state('');
   const save = () => download(`/mx/v1/records/${recordUid}/attachments/${file.uid}/download`, file.file_name);
   function openOffice() {
-    if (!openRecordOffice(recordUid, file.uid, moduleUid)) officeError = 'Allow pop-ups to open this document in MX Office.';
+    if (!openRecordOffice(recordUid, file.uid, moduleUid)) officeError = 'Allow pop-ups to open this document in EMX Office.';
   }
 </script>
 
@@ -19,5 +19,5 @@
   {onClose} onDownloadOriginal={save}
   officeActions={officeExtension(file.file_name) ? {
     open:openOffice, download:save,
-    description:officeError || 'Open this attachment in MX Office.'
+    description:officeError || 'Open this attachment in EMX Office.'
   } : undefined}/>

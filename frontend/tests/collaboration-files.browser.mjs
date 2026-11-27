@@ -181,7 +181,7 @@ try {
       }
       else await until(async () => { if (await viewer.locator('.notice.error').count()) throw Error(await viewer.locator('.notice.error').innerText()); return await viewer.locator('#qtcanvas').getAttribute('data-native-focused') === 'true'; }, `Real ${extension} chat Office viewer`, 180000);
       assert.ok(await viewer.getByText('Read-only attachment', { exact: true }).isVisible());
-      assert.equal(await viewer.getByRole('button', { name: 'Save to MX', exact: true }).count(), 0, 'Chat copies do not masquerade as editable Drive files');
+      assert.equal(await viewer.getByRole('button', { name: 'Save to EMX', exact: true }).count(), 0, 'Chat copies do not masquerade as editable Drive files');
       if (!fallbackGraphics) {
         await viewer.keyboard.press('Control+s');
         await viewer.getByText('This chat attachment is read-only.', { exact: false }).waitFor();
@@ -199,8 +199,8 @@ try {
     const word = posted.files.find(file => file.file_name.endsWith('.docx'));
     await page.getByTitle(`Preview ${word.file_name}`, { exact: true }).click();
     const fallback = page.getByRole('dialog', { name: word.file_name, exact: true });
-    await fallback.getByRole('button', { name: 'Open in MX Office', exact: true }).waitFor();
-    await fallback.getByRole('button', { name: 'Open in MX Office', exact: true }).click();
+    await fallback.getByRole('button', { name: 'Open in EMX Office', exact: true }).waitFor();
+    await fallback.getByRole('button', { name: 'Open in EMX Office', exact: true }).click();
     await page.locator('.composer-file-notice').filter({ hasText: 'Allow popups' }).waitFor();
     await fallback.getByRole('button', { name: 'Close preview', exact: true }).click();
     await page.evaluate(() => window.open = window.__realOpen);
@@ -230,12 +230,12 @@ try {
     await receiverContext.addInitScript(({ tokens, origin }) => { if (location.origin !== origin) return; sessionStorage.setItem('mx_access_token', tokens.access_token); sessionStorage.setItem('mx_refresh_token', tokens.refresh_token); }, { tokens: recipient, origin });
     const receiver = await receiverContext.newPage(); inspected = receiver;
     await receiver.goto(`${origin}/#collaboration?channel=${channel.uid}`);
-    const directOffice = receiver.getByRole('button', { name: `Open ${drive.name} in MX Office`, exact: true }); await directOffice.waitFor();
+    const directOffice = receiver.getByRole('button', { name: `Open ${drive.name} in EMX Office`, exact: true }); await directOffice.waitFor();
     const sharedPopup = receiverContext.waitForEvent('page'); await directOffice.click(); const sharedEditor = await sharedPopup; inspected = sharedEditor;
     await sharedEditor.waitForURL(new RegExp(`file=${drive.uid}`));
     if (fallbackGraphics) await sharedEditor.getByText('cannot provide WebGL in an Office worker', { exact: false }).first().waitFor();
     else await until(async () => { if (await sharedEditor.locator('.alert').count()) throw Error(await sharedEditor.locator('.alert').innerText()); return await sharedEditor.locator('#qtcanvas').getAttribute('data-native-focused') === 'true'; }, 'Drive card opens the actual viewer-permitted Office file', 180000);
-    assert.equal(await sharedEditor.getByRole('button', { name: 'Save to MX', exact: true }).isDisabled(), true, 'The direct action cannot bypass Drive viewer permission');
+    assert.equal(await sharedEditor.getByRole('button', { name: 'Save to EMX', exact: true }).isDisabled(), true, 'The direct action cannot bypass Drive viewer permission');
     assert.ok(receiver.url().includes('#collaboration'), 'The original conversation stays open');
     assert.equal((await call(`/mx/v1/drive/items/${drive.uid}`, owner)).revision, 1);
     await sharedEditor.close(); await receiverContext.close(); inspected = page;

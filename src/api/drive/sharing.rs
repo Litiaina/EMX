@@ -71,9 +71,9 @@ pub(super) fn deliver(
     let item = store::owner(c, item_uid, actor, false)?;
     let message_uid = Uuid::new_v4().to_string();
     let body = if added {
-        format!("Shared an MX Drive {} · {role} access", item.kind)
+        format!("Shared an EMX Drive {} · {role} access", item.kind)
     } else {
-        format!("Updated MX Drive {} access to {role}", item.kind)
+        format!("Updated EMX Drive {} access to {role}", item.kind)
     };
     c.execute("INSERT INTO mx_messages(uid,channel_uid,sender_uid,body,created_at) VALUES(?1,?2,?3,?4,?5)",params![message_uid,channel_uid,actor,body,store::now()])?;
     c.execute(

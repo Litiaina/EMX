@@ -24,16 +24,16 @@
   function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(()=>void refresh(),active?1500:30000);}
   async function refresh(){
     if(!alive||polling)return;polling=true;const request=controller=new AbortController();
-    try {const result=await loadUpdateStatus(request.signal);if(!alive||request.signal.aborted)return;status=result;connection='';if(result.policy&&!dirty)policy={...result.policy};if(waiting&&uncertain){if(result.operation?.uid===uncertain.uid||result.history?.some(op=>op.uid===uncertain?.uid)){waiting=false;uncertain=undefined;problem='';notice='The queued request was confirmed from MX’s durable job history.';}else if(!result.busy&&!updateActive(result.operation))uncertainIdle++;}}
-    catch(reason){if(alive&&!request.signal.aborted)connection=status?.maintenance||['activating','validating','rolling_back'].includes(status?.operation?.phase||'')?'MX is restarting. This page will reconnect automatically.':errorMessage(reason);}
+    try {const result=await loadUpdateStatus(request.signal);if(!alive||request.signal.aborted)return;status=result;connection='';if(result.policy&&!dirty)policy={...result.policy};if(waiting&&uncertain){if(result.operation?.uid===uncertain.uid||result.history?.some(op=>op.uid===uncertain?.uid)){waiting=false;uncertain=undefined;problem='';notice='The queued request was confirmed from EMX’s durable job history.';}else if(!result.busy&&!updateActive(result.operation))uncertainIdle++;}}
+    catch(reason){if(alive&&!request.signal.aborted)connection=status?.maintenance||['activating','validating','rolling_back'].includes(status?.operation?.phase||'')?'EMX is restarting. This page will reconnect automatically.':errorMessage(reason);}
     finally{if(controller===request){polling=false;controller=undefined;schedule();}}
   }
   async function run(action:'check'|'stage'|'install'){
     if(active)return;const version=action==='stage'?status?.available?.version:action==='install'?status?.staged?.version:undefined;
-    if(action==='install'&&!await requestConfirmation({title:`Install MX ${version}?`,description:`MX will warn connected clients, pause new requests, stop the service, verify a final SQLite backup and activate the matching binary/frontend. Failed activation restores the previous application and database before access reopens. The restart interrupts active calls and transfers.`,confirmLabel:'Install and restart',tone:'primary'}))return;
+    if(action==='install'&&!await requestConfirmation({title:`Install EMX ${version}?`,description:`EMX will warn connected clients, pause new requests, stop the service, verify a final SQLite backup and activate the matching binary/frontend. Failed activation restores the previous application and database before access reopens. The restart interrupts active calls and transfers.`,confirmLabel:'Install and restart',tone:'primary'}))return;
     pending=action;feedbackAt='actions';problem='';notice='';const uid=operationUid();
     try {await queueUpdate(action,version,uid);if(alive){waiting=true;uncertain={uid,action,version};uncertainIdle=0;notice='Job queued. You can leave this page; the independent worker continues.';}}
-    catch(reason){if(alive){if(reason instanceof ConnectionError){waiting=true;uncertain={uid,action,version};uncertainIdle=0;problem='MX did not acknowledge the request. Checking its durable status; this page will not submit it again.';}else problem=errorMessage(reason);}}
+    catch(reason){if(alive){if(reason instanceof ConnectionError){waiting=true;uncertain={uid,action,version};uncertainIdle=0;problem='EMX did not acknowledge the request. Checking its durable status; this page will not submit it again.';}else problem=errorMessage(reason);}}
     finally{if(alive){pending='';await refresh();}}
   }
   async function retryUnconfirmed(){if(!uncertain||uncertainIdle<2)return;const original=uncertain;pending='retry';try{await queueUpdate(original.action,original.version,original.uid);}catch(reason){if(alive)problem=errorMessage(reason);}finally{if(alive){pending='';await refresh();}}}
@@ -45,14 +45,14 @@
   onDestroy(()=>{alive=false;clearTimeout(timer);controller?.abort();uploadController?.abort();});
 </script>
 
-<section class="panel section-panel updates-panel" aria-label="MX updates">
-  <header class="updates-heading"><div><p class="eyebrow">Release management</p><h2>MX updates</h2><p class="muted">Installed <strong>{status?.current_version||'Checking…'}</strong>{#if status?.configured} · {status.channel==='rc'?'Stable + release candidates':'Stable releases'}{/if}</p></div><button class="button" type="button" disabled={polling} onclick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button></header>
+<section class="panel section-panel updates-panel" aria-label="EMX updates">
+  <header class="updates-heading"><div><p class="eyebrow">Release management</p><h2>EMX updates</h2><p class="muted">Installed <strong>{status?.current_version||'Checking…'}</strong>{#if status?.configured} · {status.channel==='rc'?'Stable + release candidates':'Stable releases'}{/if}</p></div><button class="button" type="button" disabled={polling} onclick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button></header>
   {#if connection}<div class="notice warning" role="alert">{connection}</div>{/if}
   {#if problem&&feedbackAt==='actions'}<div class="notice error" role="alert">{problem}</div>{/if}
   {#if notice&&feedbackAt==='actions'}<div class="notice success" role="status">{notice}</div>{/if}
   {#if waiting&&uncertainIdle>=2}<div class="notice warning"><span>No matching job is recorded in two fresh status checks. Retrying uses the same idempotent request ID.</span><button class="button" disabled={!!pending} onclick={()=>void retryUnconfirmed()}>Retry the same request</button></div>{/if}
   {#if !status}<p class="muted">{connection?'Status could not be loaded. Use Refresh status to retry.':'Loading release and worker status…'}</p>
-  {:else if !status.configured}<div class="update-setup"><ShieldCheck size={28}/><h3>One-time deployment setup required</h3><p>{status.message}</p><p>The operator provisions a release signing public key, managed binary/frontend slots and systemd worker units. See <code>docs/updates.md</code>. Private signing keys must never be installed on the MX server.</p></div>
+  {:else if !status.configured}<div class="update-setup"><ShieldCheck size={28}/><h3>One-time deployment setup required</h3><p>{status.message}</p><p>The operator provisions a release signing public key, managed binary/frontend slots and systemd worker units. See <code>docs/updates.md</code>. Private signing keys must never be installed on the EMX server.</p></div>
   {:else}
     {#if !status.managed}<div class="notice warning" role="status">Downloads and verification are available, but installation is disabled until this service runs from the managed <code>current</code> slot. Follow the one-time deployment setup.</div>{/if}
     <div class="release-grid">
@@ -73,7 +73,7 @@
       </section>
     {/if}
     <form class="update-policy" onsubmit={save}>
-      <div><h3>Installation policy</h3><p class="muted">Operator choice: manual approval, or automatic installation inside your maintenance window. Checks do not interrupt MX.</p></div>
+      <div><h3>Installation policy</h3><p class="muted">Operator choice: manual approval, or automatic installation inside your maintenance window. Checks do not interrupt EMX.</p></div>
       <div class="policy-fields">
         <label>Install updates<select aria-label="Install updates" bind:value={policy.mode} disabled={active} onchange={()=>dirty=true}><option value="manual">Only when an administrator installs</option><option value="automatic">Automatically during maintenance</option></select></label>
         {#if policy.mode==='automatic'}

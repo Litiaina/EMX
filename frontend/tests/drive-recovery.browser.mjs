@@ -77,7 +77,7 @@ try {
     const filename = `resume-${name}.MP4`, path = join(mx.directory, filename);
     await writeFile(path, content);
     await page.goto(`https://127.0.0.1:${mx.port}/#drive`);
-    await page.getByRole('heading', { name: 'MX Drive', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'EMX Drive', exact: true }).waitFor();
     await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
     await page.locator('input[type=file]:not([webkitdirectory])').first().evaluate(input => input.addEventListener('change', () => { window.recoveryTestFile = input.files?.[0]; }, { capture: true }));
     await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(path);
@@ -144,7 +144,7 @@ try {
     await page.screenshot({ path: join(mx.directory, `${name}-reselect-mobile-light.png`),animations:'disabled' });
     await original.setInputFiles(path); await page.locator('.transfer[data-status=paused]').waitFor();
     await page.getByRole('button', { name: `Resume ${filename}`, exact: true }).click();
-    await page.getByText('Confirming upload with MX…', { exact: true }).waitFor();
+    await page.getByText('Confirming upload with EMX…', { exact: true }).waitFor();
     await until(() => typeof releaseFinish === 'function', 'finalization acknowledgement held');
     assert.equal(await page.locator('.transfer[data-status=done]').count(), 0);
     assert.equal(rows('SELECT COUNT(*) AS n FROM mx_drive_versions v JOIN mx_drive_items i ON i.uid=v.item_uid WHERE i.name=?', filename)[0].n, 1);
@@ -161,7 +161,7 @@ try {
     const automatic = `automatic-${name}.MP4`, automaticPath = join(mx.directory, automatic);
     await writeFile(automaticPath, content); holdParts = true; partZeroCount = 0;
     await page.evaluate(() => location.hash = '#drive');
-    await page.getByRole('heading', { name: 'MX Drive', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'EMX Drive', exact: true }).waitFor();
     await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(automaticPath);
     await until(() => [...mx.n1.sessions.values()].some(session => session.parts.has(0)), 'automatic case first part');
     await until(() => page.evaluate(({uid,name}) => Object.keys(localStorage)

@@ -34,7 +34,7 @@
   </div>
   {#if lane.previous.length||lane.data?.has_next}<footer><button class="button small" disabled={lane.loading||!lane.previous.length} onclick={()=>previous(lane)}>Previous</button><small>40 per page</small><button class="button small" disabled={lane.loading||!lane.data?.has_next} onclick={()=>next(lane)}>Next</button></footer>{/if}
  </section>{/each}
-</div><p class="pipeline-hint">Open a card to review saved information and take a permitted action. Stage changes are verified by MX—not inferred from dragging a card.</p>{/if}
+</div><p class="pipeline-hint">Open a card to review saved information and take a permitted action. Stage changes are verified by EMX—not inferred from dragging a card.</p>{/if}
 <style>
  .pipeline-tools{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin-bottom:.65rem}
  .pipeline-tools form{display:flex;gap:.4rem;flex:1;min-width:min(100%,14rem);max-width:36rem}.pipeline-tools input[type=search]{width:100%;min-width:0;font-size:.8125rem}

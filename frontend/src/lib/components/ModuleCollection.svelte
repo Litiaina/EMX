@@ -62,7 +62,7 @@
       <span class="column-value" class:column-badge={visible&&presentation.style==='badge'} data-tone={visible?columnTone(presentation,value,field.field_type,optionTone(field,value)):'none'}>{text(record,field.key)}</span>
     </dd></div>
   {/each}</dl>
-  {#if view.kind==='documents'}<ul class="document-files">{#each record.attached_files as file}<li><button class="file-link" onclick={()=>preview={record,file}}>{file.file_name}</button>{#if officeExtension(file.file_name)}<button class="button small" onclick={()=>{if(!openRecordOffice(record.uid,file.uid,moduleUid))error='Allow pop-ups for MX to open this document.';}}>Open in Office</button>{/if}</li>{/each}</ul>{/if}
+  {#if view.kind==='documents'}<ul class="document-files">{#each record.attached_files as file}<li><button class="file-link" onclick={()=>preview={record,file}}>{file.file_name}</button>{#if officeExtension(file.file_name)}<button class="button small" onclick={()=>{if(!openRecordOffice(record.uid,file.uid,moduleUid))error='Allow pop-ups for EMX to open this document.';}}>Open in Office</button>{/if}</li>{/each}</ul>{/if}
   <button class="button card-open" onclick={()=>onOpen(record.uid)}>Open {view.kind==='documents'?'document record':'details'}</button>
   {/if}
  </article>{/each}
