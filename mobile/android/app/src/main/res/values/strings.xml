@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">MX Origin</string>
+    <string name="invalid_server">Enter the workspace’s HTTPS address, including its port if provided.</string>
+</resources>

@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+*.mobileprovision
+*.ipa
+*.apk
+*.aab
+DerivedData/
+xcuserdata/

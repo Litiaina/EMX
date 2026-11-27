@@ -1,0 +1,6 @@
+<resources>
+    <style name="MXOrigin" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A8AEFD</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system"/>
+            <!-- Administrators can provision private workspace CAs in the device trust store. -->
+        <certificates src="user" tools:ignore="AcceptsUserCertificates"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

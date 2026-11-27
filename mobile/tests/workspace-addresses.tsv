@@ -1,0 +1,24 @@
+connect	workspace.example.org	https://workspace.example.org/
+connect	  WORKSPACE.example.org:443  	https://workspace.example.org/
+connect	https://192.168.254.12:21012	https://192.168.254.12:21012/
+connect	https://[2001:db8::10]:8443/	https://[2001:db8::10]:8443/
+reject	http://workspace.example.org
+reject	https://user:password@workspace.example.org
+reject	https://workspace.example.org@other.example.org/
+reject	https://workspace.example.org/mx/
+reject	https://workspace.example.org/?server=other.example.org
+reject	https://workspace.example.org/#dashboard
+reject	https://workspace.example.org:0/
+reject	https://workspace.example.org:/
+reject	https://workspace.example.org:65536/
+reject	https://workspace.example.org\@other.example.org
+reject	https://
+reject	workspace example.org
+same	https://workspace.example.org/#module/staff
+same	https://WORKSPACE.example.org:443/office/index.html#file=one
+other	https://workspace.example.org:444/
+other	https://workspace.example.org.other.example.org/
+other	https://other.example.org/?from=workspace.example.org
+other	https://workspace.example.org@other.example.org/
+other	http://workspace.example.org/
+other	javascript:alert(1)

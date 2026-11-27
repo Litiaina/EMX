@@ -1,0 +1,43 @@
+name: Mobile verification
+
+on:
+  push:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Test workspace addresses
+        run: |
+          swiftc mobile/ios/MXOrigin/WorkspaceAddress.swift mobile/tests/WorkspaceAddressTests.swift -o "$RUNNER_TEMP/workspace-address-tests"
+          "$RUNNER_TEMP/workspace-address-tests" mobile/tests/workspace-addresses.tsv
+      - name: Build iPhone simulator app
+        run: |
+          xcodebuild -project mobile/ios/MXOrigin.xcodeproj -scheme MXOrigin \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/MXOrigin" \
+            CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
+      - name: Install and launch on an iPhone simulator
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in reversed(sorted(runtimes)) for d in runtimes[runtime] if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$RUNNER_TEMP/MXOrigin/Build/Products/Debug-iphonesimulator/MXOrigin.app"
+          xcrun simctl launch "$device" com.litiaina.mxorigin
