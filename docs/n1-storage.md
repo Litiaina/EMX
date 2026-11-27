@@ -6,17 +6,22 @@
 This replaces original MX's named NOA v1 / N1 Lite integration; it is not a
 drop-in endpoint, credential or on-disk format change.
 
-The reviewed public client is pinned to N1 commit
-`81a6cf6e93b7cd8f973b8dfa073260bc43be057a`, an unreleased N1/M1 RC.2 development
-checkpoint. Origin's version and N1's product/protocol/storage identifiers are
-independent. A dependency checkpoint does not certify the complete integration.
+Origin vendors the public N1 client from commit
+`81a6cf6e93b7cd8f973b8dfa073260bc43be057a`. Origin's version and N1's product,
+protocol and storage identifiers are independent.
 
 ## Current support
 
-Read-only CLI protocol/pool inspection and native upload/read/purge primitives
-exist. The initial PostgreSQL catalogue retains allocation/receipt/reference/purge
-state. They are not yet connected to all workspace file APIs; normal service
-startup remains held. See [implementation status](origin-status.md).
+The local PostgreSQL preview was verified with the published N1 1.0.0-RC.2
+Linux x86-64 binary. Origin authenticated to the existing LINK pools and read back
+an existing record attachment. A two-part Drive upload of 9,438,715 bytes was
+downloaded and compared byte-for-byte, including a separate range read across
+the part boundary. The test file was then trashed and purged through Origin.
+[N1 1.0.0-RC.2 release](https://github.com/Litiaina/N1/releases/tag/v1.0.0-RC.2)
+
+The PostgreSQL catalogue retains allocation, receipt, reference and purge state
+for native file operations. See [implementation status](origin-status.md)
+and [qualification gates](origin-qualification.md) for release readiness.
 
 ## Keys and names
 
