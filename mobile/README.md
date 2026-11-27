@@ -4,6 +4,8 @@ These are separate installable MX Origin clients with a native server setup scre
 
 Connect over your organization’s Wi-Fi, VPN or other approved network. MX Origin needs access to the server to load records, save changes and upload files. A private deployment can use a certificate trusted by managed devices. Enter the certificate’s hostname and the port if the server uses one. The first mobile build expects MX Origin at the root of its HTTPS address.
 
+For a local test, open the same HTTPS address in the phone’s browser before signing in to the app. Use the server’s LAN address as shown on the server setup. `localhost` points to the phone itself. Use MX Origin’s HTTPS listener port when the deployment has a separate HTTP redirect port. A certificate warning means the server is reachable and the phone still needs to trust the workspace certificate. Install private certificates obtained from your administrator. [Android certificate trust](https://developer.android.com/privacy-and-security/security-config) · [iPhone certificate trust](https://support.apple.com/en-us/102390)
+
 Choose **Server → Change server** to close a workspace and enter a different address. The apps save the server address on the device. Treat this as a development build while verifying device-specific behavior such as downloads, Office, calls and notifications.
 
 ## Android

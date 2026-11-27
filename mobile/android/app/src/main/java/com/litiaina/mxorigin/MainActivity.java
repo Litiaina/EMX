@@ -139,7 +139,7 @@ public final class MainActivity extends ComponentActivity {
         form.addView(heading);
         form.addView(text("Connect to your organization’s workspace.", 16));
 
-        TextView label = text("Server address", 14);
+        TextView label = text("HTTPS server address", 14);
         label.setPadding(0, dp(24), 0, 0);
         EditText address = new EditText(this);
         address.setId(View.generateViewId());
@@ -152,7 +152,7 @@ public final class MainActivity extends ComponentActivity {
         form.addView(label);
         form.addView(address, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView message = text("", 14);
+        TextView message = text(getString(R.string.server_address_help), 14);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(message);
         Runnable connect = () -> {
@@ -294,7 +294,11 @@ public final class MainActivity extends ComponentActivity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (view == browser && request.isForMainFrame() && !navigationFailed) {
-                connectionFailed("Couldn’t reach the workspace. Check its address and your network, then retry.");
+                connectionFailed(switch (error.getErrorCode()) {
+                    case ERROR_FAILED_SSL_HANDSHAKE -> getString(R.string.server_tls_error);
+                    case ERROR_HOST_LOOKUP -> "Couldn’t find the workspace address. Check the hostname and your network.";
+                    default -> "Couldn’t reach the workspace. Check the HTTPS port and your network, then retry.";
+                });
             }
         }
 
@@ -309,7 +313,7 @@ public final class MainActivity extends ComponentActivity {
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             handler.cancel();
             if (view == browser && workspace.contains(WorkspaceAddress.parseHttps(error.getUrl()))) {
-                connectionFailed("This device doesn’t trust the server’s certificate. Ask your administrator to check its HTTPS setup.");
+                connectionFailed(getString(R.string.server_tls_error));
             }
         }
     }

@@ -88,9 +88,9 @@ private struct WorkspaceRoot: View {
                 Text("MX Origin").font(.largeTitle.bold())
                 Text("Connect to your organization’s workspace.").foregroundStyle(.secondary)
 
-                Text("Server address").font(.headline)
+                Text("HTTPS server address").font(.headline)
                 TextField("https://workspace.example.org", text: $input)
-                    .accessibilityLabel("Server address")
+                    .accessibilityLabel("HTTPS server address")
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
@@ -100,6 +100,10 @@ private struct WorkspaceRoot: View {
                     .onSubmit(connect)
                 if !error.isEmpty {
                     Text(error).foregroundStyle(.red)
+                } else {
+                    Text("Use the HTTPS address and port provided by your administrator.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Button(action: connect) {
                     Text("Connect").frame(maxWidth: .infinity, minHeight: 28)
@@ -114,7 +118,7 @@ private struct WorkspaceRoot: View {
 
     private func connect() {
         guard let next = WorkspaceAddress.parse(input) else {
-            error = "Enter the workspace’s HTTPS address, including its port if provided."
+            error = "Enter the HTTPS address. If you copied an HTTP link, ask for the HTTPS address and port."
             return
         }
         error = ""

@@ -154,7 +154,7 @@ struct WorkspaceBrowser: UIViewRepresentable {
                 NSURLErrorServerCertificateNotYetValid,
             ]
             if nsError.domain == NSURLErrorDomain && tlsErrors.contains(nsError.code) {
-                failure("This device could not verify the server’s HTTPS connection. Ask your administrator to check its certificate.")
+                failure("Couldn’t verify the server’s HTTPS certificate. Check the address and use a certificate trusted by this iPhone.")
             } else {
                 failure("Couldn’t reach the workspace. Check its address and your network, then retry.")
             }
