@@ -129,7 +129,9 @@ try {
   await page.getByLabel('Email',{exact:true}).fill(email('admin'));
   await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.locator('.sidebar').waitFor();
+  const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
+  await sidebar.waitFor();
+  assert.equal(await sidebar.locator('.sidebar-search-field input').isVisible(),false,'Desktop navigation starts minimized');
   await page.keyboard.press('Control+k');
   const globalSearch=page.getByRole('combobox',{name:'Search all modules',exact:true});
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Search all modules');

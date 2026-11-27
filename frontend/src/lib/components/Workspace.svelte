@@ -69,7 +69,7 @@
   let live = $state(false); let mobileOpen = $state(false); let settingsOpen = $state(false);
   const desktopQuery = matchMedia('(min-width: 821px)');
   let desktop = $state(desktopQuery.matches);
-  let desktopOpen = $state(true);
+  let desktopOpen = $state(false);
   const navigationOpen = $derived(desktop ? desktopOpen : mobileOpen);
   function toggleNavigation() {
     if (desktop) desktopOpen = !desktopOpen;
