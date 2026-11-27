@@ -184,7 +184,7 @@ END $bootstrap$;
 def prepare(args):
     root, tools, share, environment, identity = validated(args)
     if args.command == "plan":
-        print(json.dumps({"product": PRODUCT, "root": str(root), "components": ["MX Origin", "PostgreSQL", "N1"],
+        print(json.dumps({"product": PRODUCT, "root": str(root), "components": ["EMX", "PostgreSQL", "N1"],
                           "writes_performed": False, "production_activation": False}, indent=2))
         return
     root.mkdir(mode=0o700, parents=False, exist_ok=True)
@@ -217,7 +217,7 @@ def prepare(args):
             require(not directory.is_symlink(), "Installation directories cannot be symlinks")
             directory.mkdir(mode=0o700, exist_ok=True)
         status = run([str(tools["origin"]), "--origin-status"], label="Origin identity check", env=environment)
-        require(json.loads(status.stdout).get("product") == PRODUCT, "The executable is not MX Origin")
+        require(json.loads(status.stdout).get("product") == PRODUCT, "The executable is not EMX")
         version = run([str(tools["postgres"]), "--version"], label="PostgreSQL version check", env=environment)
         require(re.search(r"PostgreSQL\) (1[6-9]|[2-9][0-9])\.", version.stdout) is not None,
                 "This preparation requires a PostgreSQL 16+ tool bundle")
@@ -310,7 +310,7 @@ def prepare(args):
             if attempted_start:
                 run([str(tools["pg_ctl"]), "-D", str(pgdata), "-w", "-t", "30", "-m", "fast", "stop"],
                     label="Private PostgreSQL shutdown", env=environment)
-        print(json.dumps({"product": PRODUCT, "prepared": True, "components": ["MX Origin", "PostgreSQL", "N1"],
+        print(json.dumps({"product": PRODUCT, "prepared": True, "components": ["EMX", "PostgreSQL", "N1"],
                           "services_started": False, "production_activation": False,
                           "warning": "Development preparation only; application integration and host installation are held."}, indent=2))
 
@@ -343,7 +343,7 @@ def render_services(root, tools, pgdata):
     for component, command in commands.items():
         service_user = {"postgres": "mx-origin-db", "n1": "mx-origin-storage", "app": "mx-origin"}[component]
         template = (f"# REVIEW ONLY: not an activated or qualified service\n[Unit]\n"
-                    f"Description=MX Origin {component} (development preparation)\n"
+                    f"Description=EMX {component} (development preparation)\n"
                     f"RequiresMountsFor={root}\n[Service]\nType=simple\n"
                     f"User={service_user}\nWorkingDirectory={root}\nExecStart={command}\nRestart=on-failure\n"
                     "UMask=0077\nNoNewPrivileges=yes\n[Install]\nWantedBy=multi-user.target\n")

@@ -9,12 +9,12 @@
 </script>
 
 {#if link.item && !link.unavailable}
-  <a class="drive-share-card" href={`#drive?item=${encodeURIComponent(link.uid)}`} aria-label={`Open ${link.item.name} in MX Drive`}>
+  <a class="drive-share-card" href={`#drive?item=${encodeURIComponent(link.uid)}`} aria-label={`Open ${link.item.name} in EMX Drive`}>
     <DriveFileIcon item={link.item}/>
-    <span><strong>{link.item.name}</strong><small>MX Drive · {link.item.kind === 'folder' ? 'Folder' : driveSize(link.item.size)} · {link.item.permission === 'owner' ? 'Your file' : `${link.item.permission} access`}</small></span>
+    <span><strong>{link.item.name}</strong><small>EMX Drive · {link.item.kind === 'folder' ? 'Folder' : driveSize(link.item.size)} · {link.item.permission === 'owner' ? 'Your file' : `${link.item.permission} access`}</small></span>
     <ChevronRight size={16}/>
   </a>
-  {#if canOpenOffice(link.item)}<button class="shared-office-open" type="button" aria-label={`Open ${link.item.name} in MX Office`} onclick={() => { officeError = openOffice(link.item!) ? '' : 'Allow popups for MX to open this document.'; }}>Open in MX Office</button>{/if}
+  {#if canOpenOffice(link.item)}<button class="shared-office-open" type="button" aria-label={`Open ${link.item.name} in EMX Office`} onclick={() => { officeError = openOffice(link.item!) ? '' : 'Allow popups for EMX to open this document.'; }}>Open in EMX Office</button>{/if}
   {#if officeError}<p role="alert">{officeError}</p>{/if}
 {:else}
   <div class="drive-share-card unavailable"><FileLock size={20}/><span><strong>Shared item unavailable</strong><small>Access was removed or the item is in trash.</small></span></div>

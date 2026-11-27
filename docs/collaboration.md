@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Collaboration and call reference
 
@@ -6,11 +6,11 @@
 
 ## Real-Time Collaboration
 
-MX Origin includes authenticated real-time synchronization for multi-user deployments.
+EMX includes authenticated real-time synchronization for multi-user deployments.
 
-Connected browsers maintain a WebSocket session with the MX Origin server. When records,
+Connected browsers maintain a WebSocket session with the EMX server. When records,
 attachments, schema configuration, dashboard configuration, deployment settings,
-or account presence change, MX Origin can notify connected clients immediately instead
+or account presence change, EMX can notify connected clients immediately instead
 of waiting for manual refreshes.
 
 ### Reliable live connection
@@ -18,7 +18,7 @@ of waiting for manual refreshes.
 The browser reconnects indefinitely if the WebSocket is interrupted.
 
 Reconnect behavior uses bounded exponential backoff: the delay can increase during
-an outage, but MX Origin does not permanently give up after an arbitrary retry count.
+an outage, but EMX does not permanently give up after an arbitrary retry count.
 After an authenticated reconnect, the browser resumes authorized events from
 the last delivered sequence. The server requests a fresh HTTP snapshot when
 the browser has no cursor or the replay window has been exceeded.
@@ -61,7 +61,7 @@ field-conflict decisions.
 
 In a module, choose a row's **⋯ → Send record**, or use **Send record** in the
 record viewer/editor. Search for a person, select them, add an optional context
-message, and click **Send record**. MX Origin creates or reuses your direct conversation
+message, and click **Send record**. EMX creates or reuses your direct conversation
 and sends the message with a linked record card. The recipient receives the
 normal collaboration notification. You stay in the module; no clipboard or
 manual conversation navigation is required.
@@ -94,30 +94,30 @@ matching executable and frontend; the already published RC.5 remains unchanged.
    **Send**. Pasting/dropping does not send immediately. Remove an unwanted file
    with its **Remove [filename]** button. Sending still enforces the configured
    chat attachment limit; Drive upload settings are separate.
-3. For an Office **chat attachment**, select its preview. MX Origin opens a read-only
+3. For an Office **chat attachment**, select its preview. EMX opens a read-only
    viewer in a separate tab, using the bundled browser engine, not a server PDF
    conversion. **Download original** keeps the original bytes unchanged. A chat
    attachment is an immutable copy, not an editable shared Drive file.
-4. To edit a shared Office document with MX Origin versions, share the actual Drive item
-   and choose **Open in MX Origin Office** below its conversation card. Existing viewer
+4. To edit a shared Office document with EMX versions, share the actual Drive item
+   and choose **Open in EEMX Office** below its conversation card. Existing viewer
    or editor permission still applies; attaching a copy grants no Drive access.
 
-Clipboard paste can use only file bytes the browser exposes. MX Origin never reads a
+Clipboard paste can use only file bytes the browser exposes. EMX never reads a
 pasted local path or URL as an uploaded file. If a browser/OS clipboard provides
 no files, use **Attach** or drag/drop. Whole folders are not chat attachments:
-share them from MX Origin Drive instead. A folder drop is explained beside the composer,
+share them from EEMX Drive instead. A folder drop is explained beside the composer,
 not silently converted into an empty file. Plain-text paste stays native.
 
 Stored Word/Excel attachments in module records use the same read-only viewer.
 Use **Preview [filename]** in the record. The viewer has **Return to record** and
 **Download original**; it cannot save the attachment as a Drive version or alter
 the record. Existing module, creator and field permissions still apply. A queued
-file must first be saved/uploaded with its record before opening in MX Origin Office.
+file must first be saved/uploaded with its record before opening in EEMX Office.
 
-Uploads have progress/stall and processing deadlines. MX Origin retries transient N1
+Uploads have progress/stall and processing deadlines. EMX retries transient N1
 standard-multipart failures at the same part index with identical bytes, and
 checks the committed version after an uncertain finalize response. This is not
-browser-to-MX Origin resumable upload: after an interrupted attachment request, inspect
+browser-to-EMX resumable upload: after an interrupted attachment request, inspect
 the attachment list before retrying. Local file selections cannot be restored
 after a page reload. One-shot uploads and arbitrary mutations are not blindly
 replayed. N1 streams use a 60-second read-idle timeout, not a total video duration
@@ -134,9 +134,9 @@ audio/video while the underlying network is disconnected.
 ### Voice, video, and screen sharing
 
 Conversation members can start or join a voice call, enable a camera, and share
-a screen without leaving MX Origin. The call dock remains available while the user
+a screen without leaving EMX. The call dock remains available while the user
 navigates between records, dashboards, and collaboration. Media is transported
-between browsers with WebRTC; authenticated MX Origin HTTP and private WebSocket events
+between browsers with WebRTC; authenticated EMX HTTP and private WebSocket events
 provide membership enforcement, room presence, and offer/answer/ICE signaling.
 
 Direct conversations produce an incoming private-call card; spaces produce a
@@ -155,7 +155,7 @@ Active microphone tracks drive live speaking rings on participant tiles, and the
 local device panel includes an outgoing preview, input-level meter, microphone
 and camera selection, browser-supported speaker routing, and an audible output
 test. These indicators are calculated locally from call media and do not send
-recorded audio to the MX Origin server.
+recorded audio to the EMX server.
 
 Camera and screen-share playback stays attached to the current video track
 during unchanged participant heartbeats and microphone-only updates. When the
@@ -176,13 +176,13 @@ others. Starting a share keeps the current call layout instead of automatically
 enlarging your own screen. Native fullscreen of your own share displays sharing
 status with the local preview paused, preventing the shared screen from
 recursively capturing its fullscreen video. Remote viewers can still watch the
-share in fullscreen. The capture picker requests exclusion of the current MX Origin
+share in fullscreen. The capture picker requests exclusion of the current EMX
 tab where the browser supports it, and the device panel hides shared-screen
 self-preview as well.
 
 Call access follows conversation membership. A removed member is immediately
 evicted from an active call, signaling is addressed only to joined members, and
-inactive participants expire automatically. MX Origin reconnects call signaling and
+inactive participants expire automatically. EMX reconnects call signaling and
 rejoins a participant after long background-tab timer throttling.
 
 Each browser join uses a separate call-session identifier. Quitting and
@@ -195,7 +195,7 @@ Peer pairs choose one deterministic initial offerer and use atomic browser
 offer/answer application so simultaneous discovery cannot produce negotiation
 glare during join or rejoin.
 
-Browser media APIs require a secure context. Use HTTPS for deployed MX Origin instances
+Browser media APIs require a secure context. Use HTTPS for deployed EMX instances
 (`localhost` is the browser's development exception). Direct/LAN candidates can
 work without an ICE service, but reliable calls across NAT, VPN boundaries, or
 restrictive firewalls require deployment-owned STUN/TURN configuration.
@@ -209,7 +209,7 @@ Seminars admit one presenter and up to 99 receive-only participants.
 
 Authenticated sessions contribute to deployment-wide presence information.
 
-MX Origin can show whether an account is currently:
+EMX can show whether an account is currently:
 
 ```text
 Online
@@ -223,7 +223,7 @@ Presence is informational. It is **not** a record lock.
 
 ### Parallel editing without record locks
 
-MX Origin deliberately does not lock an entire record when somebody opens or edits it.
+EMX deliberately does not lock an entire record when somebody opens or edits it.
 
 For example, these operations can happen at the same time:
 

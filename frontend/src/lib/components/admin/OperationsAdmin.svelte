@@ -9,6 +9,7 @@
   import { ApiError, ConnectionError } from '../../api/client';
   import type { AuditPage, BackupEntry, DeploymentConfig } from '../../api/domain';
   import { requestConfirmation } from '../../confirmation';
+  import { DEFAULT_BRANDING } from '../../util/branding';
   import { APPEARANCE_PRESETS, DEFAULT_APPEARANCE, primaryForeground, appearancePalettes, cornerSizes, textSize, workspaceFont, workspaceFonts } from '../../util/appearance';
   import { createBackup, downloadBackup, listBackups, loadAudit, loadDeployment, saveDeployment, uploadDeploymentLogo, verifyBackup } from '../../api/workspace';
 
@@ -56,7 +57,7 @@
         // History and the running flag are not read atomically by the current
         // API. Recheck once before treating a missing completion as a failure.
         else if (++backupEmptyChecks < 2) backupWaiting = true;
-        else { backupObservedRun = false; backupWaiting = false; if (backupUnconfirmed || !backupProblem) backupProblem = 'MX reports no backup running, but no new completed backup is recorded. Check the history before starting another backup.'; backupUnconfirmed = false; }
+        else { backupObservedRun = false; backupWaiting = false; if (backupUnconfirmed || !backupProblem) backupProblem = 'EMX reports no backup running, but no new completed backup is recorded. Check the history before starting another backup.'; backupUnconfirmed = false; }
       }
     } catch (reason) {
       if (!alive || controller.signal.aborted || sequence !== backupStatusSequence) return;
@@ -68,7 +69,7 @@
   function fail(reason: unknown) { error = reason instanceof Error ? reason.message : 'The operation failed.'; notice = ''; }
   function success(value: string) { notice = value; error = ''; }
   async function saveIdentity(event: SubmitEvent) { event.preventDefault(); if (!config) return; if (!config.navigation.show_dashboard && !config.navigation.show_records) return fail(new Error('At least Dashboard or Records must remain visible.')); busy = 'deployment'; try { const result = await saveDeployment(config); configRevision = result.revision; success('Deployment identity saved. Reloaded clients receive it through live sync.'); } catch (reason) { fail(reason); } finally { busy = ''; } }
-  async function uploadLogo() { if (!logoFile || !config) return; busy = 'logo'; logoProgress = 0; try { const result = await uploadDeploymentLogo(logoFile, (loaded,total) => logoProgress = total ? Math.round(loaded / total * 100) : 0); config = result.config; logoFile = null; success('Logo uploaded to N1 and published across MX.'); } catch (reason) { fail(reason); } finally { busy = ''; } }
+  async function uploadLogo() { if (!logoFile || !config) return; busy = 'logo'; logoProgress = 0; try { const result = await uploadDeploymentLogo(logoFile, (loaded,total) => logoProgress = total ? Math.round(loaded / total * 100) : 0); config = result.config; logoFile = null; success('Logo uploaded to N1 and published across EMX.'); } catch (reason) { fail(reason); } finally { busy = ''; } }
   async function backup() {
     if (backupActive || !backupHistoryLoaded || busy) return;
     backupBaseline = new Set(backups.map(item => item.uid)); backupObservedRun = false; backupUnconfirmed = false; backupEmptyChecks = 0;
@@ -85,7 +86,7 @@
       if (!alive) return;
       if (reason instanceof ConnectionError && reason.uncertainWrite || reason instanceof ApiError && reason.status === 502 && reason.payload === null) {
         backupWaiting = true; backupUnconfirmed = true;
-        backupProblem = 'MX has not confirmed the result. Checking backup status automatically; do not start another backup yet.';
+        backupProblem = 'EMX has not confirmed the result. Checking backup status automatically; do not start another backup yet.';
       } else if (reason instanceof ApiError && reason.status === 409) {
         backupRunning = true; backupObservedRun = true; backupOwnStart = false;
         backupProblem = '';
@@ -114,15 +115,15 @@
     return labels[action] || action.replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
   }
   async function restoreDefaults() {
-    if (!config || !await requestConfirmation({ title: 'Restore MX identity defaults?', description: 'Only this form will be reset. Nothing changes for users until you save the deployment identity.', confirmLabel: 'Restore defaults', tone: 'primary' })) return;
+    if (!config || !await requestConfirmation({ title: 'Restore EMX identity defaults?', description: 'Only this form will be reset. Nothing changes for users until you save the deployment identity.', confirmLabel: 'Restore defaults', tone: 'primary' })) return;
     config = {
-      branding: { display_name: 'MX Origin', subtitle: "Litiaina's Digital Workplace Platform", organization_name: '', logo_url: 'images/system-icon.png' },
+      branding: { ...DEFAULT_BRANDING },
       appearance: { ...DEFAULT_APPEARANCE },
       terminology: { record_singular: 'Record', record_plural: 'Records', dashboard_label: 'Dashboard', administration_label: 'Administration' },
       navigation: { show_dashboard: true, show_records: true, show_quick_actions: true, default_workspace: 'dashboard' },
       collaboration: { message_page_size: 256 }
     };
-    success('Standard MX settings restored in the editor. Save identity to publish them.');
+    success('Standard EMX settings restored in the editor. Save identity to publish them.');
   }
   function applyPreset() {
     if (!config) return;
@@ -135,7 +136,7 @@
 {#if notice}<div class="notice success">{notice}</div>{/if}{#if error}<div class="notice error">{error}</div>{/if}
 {#if config}
   <form class="panel deployment-form" onsubmit={saveIdentity}>
-    <div class="panel-heading"><div><h2>Deployment identity</h2><p class="muted">Branding, appearance, terminology, and navigation · revision {configRevision}</p></div><div class="inline-actions"><button class="button" type="button" onclick={restoreDefaults}>Restore MX defaults</button><button class="button primary" disabled={busy === 'deployment'}>Save identity</button></div></div>
+    <div class="panel-heading"><div><h2>Deployment identity</h2><p class="muted">Branding, appearance, terminology, and navigation · revision {configRevision}</p></div><div class="inline-actions"><button class="button" type="button" onclick={restoreDefaults}>Restore EMX defaults</button><button class="button primary" disabled={busy === 'deployment'}>Save identity</button></div></div>
     <div class="settings-grid">
       <div class="settings-column">
         <fieldset><legend>Branding</legend><label>Display name<input bind:value={config.branding.display_name} /></label><label>Subtitle<input bind:value={config.branding.subtitle} /></label><label>Organization<input bind:value={config.branding.organization_name} /></label><label>Logo URL<input bind:value={config.branding.logo_url} /></label></fieldset>
@@ -166,19 +167,19 @@
           <label>Content width<select bind:value={config.appearance.content_width}><option value="standard">Standard</option><option value="wide">Wide</option><option value="full">Full width</option></select></label>
           <p class="muted">These defaults apply to accounts that inherit them. Fonts use the browser’s installed typefaces.</p>
         </fieldset>
-        <fieldset><legend>Collaboration</legend><label>Messages per page<input bind:value={config.collaboration.message_page_size} type="number" min="32" max="512" step="32" /></label><p class="muted">MX loads this many recent messages, then automatically fetches older pages as people scroll upward. Default: 256.</p></fieldset>
+        <fieldset><legend>Collaboration</legend><label>Messages per page<input bind:value={config.collaboration.message_page_size} type="number" min="32" max="512" step="32" /></label><p class="muted">EMX loads this many recent messages, then automatically fetches older pages as people scroll upward. Default: 256.</p></fieldset>
       </div>
     </div>
-    <section class="identity-preview" style:--preview-primary={config.appearance.primary_color} style:--preview-sidebar={config.appearance.sidebar_color} style:font-family={workspaceFont(config.appearance.font_family).stack} style:--preview-typography={`${textSize(config.appearance.font_size_px)/16}rem`} style:border-radius={cornerSizes[config.appearance.radius]}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'MX Origin'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><p class="identity-font-sample">{config.terminology.record_singular || 'Record'} · Details and status</p><span class="identity-sample-action" style:color={primaryForeground(config.appearance.primary_color)}>New {config.terminology.record_singular.toLowerCase() || 'record'}</span></main></section>
+    <section class="identity-preview" style:--preview-primary={config.appearance.primary_color} style:--preview-sidebar={config.appearance.sidebar_color} style:font-family={workspaceFont(config.appearance.font_family).stack} style:--preview-typography={`${textSize(config.appearance.font_size_px)/16}rem`} style:border-radius={cornerSizes[config.appearance.radius]}><aside><div class="preview-logo">{#if config.branding.logo_url}<img src={config.branding.logo_url} alt="" />{:else}{config.branding.display_name.slice(0, 2).toUpperCase()}{/if}</div><strong>{config.branding.display_name || 'EMX'}</strong><small>{config.branding.subtitle || 'Information system'}</small>{#if config.branding.organization_name}<small>{config.branding.organization_name}</small>{/if}<nav>{#if config.navigation.show_dashboard}<span class="active"><LayoutDashboard size={13} />{config.terminology.dashboard_label || 'Dashboard'}</span>{/if}{#if config.navigation.show_records}<span><FileText size={13} />{config.terminology.record_plural || 'Records'}</span>{/if}<span><ShieldCheck size={13} />{config.terminology.administration_label || 'Administration'}</span></nav></aside><main><small>Live preview</small><h3>{config.terminology.dashboard_label || 'Dashboard'}</h3><p class="identity-font-sample">{config.terminology.record_singular || 'Record'} · Details and status</p><span class="identity-sample-action" style:color={primaryForeground(config.appearance.primary_color)}>New {config.terminology.record_singular.toLowerCase() || 'record'}</span></main></section>
   </form>
 {/if}
 
-<section class="panel section-panel"><div class="panel-heading"><div><h2>System logo</h2><p class="muted">Upload PNG, JPEG, WebP, or GIF. MX stores it in N1 and uses the same asset on sign-in, navigation, and browser metadata.</p></div>{#if config?.branding.logo_url}<img class="branding-logo-preview" src={config.branding.logo_url} alt="Current system logo" />{/if}</div><div class="logo-upload-row"><label class="file-picker"><span class="file-picker-icon"><Upload size={19} /></span><span class="file-picker-copy"><strong>{logoFile?.name || 'Choose a logo image'}</strong><small>Maximum 5 MiB</small></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={(event) => logoFile = event.currentTarget.files?.[0] || null} /></label><button class="button primary" onclick={uploadLogo} disabled={!logoFile || busy === 'logo'}>{busy === 'logo' ? `Uploading ${logoProgress}%…` : 'Upload to N1'}</button></div></section>
+<section class="panel section-panel"><div class="panel-heading"><div><h2>System logo</h2><p class="muted">Upload PNG, JPEG, WebP, or GIF. EMX stores it in N1 and uses the same asset on sign-in, navigation, and browser metadata.</p></div>{#if config?.branding.logo_url}<img class="branding-logo-preview" src={config.branding.logo_url} alt="Current system logo" />{/if}</div><div class="logo-upload-row"><label class="file-picker"><span class="file-picker-icon"><Upload size={19} /></span><span class="file-picker-copy"><strong>{logoFile?.name || 'Choose a logo image'}</strong><small>Maximum 5 MiB</small></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={(event) => logoFile = event.currentTarget.files?.[0] || null} /></label><button class="button primary" onclick={uploadLogo} disabled={!logoFile || busy === 'logo'}>{busy === 'logo' ? `Uploading ${logoProgress}%…` : 'Upload to N1'}</button></div></section>
 
 <section class="panel section-panel backup-panel" aria-label="Database backups">
   <div class="panel-heading"><div><h2>Database backups</h2><p class="muted">Encrypted transport to the configured N1 fragment with SQLite integrity verification.</p></div><div class="inline-actions backup-actions"><button class="button" type="button" onclick={() => void refreshBackupStatus()} disabled={backupStatusBusy}>Refresh status</button><button class="button primary" type="button" onclick={backup} disabled={backupActive || !backupHistoryLoaded || !!busy} aria-busy={backupActive}>{#if backupActive}<span class="backup-spinner" aria-hidden="true"><LoaderCircle size={16} /></span>{/if}{backupPending ? 'Creating backup…' : backupRunning ? 'Backup running…' : backupWaiting ? 'Checking backup…' : 'Create backup'}</button></div></div>
-  {#if backupActive}<div class="backup-progress" role="status" aria-live="polite"><div class="backup-progress-heading"><strong>{backupWaiting && !backupPending && !backupRunning ? 'Waiting for MX to confirm the backup' : 'Database backup in progress'}</strong><span class="backup-elapsed" aria-live="off">{backupOwnStart ? 'Elapsed' : 'Observed for'} {backupElapsedLabel()}</span></div><progress aria-label="Database backup activity"></progress><p>MX creates a SQLite snapshot, checks its integrity and stores it in N1. Success appears here only after MX confirms completion.</p></div>{/if}
-  {#if backupConnection}<div class="notice warning backup-feedback" role="alert"><strong>Backup status unavailable.</strong> {backupConnection}{#if backupActive} The last known activity is shown above; MX will check again automatically.{/if}</div>{/if}
+  {#if backupActive}<div class="backup-progress" role="status" aria-live="polite"><div class="backup-progress-heading"><strong>{backupWaiting && !backupPending && !backupRunning ? 'Waiting for EMX to confirm the backup' : 'Database backup in progress'}</strong><span class="backup-elapsed" aria-live="off">{backupOwnStart ? 'Elapsed' : 'Observed for'} {backupElapsedLabel()}</span></div><progress aria-label="Database backup activity"></progress><p>EMX creates a SQLite snapshot, checks its integrity and stores it in N1. Success appears here only after EMX confirms completion.</p></div>{/if}
+  {#if backupConnection}<div class="notice warning backup-feedback" role="alert"><strong>Backup status unavailable.</strong> {backupConnection}{#if backupActive} The last known activity is shown above; EMX will check again automatically.{/if}</div>{/if}
   {#if backupProblem}<div class="notice error backup-feedback" role="alert">{backupProblem}</div>{/if}
   {#if backupMessage}<div class="notice success backup-feedback" role="status"><CircleCheck size={18} aria-hidden="true" /><span>{backupMessage}</span></div>{/if}
   <div class="table-wrap"><table><thead><tr><th>File</th><th>Size</th><th>Status</th><th>Created</th><th>Verified</th><th></th></tr></thead><tbody>{#if !backups.length}<tr><td colspan="6">{!backupHistoryLoaded ? backupConnection ? 'Backup history could not be loaded. Use Refresh status to try again.' : 'Loading backup history…' : 'No backup history yet.'}</td></tr>{/if}{#each backups as item}<tr><td><strong>{item.file_name}</strong><small class="block">{item.integrity_check}</small></td><td>{bytes(item.size)}</td><td><span class:success-text={item.status === 'verified'}>{item.status}</span></td><td>{when(item.created_at)}</td><td>{when(item.verified_at)}</td><td><div class="inline-actions"><button class="button small" type="button" onclick={() => verify(item)} disabled={!!busy || backupActive} aria-busy={busy === item.uid}>{#if busy === item.uid}<span class="backup-spinner" aria-hidden="true"><LoaderCircle size={14} /></span>Verifying…{:else}Verify{/if}</button><button class="button small" onclick={() => downloadBackup(item.uid)}>Download</button></div></td></tr>{/each}</tbody></table></div>

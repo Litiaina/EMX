@@ -60,7 +60,7 @@ try{
   // accept the current cell, store its exact recovery payload and confirm MX.
   await page.keyboard.press('Control+s');
   await until(async()=> (await call(`/mx/v1/drive/items/${item.uid}`,user)).revision===2,'explicit save after interaction');
-  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to MX · revision 2 ·')),'confirmed save feedback');
+  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to EMX · revision 2 ·')),'confirmed save feedback');
   let download=await mx.api.get(`/mx/v1/drive/items/${item.uid}/download`,{headers:{Authorization:`Bearer ${user.access_token}`}});
   const firstEntries=unzip(await download.body());
   await writeFile(join(mx.directory,`${name}-first-saved-strings.xml`),firstEntries['xl/sharedStrings.xml']||firstEntries['xl/worksheets/sheet1.xml']);
@@ -71,7 +71,7 @@ try{
   await until(()=>page.getByLabel('Selected cell',{exact:true}).innerText().then(value=>value==='A2'),'Enter has committed and advanced the native selection');
   const selected=await page.getByLabel('Selected cell',{exact:true}).innerText();
   await until(async()=> (await call(`/mx/v1/drive/items/${item.uid}`,user)).revision===3,'automatic save after genuine idle/cooldown',60000);
-  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to MX · revision 3 ·')),'automatic confirmation');
+  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to EMX · revision 3 ·')),'automatic confirmation');
   assert.ok(exports.some(value=>!value.manual),'Automatic preparation uses the non-accepting native path');
   assert.equal(await page.getByLabel('Selected cell',{exact:true}).innerText(),selected,'Background preparation does not reselect the cell');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'qtcanvas','Background save does not steal browser focus');
@@ -90,7 +90,7 @@ try{
   await until(()=>page.getByLabel('Selected cell',{exact:true}).innerText().then(value=>value==='A1'),'native target while background upload is held');
   await page.keyboard.type(marker+'_LATEST',{delay:35});await page.keyboard.press('Control+s');
   releasePart();await until(async()=> (await call(`/mx/v1/drive/items/${item.uid}`,user)).revision===5,'manual save queued behind the automatic upload',60000);
-  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to MX · revision 5 ·')),'queued manual confirmation');
+  await until(()=>page.locator('.save-feedback').getAttribute('title').then(value=>value?.includes('Saved to EMX · revision 5 ·')),'queued manual confirmation');
   await context.unroute('**/uploads/*/parts/*',holdPart);
   download=await mx.api.get(`/mx/v1/drive/items/${item.uid}/download`,{headers:{Authorization:`Bearer ${user.access_token}`}});
   assert.ok(JSON.stringify(unzip(await download.body())).includes(marker+'_LATEST'),'Queued explicit Save includes the latest unfinished cell, not the older automatic snapshot');

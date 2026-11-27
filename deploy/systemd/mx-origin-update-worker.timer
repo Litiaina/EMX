@@ -1,5 +1,5 @@
 [Unit]
-Description=Litiaina MX Origin update recovery (activation held)
+Description=Litiaina EMX update recovery (activation held)
 
 [Timer]
 OnBootSec=30s

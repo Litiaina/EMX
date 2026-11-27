@@ -2,7 +2,7 @@
 
 15 November 2026 · [Current status](origin-status.md) · [Workflow checkpoint](origin-workflows-verification.md)
 
-This private development checkpoint follows Origin commit
+This private development checkpoint follows EMX commit
 `a087ce2ecfe77438f773631a09ccbd4c5651ff04`. It ports the existing opt-in accounting
 and inventory books without adding business features or changing original MX.
 It is not completion of the database/storage migration or production qualification.

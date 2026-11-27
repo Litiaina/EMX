@@ -2,7 +2,7 @@
 
 15 November 2026 · [Status](origin-status.md) · [Earlier workspace subset](origin-workspace-verification.md)
 
-This checkpoint continues the backend replacement from private Origin commit
+This checkpoint continues the backend replacement from private EMX commit
 `2222657399443d498640474d791ba70bdefba7f7`. It is not a release, a completed
 storage/database migration, or permission to deploy the partial application.
 Original MX and N1 source remain unchanged.

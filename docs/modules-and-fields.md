@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Modules and fields reference
 
@@ -14,7 +14,7 @@ Administrators add only what that deployment requires.
 
 ### Finding the right configuration
 
-Open **Administration → Modules & fields**. MX Origin shows a searchable module library;
+Open **Administration → Modules & fields**. EMX shows a searchable module library;
 it does not silently open the first module for editing. Choose **Configure
 [module name]** for an existing module, or **New module** to create a separate,
 empty one. Check **You are configuring** before making changes.
@@ -112,10 +112,10 @@ for Off and another for Leave. Give each detail field a **Show field when** rule
 use **Require a value when** only where needed. Relationship auto-fill can copy an
 employee's classification into an ordinary field, which can then control the
 available request categories. Choose the actual field names and values for your
-module; MX Origin does not hardcode these examples.
+module; EMX does not hardcode these examples.
 
 Switching choices can clear ordinary values that no longer apply, and invalidated
-dependent choices. MX Origin asks before clearing existing/unsaved details or queued files.
+dependent choices. EMX asks before clearing existing/unsaved details or queued files.
 Cancelling keeps the details; confirming affects only the local edit until Save.
 Previously saved values stay in record history. Stored attachments are never
 automatically deleted. Tables keep stable columns and show **Not applicable**
@@ -156,7 +156,7 @@ current search and advanced filters; trashed records are excluded. Hiding a
 column hides its footer. Count includes non-empty numeric values, including zero.
 Empty sums/counts show zero; empty averages/minimum/maximum show a dash.
 Totals refresh after saving edits and receiving live changes. Formatting does
-not change MX Origin's existing numeric storage precision or create accounting entries.
+not change EMX's existing numeric storage precision or create accounting entries.
 
 Stored numbers are aggregated in SQLite. Formula totals recalculate the current
 formula definition in bounded server-side batches, which can take longer on
@@ -268,7 +268,7 @@ Changes participate in the normal record `base_revision`/PATCH merge and version
 history. Two edits to the same relationship field conflict; unrelated fields
 still merge. Lookup/rollup fields cannot be submitted as editable values.
 
-Both modules must be accessible. MX Origin validates target membership and active state
+Both modules must be accessible. EMX validates target membership and active state
 inside the write transaction. Hidden target IDs, labels, lookups and rollups are
 redacted, not merely hidden by the UI. Linked records cannot be trashed while
 active records reference them. Clear links or trash their sources first; restore
@@ -282,7 +282,7 @@ historical computed snapshots. Relationships/lookups/rollups cannot be sorted,
 raw-searched, used as N1 path components or referenced by formulas. Existing
 dashboard/report SQL measures do not aggregate these on-demand computed fields;
 CSV exports omit all three new field types rather than exposing raw linked IDs.
-This does not turn MX Origin into a SQL administration tool.
+This does not turn EMX into a SQL administration tool.
 
 ### Common field behavior
 

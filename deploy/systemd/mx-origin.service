@@ -1,5 +1,5 @@
 [Unit]
-Description=Litiaina MX Origin (development template, activation held)
+Description=Litiaina EMX (development template, activation held)
 After=network.target
 
 [Service]

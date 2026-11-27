@@ -2,10 +2,10 @@
 
 [First deployment](origin-first-deployment.md) · [Implementation status](origin-status.md)
 
-MX Origin's independent N1 owners are registered in PostgreSQL. These commands
+EMX's independent N1 owners are registered in PostgreSQL. These commands
 prepare that registry using authenticated native inspection. They do not install
 services, create native roots, move objects, import an original MX database or
-remove the normal Origin startup/release hold.
+remove the normal EMX startup/release hold.
 
 Prepare the database and its private runtime settings using the existing
 deployment workflow. Run the explicit operator command as the account owning
@@ -55,7 +55,7 @@ store already validates the server certificate.
 
 Pool budgets are operator-selected **logical byte ceilings**, not physical
 free-space discovery. Account for erasure coding, retained versions, temporary
-uploads and filesystem byte/inode headroom when choosing them. Origin does not
+uploads and filesystem byte/inode headroom when choosing them. EMX does not
 change N1's layout or automatically enroll unexpected pools.
 
 The command inspects the native owner before registering its selected pools.
@@ -105,7 +105,7 @@ relocate N1 through its own verified operational procedure. Then supply:
 ```
 
 The acknowledgement is an operator responsibility: matching pool identities do
-not prove that a writable clone is absent. Origin checks the new authenticated
+not prove that a writable clone is absent. EMX checks the new authenticated
 owner against all established pool identities and geometry, retains the fragment
 scope and object ownership, invalidates old health observations and leaves
 activation explicit. It never rebalances or forwards bytes through PostgreSQL.

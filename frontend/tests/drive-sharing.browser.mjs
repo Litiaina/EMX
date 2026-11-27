@@ -49,17 +49,17 @@ async function pageFor(browser,user){
   const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1440,height:1000}});
   await context.addInitScript(tokens=>{sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},user);
   const page=await context.newPage();await page.goto(`https://127.0.0.1:${mx.port}/#drive`);
-  await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
   await until(()=>page.locator('.live-status').count().then(async n=>n?true:await page.getByText('Live',{exact:true}).count()>0),'Live connection');
   return page;
 }
 async function shareUi(page,item,query,target,group=false){
-  await page.getByRole('textbox',{name:'Search MX Drive',exact:true}).fill(item.name);
+  await page.getByRole('textbox',{name:'Search EMX Drive',exact:true}).fill(item.name);
   await page.getByRole('button',{name:'Search Drive',exact:true}).click();
   await page.getByRole('button',{name:`More actions for ${item.name}`,exact:true}).click();
   await page.getByRole('menuitem',{name:'Share',exact:true}).click();
   if(group)await page.getByRole('button',{name:'Spaces & groups',exact:true}).click();
-  await page.getByRole('textbox',{name:group?'Find a collaboration space':'Find an MX account',exact:true}).fill(query);
+  await page.getByRole('textbox',{name:group?'Find a collaboration space':'Find an EMX account',exact:true}).fill(query);
   await page.getByRole('button',{name:'Find',exact:true}).click();
   await page.getByRole('button',{name:`Share with ${group?'space ':''}${target}`,exact:true}).click();
   await page.getByRole('status').filter({hasText:'Shared in the conversation'}).waitFor();
@@ -83,9 +83,9 @@ async function openModule(page,module){
 async function videoNavigationChecks(page,item,other,channel,module){
   const navigation=page.getByRole('navigation',{name:'Main navigation'}),close=page.getByRole('button',{name:'Close preview',exact:true});
   const chatHash=`collaboration?channel=${channel}`;
-  const chatCard=page.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true});
+  const chatCard=page.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true});
   const openFromChat=async()=>{await page.evaluate(hash=>location.hash=hash,chatHash);await chatCard.waitFor();await chatCard.click();await close.waitFor();await page.waitForFunction(()=>document.querySelector('.preview-dialog video')?.readyState>=2);};
-  const plainDrive=async()=>{const loaded=page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===base);await navigation.getByRole('button',{name:'MX Drive',exact:true}).click();await loaded;await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();};
+  const plainDrive=async()=>{const loaded=page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===base);await navigation.getByRole('button',{name:'EMX Drive',exact:true}).click();await loaded;await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();};
   const noPreview=async label=>{await page.waitForTimeout(200);assert.equal(await close.count(),0,label);assert.equal(await page.locator('.preview-dialog video').count(),0,label);};
 
   assert.ok(!page.url().includes('item='),'Closing consumes the shared-file URL intent');
@@ -93,13 +93,13 @@ async function videoNavigationChecks(page,item,other,channel,module){
     await navigation.getByRole('button',{name:destination,exact:true}).click();await page.waitForURL(new RegExp(`#${destination.toLowerCase()}$`));
     await plainDrive();await noPreview(`${destination} → Drive must remain closed`);
   }
-  await page.reload();await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();await noPreview('Reload must not resurrect a dismissed video');
+  await page.reload();await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();await noPreview('Reload must not resurrect a dismissed video');
   await openFromChat();await page.locator('.preview-dialog video').evaluate(async video=>{video.muted=true;await video.play();});
   await page.goBack();await chatCard.waitFor();await noPreview('Back navigation removes the video player');
   await page.goForward();await close.waitFor();await page.waitForFunction(()=>document.querySelector('.preview-dialog video')?.readyState>=2);
   await page.keyboard.press('Escape');await close.waitFor({state:'detached'});
   assert.ok(!page.url().includes('item='),'Escape also clears the shared-file URL intent');
-  await page.goBack();await chatCard.waitFor();await page.goForward();await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();await noPreview('Forward must not resurrect a dismissed video');
+  await page.goBack();await chatCard.waitFor();await page.goForward();await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();await noPreview('Forward must not resurrect a dismissed video');
   await openFromChat();await page.locator('.preview-overlay').click({position:{x:5,y:5}});await close.waitFor({state:'detached'});
   assert.ok(!page.url().includes('item='),'Backdrop dismissal clears the shared-file URL intent');
 
@@ -195,7 +195,7 @@ try{
     await shareUi(sender,item,'Recipient 1','Recipient 1');
     await recipient.locator('.notification-toast').filter({hasText:item.name}).waitFor();
     await recipient.locator('.notification-toast').filter({hasText:item.name}).getByRole('button').first().click();
-    const card=recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true});
+    const card=recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true});
     await card.waitFor();await card.click();await recipient.getByRole('button',{name:'Close preview',exact:true}).waitFor();
     await recipient.waitForFunction(()=>document.querySelector('.preview-dialog video')?.readyState>=2);
     assert.ok(recipient.url().includes(`item=${item.uid}`));await recipient.getByRole('button',{name:'Close preview',exact:true}).click();
@@ -204,8 +204,8 @@ try{
     recipient.on('request',countStale);
     await openModule(recipient,navigationModule);
     const driveLoaded=recipient.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===base);
-    await recipient.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'MX Drive',exact:true}).click();
-    await driveLoaded;await recipient.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+    await recipient.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name:'EMX Drive',exact:true}).click();
+    await driveLoaded;await recipient.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
     await recipient.waitForTimeout(500);
     recipient.off('request',countStale);
     assert.equal(staleOpens,0,'Module → Drive must not reload the dismissed shared video');
@@ -215,24 +215,24 @@ try{
     await shareUi(sender,item,teamName,teamName,true);
     await recipient.locator('.notification-toast').filter({hasText:item.name}).waitFor();
     await recipient.locator('.notification-toast').filter({hasText:item.name}).getByRole('button').first().click();
-    await recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true}).waitFor();
+    await recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true}).waitFor();
     await recipient.getByRole('button',{name:'Toggle conversation details',exact:true}).click();
-    await recipient.getByRole('region',{name:'Shared from MX Drive',exact:true}).getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true}).waitFor();
+    await recipient.getByRole('region',{name:'Shared from EMX Drive',exact:true}).getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true}).waitFor();
     await recipient.getByText('Chat attachments',{exact:true}).waitFor();
-    const panel=recipient.getByRole('region',{name:'Shared from MX Drive',exact:true});
+    const panel=recipient.getByRole('region',{name:'Shared from EMX Drive',exact:true});
     await panel.getByRole('searchbox',{name:'Search shared files',exact:true}).fill('no matching item');
     await panel.getByRole('button',{name:'Search',exact:true}).click();
     await panel.getByText('No Drive shares match your search.',{exact:true}).waitFor();
     await panel.getByRole('searchbox',{name:'Search shared files',exact:true}).fill('');
     await panel.getByRole('button',{name:'Search',exact:true}).click();
-    await panel.getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true}).waitFor();
+    await panel.getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true}).waitFor();
     for(const theme of ['light','dark']){
       await recipient.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
       await recipient.screenshot({path:join(mx.directory,`${engine}-shares-${theme}.png`)});
     }
     await recipient.setViewportSize({width:390,height:850});
     await recipient.waitForFunction(()=>document.querySelector('.sidebar').getBoundingClientRect().right<=0);
-    const mobileCard=recipient.getByRole('region',{name:'Shared from MX Drive'}).getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true});
+    const mobileCard=recipient.getByRole('region',{name:'Shared from EMX Drive'}).getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true});
     const geometry=await mobileCard.evaluate(node=>{const box=node.getBoundingClientRect();return{left:box.left,right:box.right,width:innerWidth,overflow:node.scrollWidth>node.clientWidth+1};});
     assert.ok(geometry.left>=0&&geometry.right<=geometry.width+1&&!geometry.overflow,JSON.stringify(geometry));
     assert.ok(await recipient.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No mobile viewport overflow');
@@ -241,13 +241,13 @@ try{
     await recipient.getByRole('button',{name:'Close preview',exact:true}).click();
     await recipient.setViewportSize({width:1440,height:1000});
     await recipient.goto(`https://127.0.0.1:${mx.port}/#collaboration?channel=${team.uid}`);
-    await recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true}).waitFor();
+    await recipient.locator('.chat-message').getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true}).waitFor();
     await recipient.getByRole('button',{name:'Toggle conversation details',exact:true}).click();
-    await recipient.getByRole('region',{name:'Shared from MX Drive'}).getByRole('link',{name:`Open ${item.name} in MX Drive`,exact:true}).waitFor();
+    await recipient.getByRole('region',{name:'Shared from EMX Drive'}).getByRole('link',{name:`Open ${item.name} in EMX Drive`,exact:true}).waitFor();
     // Both grants must be removed: a second valid grant correctly keeps access.
     await grant(item,owner,users[0],null);await groupGrant(item,owner,team,null);
     await until(()=>recipient.locator('.chat-message .drive-share-card.unavailable').count().then(n=>n===1),'Revocation redacts the current card');
-    await until(()=>recipient.getByRole('region',{name:'Shared from MX Drive'}).getByRole('link').count().then(n=>n===0),'Revocation removes the group shared-file entry');
+    await until(()=>recipient.getByRole('region',{name:'Shared from EMX Drive'}).getByRole('link').count().then(n=>n===0),'Revocation removes the group shared-file entry');
     await call(`${base}/items/${item.uid}/ticket`,users[0],'POST',{},[404]);
     assert.deepEqual(errors,[]);results.push({engine,personal:'toast → chat → real silent-video preview',navigation:'module/dashboard/chat round trips, reload, back/forward, button/Escape/backdrop dismissal, repeated explicit opening',delayedMetadata:'module exit, Drive-view change and newer link cancel obsolete preview/ticket',group:'toast + card + shared-file view',revocation:'card unavailable + ticket denied',themes:'light, dark, mobile'});
     console.log(JSON.stringify(results.at(-1)));await browser.close();

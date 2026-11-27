@@ -1,13 +1,13 @@
-# MX Origin qualification gates
+# EMX qualification gates
 
 [Documentation](README.md) · [Implementation status](origin-status.md)
 
-**Release hold: unreleased 1.0.0 development, no Origin RC.1.**
+**Release hold: unreleased 1.0.0 development, no EMX RC.1.**
 The repository remains private. No inherited MX or N1 test count closes these gates.
 
 ## Test isolation
 
-Source: the canonical MX Origin checkout. New Cargo/npm caches, builds, browser
+Source: the canonical EMX checkout. New Cargo/npm caches, builds, browser
 profiles, temporary files, synthetic databases, object members and evidence:
 task-private directories on mounted designated HDD storage. Verify the filesystem
 with `findmnt` before writing. Never use production fragments or reuse original
@@ -36,9 +36,9 @@ zero-case invocation as a pass.
 | Backup/restore | Matching PostgreSQL recovery point/LINK keys, N1 recovery state and credentials restored on independent targets; no claim that a database contains file bytes |
 | Migration | Whole retained-reference inventory; copy/full readback SHA-256; resumable journal; final write pause/delta/cutover; source retention and post-cutover recovery |
 | Packaging | Matching product/version/frontend, clean installation and independent signed updates; paired rollback before new work; no original-MX package accepted |
-| First deployment | One offline-capable workflow installs/configures Origin, PostgreSQL and N1; generated least-privilege credentials; existing-data refusal; repeat/interrupted setup; mount-aware services, authenticated readiness and reboot proof |
+| First deployment | One offline-capable workflow installs/configures EMX, PostgreSQL and N1; generated least-privilege credentials; existing-data refusal; repeat/interrupted setup; mount-aware services, authenticated readiness and reboot proof |
 | Dependencies | Review changes against the original lockfile, reconcile cache-driven version selections and qualify the final locked graph on supported targets |
-| Human acceptance | Maintainer reviews populated Origin UI and failures; explicit decision on documented remaining limits |
+| Human acceptance | Maintainer reviews populated EMX UI and failures; explicit decision on documented remaining limits |
 
 100 API users are not 100 graphical Office renderers. A larger overload test
 checks safe rejection/recovery, not an undocumented 1,000-user capacity promise.
@@ -48,5 +48,5 @@ verified. Same-disk EC directories do not establish independent disk redundancy.
 ## Release decision
 
 Only after the required gates have explicit outcomes may the maintainer authorize
-an Origin release candidate. Publishing RC.1 or making the repository public must
+an EMX release candidate. Publishing RC.1 or making the repository public must
 not happen automatically after a build, commit, push, tag or successful subtest.

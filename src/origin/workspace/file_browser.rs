@@ -304,7 +304,7 @@ async fn archive(
         .map_err(|_| Error::Storage(503))??;
     }
     db.recheck_browser_files(claims, files).await?;
-    let manifest=serde_json::to_vec_pretty(&json!({"product":"MX Origin","files":files.iter().enumerate().map(|(i,f)|{let mut meta=f.metadata.clone();meta.as_object_mut().map(|m|m.remove("object_key"));meta["archive_path"]=json!(entry_name(i,f));meta}).collect::<Vec<_>>() })).map_err(|_|Error::Identity)?;
+    let manifest=serde_json::to_vec_pretty(&json!({"product":"EMX","files":files.iter().enumerate().map(|(i,f)|{let mut meta=f.metadata.clone();meta.as_object_mut().map(|m|m.remove("object_key"));meta["archive_path"]=json!(entry_name(i,f));meta}).collect::<Vec<_>>() })).map_err(|_|Error::Identity)?;
     tokio::task::spawn_blocking(move || {
         zip.start_file(
             "manifest.json",

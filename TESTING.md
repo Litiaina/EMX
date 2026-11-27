@@ -1,7 +1,7 @@
-# MX Origin testing — development, unreleased
+# EMX testing — development, unreleased
 
-MX Origin targets `1.0.0`; no Origin release or RC.1 exists. The repository remains
-private pending explicit release approval. See [Origin qualification gates](docs/origin-qualification.md)
+EMX targets `1.0.0`; no EMX release or RC.1 exists. The repository remains
+private pending explicit release approval. See [EMX qualification gates](docs/origin-qualification.md)
 and [current implementation status](docs/origin-status.md). All new build outputs,
 fixtures, databases, browser profiles and reports belong on a verified mounted HDD,
 never in the source checkout or an unmounted mountpoint.

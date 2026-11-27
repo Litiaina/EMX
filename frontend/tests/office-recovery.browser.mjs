@@ -37,11 +37,11 @@ try{
   await context.addInitScript(tokens=>{sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},user);
   await context.route('**/*',route=>{const url=new URL(route.request().url());if(['http:','https:'].includes(url.protocol)&&url.origin!==origin){unexpected.push(url.href);return route.abort();}if(url.searchParams.get('office')==='true')conversionRequests.push(url.pathname);return route.continue();});
   const workspace=await context.newPage();inspected=workspace;workspace.on('pageerror',error=>errors.push(error.message));
-  await workspace.goto(`${origin}/#drive`);await workspace.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+  await workspace.goto(`${origin}/#drive`);await workspace.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
   const popupPromise=context.waitForEvent('page');await workspace.locator('.file-row').filter({hasText:item.name}).dblclick();const popup=await popupPromise;
   await popup.waitForURL(/\/office\/index\.html#file=/);assert.ok(popup.url().endsWith(item.uid));await popup.close();
   await workspace.goto(`${origin}/#drive?item=${item.uid}`);
-  const linked=workspace.getByRole('dialog');await linked.getByRole('button',{name:'Open in MX Office',exact:true}).waitFor();
+  const linked=workspace.getByRole('dialog');await linked.getByRole('button',{name:'Open in EMX Office',exact:true}).waitFor();
   await workspace.screenshot({path:join(mx.directory,`${engine}-office-drive-launch.png`)});
   assert.deepEqual(conversionRequests,[],'Opening Office files must not start server PDF conversion');
   await linked.getByRole('button',{name:'Close preview',exact:true}).click();

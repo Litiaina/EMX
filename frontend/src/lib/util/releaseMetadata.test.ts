@@ -25,7 +25,7 @@ const run=(script:string)=>execFileSync(process.execPath,[script],{encoding:'utf
 afterAll(()=>{for(const directory of fixtures)rmSync(directory,{recursive:true,force:true});});
 
 it('checks the actual repository version owners without editing them',()=>{
-  expect(run(checker)).toContain('MX Origin development metadata verified:');
+  expect(run(checker)).toContain('EMX development metadata verified:');
 });
 it('selects the Origin Cargo package rather than an unrelated dependency',()=>{
   expect(run(fixture())).toContain(`${version} (unreleased; no release approval implied)`);
@@ -41,6 +41,6 @@ it('checks the lockfile package root as well as its top-level version',()=>{
 it('does not let private development be advertised as a final README release',()=>{
   expect(()=>run(fixture(files=>files['README.md']=`**Current release: ${version}.**`))).toThrow();
 });
-it('rejects an original MX backend identity even when versions match',()=>{
+it('rejects an original EMX backend identity even when versions match',()=>{
   expect(()=>run(fixture(files=>files['Cargo.toml']=files['Cargo.toml'].replace('litiaina-mx-origin','litiaina-mx')))).toThrow();
 });

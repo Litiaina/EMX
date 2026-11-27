@@ -21,7 +21,7 @@ function contrast(a: string, b: string) {
   return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
 }
 
-describe('MX Origin visual language', () => {
+describe('EMX visual language', () => {
   it('uses the Origin accent and neutral light surfaces', () => {
     expect(token(light, 'primary')).toBe('#39458e');
     expect(token(light, 'text')).toBe('#181c28');

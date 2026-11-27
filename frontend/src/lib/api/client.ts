@@ -46,7 +46,7 @@ async function request<T>(path: string, options: ApiRequestOptions, consume: (re
     const abort = () => controller.abort(init.signal?.reason);
     if (init.signal?.aborted) abort();
     else init.signal?.addEventListener('abort', abort, { once: true });
-    const deadline = setTimeout(() => controller.abort(new DOMException('MX request timed out', 'TimeoutError')), timeoutMs ?? (safe ? 15_000 : 30_000));
+    const deadline = setTimeout(() => controller.abort(new DOMException('EMX request timed out', 'TimeoutError')), timeoutMs ?? (safe ? 15_000 : 30_000));
     let retryDelay = 250 * 2 ** attempt + Math.random() * 250;
     try {
       const headers = new Headers(init.headers);
@@ -64,8 +64,8 @@ async function request<T>(path: string, options: ApiRequestOptions, consume: (re
       if (reason instanceof ApiError) throw reason;
       if (!safe || attempt + 1 >= attempts) {
         throw new ConnectionError(
-          readOnly ? 'MX could not be reached. Check your connection and try again.'
-            : 'MX did not acknowledge this operation. Your entries are retained; check its status before retrying.',
+          readOnly ? 'EMX could not be reached. Check your connection and try again.'
+            : 'EMX did not acknowledge this operation. Your entries are retained; check its status before retrying.',
           !readOnly
         );
       }
@@ -99,14 +99,14 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch {
-    if (response.ok) throw new ApiError('MX returned an invalid response. Reconnect and try again.', 502, null);
+    if (response.ok) throw new ApiError('EMX returned an invalid response. Reconnect and try again.', 502, null);
     const contentType = response.headers.get('content-type')?.toLowerCase() || '';
     const looksLikeHtml = contentType.includes('text/html') || /^\s*<(?:!doctype|html|head|body)\b/i.test(text);
     if (looksLikeHtml) {
       return {
         response: response.status === 404
-          ? 'This feature is not available from the running MX server. Restart the updated server and try again.'
-          : `The MX server returned an unexpected web page (${response.status}).`
+          ? 'This feature is not available from the running EMX server. Restart the updated server and try again.'
+          : `The EMX server returned an unexpected web page (${response.status}).`
       };
     }
     const compact = text.replace(/\s+/g, ' ').trim();
@@ -189,7 +189,7 @@ async function refreshAccessToken(): Promise<string> {
     }
 
     const tokens = payload as AuthResponse;
-    if (!tokens?.access_token || !tokens?.refresh_token) throw new ApiError('MX returned an invalid session response. Try reconnecting.', 502, payload);
+    if (!tokens?.access_token || !tokens?.refresh_token) throw new ApiError('EMX returned an invalid session response. Try reconnecting.', 502, payload);
     // A delayed refresh must not resurrect a signed-out/replaced session.
     storeAuthTokens(tokens);
     return tokens.access_token;
@@ -316,7 +316,7 @@ export async function apiUpload<T>(
       try { payload = request.responseText ? JSON.parse(request.responseText) : null; }
       catch {
         if (request.status >= 200 && request.status < 300) {
-          reject(new ConnectionError('MX returned an invalid upload acknowledgement. Check the attachment list before retrying.', true));
+          reject(new ConnectionError('EMX returned an invalid upload acknowledgement. Check the attachment list before retrying.', true));
           return;
         }
         const text = request.responseText || '';
@@ -325,7 +325,7 @@ export async function apiUpload<T>(
         const compact = text.replace(/\s+/g, ' ').trim();
         payload = text ? {
           response: looksLikeHtml
-            ? `The MX server returned an unexpected web page (${request.status}).`
+            ? `The EMX server returned an unexpected web page (${request.status}).`
             : compact.length > 300 ? `${compact.slice(0, 300)}…` : compact
         } : null;
       }

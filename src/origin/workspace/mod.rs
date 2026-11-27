@@ -380,7 +380,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
             .get::<Database>()
             .is_none_or(|db| db.require_ready().is_err())
     {
-        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"MX Origin business backend port is incomplete; this route is not active. No SQLite fallback was used."}))).into_response();
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"EMX business backend port is incomplete; this route is not active. No SQLite fallback was used."}))).into_response();
     }
     next.run(request).await
 }

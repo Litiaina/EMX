@@ -2,7 +2,7 @@
 
 15 November 2026 · [Current status](origin-status.md) · [Lifecycle checkpoint](origin-lifecycle-verification.md)
 
-This private development checkpoint follows Origin commit
+This private development checkpoint follows EMX commit
 `832cd96b3f1ffe04812706fbcef1344beba64e58`. It ports existing CRM/ERP/accounting
 process decisions and work queues, not new business behavior. It is not completion
 of the database/storage swap or qualification for production use.

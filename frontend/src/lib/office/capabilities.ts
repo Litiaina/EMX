@@ -8,7 +8,7 @@ export function checkOfficeGraphics(): Promise<void> {
 async function probeGraphics(): Promise<void> {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' ||
       !HTMLCanvasElement.prototype.transferControlToOffscreen) {
-    throw new Error('This browser does not support the graphics workers required by MX Office. Download a copy to edit locally, or use a compatible browser.');
+    throw new Error('This browser does not support the graphics workers required by EMX Office. Download a copy to edit locally, or use a compatible browser.');
   }
   const source = new Blob([`onmessage = ({data: canvas}) => {
     try {

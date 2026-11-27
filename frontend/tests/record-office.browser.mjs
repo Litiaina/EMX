@@ -86,7 +86,7 @@ try {
       inspected = viewer; await viewer.waitForURL(/record=.*attachment=/);
       if (fallback) await viewer.getByRole('region', { name: 'Office loading progress', exact: true }).getByText('cannot provide WebGL in an Office worker', { exact: false }).waitFor();
       else await until(async () => { if (await viewer.locator('.office-loading.failed').count()) throw Error(await viewer.locator('.office-loading.failed').innerText()); return await viewer.locator('#qtcanvas').getAttribute('data-native-focused') === 'true'; }, 'The actual record attachment opens in Office');
-      assert.equal(await viewer.getByRole('button', { name: 'Save to MX', exact: true }).count(), 0);
+      assert.equal(await viewer.getByRole('button', { name: 'Save to EMX', exact: true }).count(), 0);
       const returned = viewer.getByRole('link', { name: 'Return to record', exact: true });
       assert.ok((await returned.getAttribute('href')).includes(module.uid));
       const [download] = await Promise.all([viewer.waitForEvent('download'), viewer.locator('main[data-office-source="record"] > header').getByRole('button', { name: 'Download original', exact: true }).click()]);
@@ -99,7 +99,7 @@ try {
     // A popup-blocked Office viewer must have a usable fallback, not a dead conversion.
     await page.evaluate(() => { window.__realOpen = window.open; window.open = () => null; });
     await form.getByRole('button', { name: 'Preview Module-budget.xlsx', exact: true }).first().click();
-    const preview = page.getByRole('dialog', { name: 'Module-budget.xlsx', exact: true }); await preview.getByRole('button', { name: 'Open in MX Office', exact: true }).waitFor();
+    const preview = page.getByRole('dialog', { name: 'Module-budget.xlsx', exact: true }); await preview.getByRole('button', { name: 'Open in EMX Office', exact: true }).waitFor();
     await preview.getByText('The browser blocked the viewer tab.', { exact: false }).waitFor();
     await preview.getByRole('button', { name: 'Close preview', exact: true }).click(); await page.evaluate(() => window.open = window.__realOpen);
     await form.getByRole('button', { name: 'Preview Module-notes.txt', exact: true }).first().click();

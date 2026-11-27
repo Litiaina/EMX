@@ -21,7 +21,7 @@ async function database(): Promise<IDBDatabase> {
       if(!store.indexNames.contains('document'))store.createIndex('document',['accountUid','item.uid']);
       if(!store.indexNames.contains('account'))store.createIndex('account','accountUid');
     };
-    request.onblocked = () => reject(new Error('Recovery storage is being upgraded. Close older MX Office tabs and retry.'));
+    request.onblocked = () => reject(new Error('Recovery storage is being upgraded. Close older EMX Office tabs and retry.'));
     request.onsuccess = () => {request.result.onversionchange=()=>request.result.close();resolve(request.result);};
     request.onerror = () => reject(new Error('Offline draft storage is unavailable. Download a copy before closing.'));
   });

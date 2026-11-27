@@ -5,7 +5,7 @@
 **Verified development checkpoint, not a completed backend swap or a release.**
 The database, storage and installation qualification flags remain false. Ordinary
 server startup, update activation and release signing remain held. Original MX
-and N1 source are unchanged. Only the private MX Origin repository is in scope.
+and N1 source are unchanged. Only the private EMX repository is in scope.
 
 ## Implemented and tested subset
 
@@ -145,5 +145,5 @@ imports, Collaboration, Drive, attachments, Office saves, notifications, shared
 events/presence/workers, backups, updater recovery, existing-MX migration and
 production installation/reboot behavior still need implementation and parity
 qualification. SQLite remains a compiled dependency during that port; it is not
-a selectable Origin runtime backend. No release or production deployment is
+a selectable EMX runtime backend. No release or production deployment is
 authorized by this checkpoint.

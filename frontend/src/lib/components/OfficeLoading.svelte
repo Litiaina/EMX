@@ -40,7 +40,7 @@
         </li>
       {/each}
     </ol>
-    <p class="loading-note">{failed ? 'No save is performed by opening this file.' : elapsed >= 20 ? 'First launches and large documents can take longer. Download progress and device initialization are separate steps.' : 'The editor runs on your device. Resources come from MX or its local browser cache; no Internet service is required.'}</p>
+    <p class="loading-note">{failed ? 'No save is performed by opening this file.' : elapsed >= 20 ? 'First launches and large documents can take longer. Download progress and device initialization are separate steps.' : 'The editor runs on your device. Resources come from EMX or its local browser cache; no Internet service is required.'}</p>
     <div class="recovery-actions">
       {#if !failed && onCancel}<button onclick={onCancel}>Cancel opening</button>{/if}
       {#if failed && onRetry}<button onclick={onRetry}>Retry opening</button>{/if}

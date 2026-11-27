@@ -128,7 +128,7 @@ export class CallController {
   ) {}
 
   async start(mode: CallMode): Promise<void> {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser does not support secure camera and microphone access. Open MX over HTTPS in a current browser.');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser does not support secure camera and microphone access. Open EMX over HTTPS in a current browser.');
     const stream = await navigator.mediaDevices.getUserMedia(callMediaConstraints(mode));
     if (this.#closed) { stream.getTracks().forEach((track) => track.stop()); return; }
     this.#microphoneTrack = stream.getAudioTracks()[0] || null;
@@ -622,7 +622,7 @@ export class CallController {
       await this.#replayCandidates(userUid, peer);
     } catch {
       if (pending.attempts === 3 && !this.#closed && peer.pendingOffer === pending) {
-        this.onError('Call signaling is reconnecting. Keep this call open while MX retries.');
+        this.onError('Call signaling is reconnecting. Keep this call open while EMX retries.');
       }
     } finally { pending.sending = false; }
   }

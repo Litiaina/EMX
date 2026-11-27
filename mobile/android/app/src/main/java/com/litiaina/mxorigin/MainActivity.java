@@ -133,7 +133,7 @@ public final class MainActivity extends ComponentActivity {
         icon.setImageResource(R.drawable.mx_origin_icon);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         form.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView heading = text("MX Origin", 30);
+        TextView heading = text(getString(R.string.app_name), 30);
         heading.setTypeface(heading.getTypeface(), Typeface.BOLD);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         form.addView(heading);

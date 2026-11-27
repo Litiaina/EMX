@@ -2,7 +2,7 @@
 
 15 November 2026 · [Status](origin-status.md) · [Configuration checkpoint](origin-configuration-verification.md)
 
-This checkpoint follows private Origin commit
+This checkpoint follows private EMX commit
 `1f4cd4866c9421c2bbf6d86ffd8627c0a7d71430`. It completes the existing relationship
 picker, selection preview and reverse-link HTTP contracts on PostgreSQL; it does
 not complete the application/storage migration or qualify a production release.
@@ -45,7 +45,7 @@ These are development-profile correctness tests, not
 
 Private evidence is retained under
 `/mnt/HDD1TB001/mx-origin-tests/federation-20261115.ux8Qmf/logs/` using the
-`relationships-` prefix. Source is in the canonical Origin checkout; generated
+`relationships-` prefix. Source is in the canonical EMX checkout; generated
 builds, PostgreSQL data, fixtures and caches remain HDD-local. Original MX and N1
 source, product artwork and pinned native-client files are unchanged.
 
@@ -54,7 +54,7 @@ source, product artwork and pinned native-client files are unchanged.
 Record trash/version restoration, imports/reports, workflow decisions/queues,
 operational books, all native file consumers, notifications/shared workers,
 PostgreSQL backup/restore, updater recovery, existing-MX migration and production
-installation remain independent unfinished ports. Normal Origin startup and
+installation remain independent unfinished ports. Normal EMX startup and
 all whole-workspace/production/release qualification flags remain held. The two
 native-owner fixtures retain their recorded N1 executable; this checkpoint does
 not claim a newly rebuilt/latest-N1 qualification.

@@ -1,4 +1,4 @@
-// A disposable, real MX server. Never reads the deployment's mx-origin.env/mx-origin.config.
+// A disposable, real EMX server. Never reads the deployment's mx-origin.env/mx-origin.config.
 import { mkdtemp, writeFile, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';

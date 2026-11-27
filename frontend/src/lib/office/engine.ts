@@ -27,7 +27,7 @@ export class OfficeEngine {
   constructor(private modified: (generation: number) => void, private fatal: (message: string) => void, private saveRequested: (copy: boolean) => void, private announce: (message: string) => void, private selected: (cell: string) => void = () => {}, private loading: (progress: OfficeLoadingProgress) => void = () => {}) {}
   async start(canvas: HTMLCanvasElement): Promise<void> {
     if (this.stopped) throw new Error('Editor stopped. Reload to start a new editor.');
-    if (!isSecureContext || !crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') throw new Error('MX Office requires HTTPS and browser isolation headers. Open it directly from MX; check reverse-proxy headers if needed.');
+    if (!isSecureContext || !crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') throw new Error('EMX Office requires HTTPS and browser isolation headers. Open it directly from EMX; check reverse-proxy headers if needed.');
     await checkOfficeGraphics();
     if (this.stopped) throw new Error('Opening cancelled. Your original file is unchanged.');
     this.restoreCompatibility = installOfficeCompatibility();
@@ -68,13 +68,13 @@ export class OfficeEngine {
         if(this.stopped){port.close();window.PThread?.terminateAllThreads();return;}
         this.port = port;
         this.loading({ phase: 'runtime', detail: 'The editor runtime is initialized. Connecting the document engine.' });
-        console.info('MX Office: engine channel connected');
+        console.info('EMX Office: engine channel connected');
         port.onmessage = ({ data }) => {
-          if (data.cmd === 'ready') { console.info('MX Office: document engine ready'); ready(); return; }
+          if (data.cmd === 'ready') { console.info('EMX Office: document engine ready'); ready(); return; }
           if (data.cmd === 'modified') { this.modified(Number(data.generation)); return; }
           if (data.cmd === 'selection') { this.selected(String(data.cell || '')); return; }
           if (data.cmd === 'save-request' || data.cmd === 'save-copy-request') { this.saveRequested(data.cmd === 'save-copy-request'); return; }
-          if (data.cmd === 'open-request') { this.announce('Open another document from MX Drive in a separate editor tab. This editor stays bound to its original file.'); return; }
+          if (data.cmd === 'open-request') { this.announce('Open another document from EMX Drive in a separate editor tab. This editor stays bound to its original file.'); return; }
           const pending = this.pending.get(data.id);
           if (pending) { clearTimeout(pending.timer); this.pending.delete(data.id); if (data.cmd === 'error') pending.reject(new Error(data.message)); else pending.resolve(data); }
         };

@@ -3,7 +3,7 @@ export interface AppearanceScale {
   fontRatio: number;
 }
 
-// Default Origin palette. Deployment and personal branding can override it.
+// Default EMX palette. Deployment and personal branding can override it.
 export const DEFAULT_APPEARANCE = {
   preset: 'origin', primary_color: '#39458e', sidebar_color: '#242a40',
   radius: 'subtle', density: 'normal', default_theme: 'light', content_width: 'wide',
@@ -19,7 +19,7 @@ export const APPEARANCE_PRESETS: Record<string, [string, string]> = {
 };
 
 export const appearancePalettes = Object.entries(APPEARANCE_PRESETS).map(([key, [accent, sidebar]]) => ({
-  key, accent, sidebar, label: key === 'origin' ? 'Origin' : key[0].toUpperCase() + key.slice(1)
+  key, accent, sidebar, label: key === 'origin' ? 'EMX' : key[0].toUpperCase() + key.slice(1)
 }));
 
 export const workspaceFonts = [

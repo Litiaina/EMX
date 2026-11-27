@@ -14,8 +14,8 @@
   function navigate(uid: string | null) { folder = uid; offset = 0; query = ''; void load(); }
 </script>
 <div class="drive-picker-backdrop">
-  <div class="drive-picker" use:focusDialog role="dialog" aria-modal="true" aria-label={foldersOnly ? 'Move to folder' : 'Choose from MX Drive'} tabindex="-1" onkeydown={(event) => { if (event.key === 'Escape') onClose(); }}>
-    <header><div><h2>{foldersOnly ? 'Move to folder' : 'Choose from MX Drive'}</h2><p>{foldersOnly ? 'Choose the destination in your Drive.' : 'A separate copy will be attached. The original stays in Drive.'}</p></div><button type="button" aria-label="Close Drive picker" onclick={onClose}><X size={18} /></button></header>
+  <div class="drive-picker" use:focusDialog role="dialog" aria-modal="true" aria-label={foldersOnly ? 'Move to folder' : 'Choose from EMX Drive'} tabindex="-1" onkeydown={(event) => { if (event.key === 'Escape') onClose(); }}>
+    <header><div><h2>{foldersOnly ? 'Move to folder' : 'Choose from EMX Drive'}</h2><p>{foldersOnly ? 'Choose the destination in your Drive.' : 'A separate copy will be attached. The original stays in Drive.'}</p></div><button type="button" aria-label="Close Drive picker" onclick={onClose}><X size={18} /></button></header>
     {#if !foldersOnly}<nav aria-label="Drive source"><button class:active={tab === 'mine'} onclick={() => { tab = 'mine'; navigate(null); }}>My Drive</button><button class:active={tab === 'shared'} onclick={() => { tab = 'shared'; navigate(null); }}>Shared with me</button></nav>{/if}
     <form onsubmit={(event) => { event.preventDefault(); offset = 0; void load(); }}><Search size={16} /><input aria-label="Search Drive files" placeholder="Search files…" bind:value={query} /><button type="submit">Search</button></form>
     <div class="breadcrumbs"><button onclick={() => navigate(null)}>My Drive</button>{#each page?.breadcrumbs || [] as crumb}<ChevronRight size={12} /><button onclick={() => navigate(crumb.uid)}>{crumb.name}</button>{/each}</div>

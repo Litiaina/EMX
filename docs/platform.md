@@ -1,23 +1,23 @@
-# MX Origin architecture
+# EMX architecture
 
 [Documentation](README.md) · [Current status](origin-status.md)
 
-MX Origin is a separate free, self-hosted workspace derived from MX. Target
-version 1.0.0 is unreleased. Its target storage boundary is **Origin PostgreSQL +
+EMX is a separate free, self-hosted workspace derived from MX. Target
+version 1.0.0 is unreleased. Its target storage boundary is **EMX PostgreSQL +
 federated direct N1 LINK**, not N1 Lite and not M1. The inherited SQLite workspace
-code is still being ported and is not an alternate qualified Origin runtime.
+code is still being ported and is not an alternate qualified EMX runtime.
 
 ## Ownership
 
 | Component | Authority |
 | --- | --- |
-| Origin workspace | Business modules/values, accounts, grants, records, revisions, approvals, books, collaboration and UI |
-| Origin PostgreSQL catalogue | Logical file/version ownership, stable storage-node identity, immutable LINK key, upload receipts, retained references, trash policy and pending purge intent |
+| EMX workspace | Business modules/values, accounts, grants, records, revisions, approvals, books, collaboration and UI |
+| EMX PostgreSQL catalogue | Logical file/version ownership, stable storage-node identity, immutable LINK key, upload receipts, retained references, trash policy and pending purge intent |
 | N1 LINK | Immutable object bytes, EC placement, verified reads, durability barriers, repair, purge and object recovery |
-| M1 | Not a dependency of Origin |
+| M1 | Not a dependency of EMX |
 
-Human filenames and configured module folder layouts are Origin metadata, not
-physical N1 directories. A LINK key is returned by N1; Origin never constructs
+Human filenames and configured module folder layouts are EMX metadata, not
+physical N1 directories. A LINK key is returned by N1; EMX never constructs
 one from a filename or walks pool members to rediscover missing keys.
 
 ## Publication boundary
@@ -42,14 +42,14 @@ before the request. Keep the key and retry authority until N1 acknowledges purge
 Business reference changes and lifecycle decisions must share the appropriate
 PostgreSQL transaction; the provisional standalone catalogue is not yet wired there.
 
-Recover Origin with its verified PostgreSQL state, every owning N1's state, service signing/fragment
-credentials and configuration. Object shards alone cannot rebuild Origin's
+Recover EMX with its verified PostgreSQL state, every owning N1's state, service signing/fragment
+credentials and configuration. Object shards alone cannot rebuild EMX's
 names, permissions or LINK-key catalogue. PostgreSQL backups alone contain no file bytes.
 
 ## Federation and replaceable application instances
 
 Each object retains an explicit node, fragment scope, pool identity and exact
-LINK key. PostgreSQL answers routing questions; Origin streams bytes directly
+LINK key. PostgreSQL answers routing questions; EMX streams bytes directly
 from the owner. Registering another independent N1 adds placement choices for
 new objects without changing old ownership. No cross-server redundancy or
 automatic rebalancing is implied.

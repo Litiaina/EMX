@@ -195,7 +195,7 @@ pub(super) fn reserve_inner(
     if used.saturating_add(reserved).saturating_add(size) > store::quota(&tx, &owner, quota)? {
         return Err(store::problem(
             413,
-            "The owner's MX Drive quota would be exceeded. Empty trash or contact your administrator.",
+            "The owner's EMX Drive quota would be exceeded. Empty trash or contact your administrator.",
         ));
     }
     let attempt = existing_attempt.unwrap_or_else(|| Uuid::new_v4().to_string());

@@ -281,7 +281,7 @@ async fn real_postgres_workspace_identity_http_and_concurrency() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(branding["config"]["branding"]["display_name"], "MX Origin");
+    assert_eq!(branding["config"]["branding"]["display_name"], "EMX");
     call(
         &client,
         &a,

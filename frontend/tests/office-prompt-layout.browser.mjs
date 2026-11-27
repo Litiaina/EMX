@@ -48,7 +48,7 @@ try{
    await page.goto(guest?`${origin}/#drive-share/${link.token}`:`${origin}/#drive?item=${item.uid}`);
    if(guest)await page.getByRole('button').filter({hasText:item.name}).first().click();
    const prompt=page.locator('.preview-dialog .preview-fallback');await prompt.waitFor();
-   assert.equal(await prompt.getByRole('button',{name:'Open in MX Office',exact:true}).count(),guest?0:1);
+   assert.equal(await prompt.getByRole('button',{name:'Open in EMX Office',exact:true}).count(),guest?0:1);
    for(const theme of ['light','dark'])for(const width of [1440,900,768,390,320]){
     await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);await page.setViewportSize({width,height:850});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -64,7 +64,7 @@ try{
    const downloaded=page.waitForEvent('download');await prompt.getByRole('button',{name:'Download original',exact:true}).click();
    const stream=await(await downloaded).createReadStream(),chunks=[];for await(const chunk of stream)chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),bytes);
    if(!guest){
-    const popup=context.waitForEvent('page');await prompt.getByRole('button',{name:'Open in MX Office',exact:true}).click();const tab=await popup;
+    const popup=context.waitForEvent('page');await prompt.getByRole('button',{name:'Open in EMX Office',exact:true}).click();const tab=await popup;
     await tab.waitForURL(`**/office/index.html#file=${item.uid}`);assert.equal(await page.locator('.preview-dialog').count(),0);await tab.close();
    }else await page.getByRole('button',{name:'Close preview',exact:true}).click();
    assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.deepEqual(conversions,[]);await context.close();

@@ -1,4 +1,4 @@
-# MX Origin seminars
+# EMX seminars
 
 A conversation owner or administrator can open a group or channel in
 **Collaboration** and select **Start seminar**. The organizer is the presenter.
@@ -10,7 +10,7 @@ presenter. Audience permissions are enforced by the media server.
 ## Deployment
 
 Run a dedicated LiveKit media service and set these environment variables on
-each MX Origin application instance.
+each EMX application instance.
 
 | Variable | Value |
 | --- | --- |
@@ -20,8 +20,8 @@ each MX Origin application instance.
 
 Use the same private signaling origin and credentials on application instances
 that share a PostgreSQL workspace. Keep the SFU API and signaling port private
-to the MX Origin servers. Browsers use the authenticated gateway on the MX
-Origin HTTPS origin. Forward WebSocket upgrades for `/mx/v1/seminar/rtc`,
+to the EMX servers. Browsers use the authenticated gateway on the MX
+EMX HTTPS origin. Forward WebSocket upgrades for `/mx/v1/seminar/rtc`,
 `/mx/v1/seminar/rtc/v1` and `/mx/v1/live`. Preserve the query in transit and
 omit it from access logs.
 Seminar signaling uses restricted, short-lived credentials.
@@ -35,7 +35,7 @@ For independent media hosts, use a private TLS signaling endpoint.
 PostgreSQL owns admission, the presenter role and participant leases. A unique
 seat per room enforces capacity across concurrent joins. Room roster reads
 run after seat admission commits.
-MX Origin checks membership at the WebSocket gateway on every connection and
+EMX checks membership at the WebSocket gateway on every connection and
 periodically rechecks active connections. A durable removal queue retires the
 exact old media identity after a leave, removal or replacement. The private
 signaling boundary matters because self-hosted LiveKit accepts valid cached
@@ -68,7 +68,7 @@ Use synthetic SFU keys and a loopback media server. The default workload is a
 `MX_ORIGIN_SEMINAR_TEST_VIDEO_HEIGHT` to choose 180, 360 or 720 lines.
 Set `MX_ORIGIN_SEMINAR_TEST_HOLD_SECONDS` for the time to hold the full room.
 
-The local qualification used LiveKit 1.13.11, PostgreSQL and two Origin
+The local qualification used LiveKit 1.13.11, PostgreSQL and two EMX
 HTTP routers with separate connection pools in one application process.
 Both the 320×180 and 1280×720 source runs held 100 seminar seats and 100
 workspace WebSockets. All 99 receivers decoded audio and video in each run.

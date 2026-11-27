@@ -22,9 +22,9 @@ try {
     const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.addInitScript(tokens=>{sessionStorage.setItem('mx_access_token',tokens.access_token);sessionStorage.setItem('mx_refresh_token',tokens.refresh_token);},user);
     await call(`${base}/folders`,user,'POST',{operation_uid:randomUUID(),name:`UI ${engine}`});await call(`${base}/folders`,user,'POST',{operation_uid:randomUUID(),name:`References-${engine}`});
-    await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+    await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
     const image=Buffer.from(await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;const c=canvas.getContext('2d');c.fillStyle='#3768a6';c.fillRect(0,0,64,48);return canvas.toDataURL('image/png').split(',')[1];}),'base64');
-    await page.locator('.drive input[type=file]:not([webkitdirectory])').first().setInputFiles([{name:`preview-${engine}.png`,mimeType:'image/png',buffer:image},{name:`notes-${engine}.txt`,mimeType:'text/plain',buffer:Buffer.from('MX Drive preview text')}]);
+    await page.locator('.drive input[type=file]:not([webkitdirectory])').first().setInputFiles([{name:`preview-${engine}.png`,mimeType:'image/png',buffer:image},{name:`notes-${engine}.txt`,mimeType:'text/plain',buffer:Buffer.from('EMX Drive preview text')}]);
     await page.getByRole('button',{name:`Download notes-${engine}.txt`,exact:true}).waitFor();
     await verifyFileManager({page,engine,call,base,user,directory:mx.directory});
     assert.deepEqual(errors,[]);results.push({engine,passed:true});console.log(JSON.stringify(results.at(-1)));await context.close();await browser.close();

@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>MX Origin</string>
+    <string>EMX</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -28,7 +28,7 @@
         <true/>
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Connect to your organization’s MX Origin server on your local network.</string>
+    <string>Connect to your organization’s EMX server on your local network.</string>
     <key>NSCameraUsageDescription</key>
     <string>Take a photo for a workspace record or use your camera in a workspace call.</string>
     <key>NSMicrophoneUsageDescription</key>

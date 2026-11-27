@@ -97,7 +97,7 @@ N1, branding and all 31 pinned public-client files. The reviewed development
 executable SHA-256 is
 `3cde17c38b513503aa84fca05e4fbff9cdb74814c4bb899afd9f9204b4f226ab`.
 The unchanged frontend regressions were rerun: 409 tests across 66 files pass
-(2.39 seconds). This is not a replacement for the still-required full Origin
+(2.39 seconds). This is not a replacement for the still-required full EMX
 browser/file/workflow qualification.
 
 Workflow **configuration** is not workflow decisions/queues, operational books or

@@ -4,7 +4,7 @@
 
 Private development component verification, 22 November 2026. This ports existing
 call control to PostgreSQL; it does not certify WebRTC media quality, a complete
-workspace migration or an Origin release. Original MX and N1 source are unchanged.
+workspace migration or an EMX release. Original MX and N1 source are unchanged.
 
 ## Preserved API and shared authority
 
@@ -96,4 +96,4 @@ call participants, a media relay, separate OS-process replacement or actual
 browser/network WebRTC qualification. All application instances must use the same
 deployment call configuration. Full runtime, mixed-workspace, backup/updater,
 installation and original-MX conversion gates remain held. This does not open
-normal Origin startup or authorize release.
+normal EMX startup or authorize release.

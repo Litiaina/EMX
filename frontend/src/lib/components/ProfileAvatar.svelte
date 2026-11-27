@@ -27,7 +27,7 @@
   });
 
   function initials(value: string) {
-    return value.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'MX';
+    return value.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'EMX';
   }
 </script>
 

@@ -1,4 +1,4 @@
-// Preview only. MX independently checks every amount and balance in its transaction.
+// Preview only. EMX independently checks every amount and balance in its transaction.
 export function decimalUnits(value:string,scale:number):bigint|null {
   if(!Number.isInteger(scale)||scale<0||scale>6||value.length>24||!/^\d+(?:\.\d+)?$/.test(value))return null;
   const [whole,fraction='']=value.split('.');if(fraction.length>scale)return null;

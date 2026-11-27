@@ -92,7 +92,7 @@ try {
   await row.getByRole('button',{name:/Edit Entry/}).click();await page.locator('.record-dialog').waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();
   const dialogY=await row.evaluate(node=>node.getBoundingClientRect().top-node.closest('.records-table').getBoundingClientRect().top);assert.ok(Math.abs(dialogY-anchor.y)<3,`dialog preserves anchor: ${JSON.stringify({anchor,dialogY})}`);
   // Remember by UID and relative offset, not only scrollTop. Restore after module unmount.
-  await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+  await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
   await page.goto(`https://127.0.0.1:${mx.port}/#module/${module.uid}`);await table.waitFor();
   await until(()=>row.isVisible(),'anchor record restored');await page.waitForTimeout(350);
   const restoredY=await row.evaluate(node=>node.getBoundingClientRect().top-node.closest('.records-table').getBoundingClientRect().top);

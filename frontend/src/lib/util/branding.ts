@@ -1,7 +1,13 @@
 export const DEFAULT_ICON = '/images/system-icon.png';
+export const DEFAULT_BRANDING = {
+  display_name: 'EMX',
+  subtitle: 'Extended Modular eXchange',
+  organization_name: '',
+  logo_url: 'images/system-icon.png'
+};
 let generation = 0;
 
-// Branding paths are relative to MX, never to /office/ or a document URL.
+// Branding paths are relative to EMX, never to /office/ or a document URL.
 export function brandIconUrl(value: unknown, origin = location.origin): string {
   if (typeof value !== 'string' || !value.trim()) return new URL(DEFAULT_ICON, origin).href;
   try {

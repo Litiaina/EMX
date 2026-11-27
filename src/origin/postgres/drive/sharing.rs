@@ -232,7 +232,7 @@ impl Database {
                 .await?;
             if let Some(role) = role {
                 let body = format!(
-                    "{} MX Drive {} · {role} access",
+                    "{} EMX Drive {} · {role} access",
                     if previous.is_none() {
                         "Shared an"
                     } else {

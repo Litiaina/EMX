@@ -1,7 +1,7 @@
 // MX adapter for the bundled LibreOffice UNO engine. No network calls here.
 // SDK example attribution and licenses: /office/vendor/THIRD-PARTY.md.
 'use strict';
-console.info('MX Office: worker adapter loaded');
+console.info('EMX Office: worker adapter loaded');
 Module.zetajs.then((zeta) => {
   const css = zeta.uno.com.sun.star;
   const context = zeta.getUnoComponentContext();
@@ -88,7 +88,7 @@ Module.zetajs.then((zeta) => {
       } else if (data.cmd === 'export') {
         if (!model || readOnly) throw new Error('This document is read-only.');
         const current = desktop.getCurrentFrame()?.getController()?.getModel();
-        if (current && !zeta.sameUnoObject(model,current)) throw new Error('Open documents through MX Drive. The displayed document changed, so MX will not save it over the original file.');
+        if (current && !zeta.sameUnoObject(model,current)) throw new Error('Open documents through EMX Drive. The displayed document changed, so MX will not save it over the original file.');
         // Export a snapshot WITHOUT changing the document's modified state or
         // original URL. Only an acknowledged MX commit counts as a server save.
         // Save must include the cell currently being typed, even if the user

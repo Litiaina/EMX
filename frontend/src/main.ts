@@ -10,7 +10,7 @@ import './styles/dropdowns.css';
 const target = document.getElementById('app');
 
 if (!target) {
-  throw new Error('MX frontend mount point was not found');
+  throw new Error('EMX frontend mount point was not found');
 }
 
 mount(App, { target });

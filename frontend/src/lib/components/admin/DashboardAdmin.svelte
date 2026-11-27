@@ -343,7 +343,7 @@
 <div class="dashboard-designer">
   <section class="panel report-builder-panel">
     <header class="report-builder-heading">
-      <div><p class="eyebrow">Report builder</p><h2>{editing == null ? 'Create a dashboard question' : 'Edit dashboard question'}</h2><p>Describe the answer you need. MX will build the underlying report.</p></div>
+      <div><p class="eyebrow">Report builder</p><h2>{editing == null ? 'Create a dashboard question' : 'Edit dashboard question'}</h2><p>Describe the answer you need. EMX will build the underlying report.</p></div>
       {#if editing != null}<span>Editing widget {editing + 1}</span>{/if}
     </header>
 
@@ -360,7 +360,7 @@
         <header><span>2</span><div><strong>Ask the question</strong><small>Choose exactly which records should count as the answer.</small></div><Target size={18} /></header>
         <label class="builder-primary-field">What do you want to count?<select bind:value={measure} onchange={measurementChanged}><option value="all">All records</option><option value="attachment_present">Records with a file attachment</option><option value="attachment_missing">Records missing a file attachment</option><option value="nonempty">Records where a field is filled in</option><option value="empty">Records where a field is empty</option><option value="equals">Records where a field equals a value</option><option value="not_equals">Records where a field does not equal a value</option></select></label>
         {#if isAttachmentMeasurement()}
-          <label class="builder-primary-field">Which file attachment field?<select bind:value={attachmentField} required><option value="">Choose an attachment field…</option>{#each attachmentFields as field}<option value={field.uid}>{field.label}</option>{/each}</select><small>MX checks this configured attachment field—not every file on the record.</small></label>
+          <label class="builder-primary-field">Which file attachment field?<select bind:value={attachmentField} required><option value="">Choose an attachment field…</option>{#each attachmentFields as field}<option value={field.uid}>{field.label}</option>{/each}</select><small>EMX checks this configured attachment field—not every file on the record.</small></label>
         {:else if measure !== 'all'}
           <div class="builder-field-grid">
             <label>Which field?<select bind:value={actionField} required><option value="">Choose a field…</option>{#each normalFields as field}<option value={field.uid}>{field.label}</option>{/each}</select></label>
@@ -379,12 +379,12 @@
       </section>
 
       <section class="builder-step">
-        <header><span>4</span><div><strong>Connect the reporting period</strong><small>Tell MX which date the dashboard’s period selector should use.</small></div><CalendarDays size={18} /></header>
+        <header><span>4</span><div><strong>Connect the reporting period</strong><small>Tell EMX which date the dashboard’s period selector should use.</small></div><CalendarDays size={18} /></header>
         <label class="builder-primary-field">Date used for reporting<select bind:value={dateField} required={display === 'line'}><option value="">Do not apply the dashboard period</option>{#each normalFields.filter((field) => field.field_type === 'date') as field}<option value={field.uid}>{field.label}</option>{/each}</select><small class:warning-text={!dateField}>{dateField ? `The dashboard period will filter this widget using ${fieldName(dateField)}.` : display === 'line' ? 'A timeline requires a date field.' : 'This widget will always use all dates, even when viewers select a dashboard period.'}</small></label>
       </section>
 
       <details class="builder-disclosure" bind:open={filtersOpen}>
-        <summary><span><Filter size={17} /><strong>Narrow the records</strong><small>Optional filters applied before MX counts the answer.</small></span><b>{filters.length || 'Optional'}</b></summary>
+        <summary><span><Filter size={17} /><strong>Narrow the records</strong><small>Optional filters applied before EMX counts the answer.</small></span><b>{filters.length || 'Optional'}</b></summary>
         <div class="builder-disclosure-body">
           <div class="builder-filter-grid">
             <label>Field<select bind:value={filterField} onchange={syncFilterField}><option value="">Choose a field…</option>{#each fields.filter((field) => field.active && !['relationship', 'lookup', 'rollup'].includes(field.field_type)) as field}<option value={field.uid}>{field.label}{field.field_type === 'attachments' ? ' (files)' : ''}</option>{/each}</select></label>
@@ -406,7 +406,7 @@
       </details>
 
       <aside class="report-question-preview">
-        <span><Eye size={18} /></span><div><strong>MX understands this question as</strong><p>{draftDescription()}</p></div>
+        <span><Eye size={18} /></span><div><strong>EMX understands this question as</strong><p>{draftDescription()}</p></div>
       </aside>
 
       <div class="report-builder-actions"><button class="button" type="button" onclick={reset}>{editing == null ? 'Clear builder' : 'Cancel editing'}</button><button class="button primary">{editing == null ? 'Stage widget' : 'Update widget'}</button></div>

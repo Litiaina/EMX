@@ -1,8 +1,8 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Module views and layouts
 
-MX Origin stores business information as records, but a module does not have to open as a spreadsheet. An administrator can configure a module’s main workspace independently of its fields, relationships, process and books.
+EMX stores business information as records, but a module does not have to open as a spreadsheet. An administrator can configure a module’s main workspace independently of its fields, relationships, process and books.
 
 Existing modules keep their Records interface until a layout is explicitly saved. New installations remain blank: no CRM, ERP or demonstration data is created automatically.
 
@@ -36,7 +36,7 @@ Starting layouts are editable arrangements of these views. CRM opens a pipeline;
 ## Find records on a blueprint
 
 1. Create or select the module that owns the locations. Give each plot, room, or shelf a record with a searchable label such as Plot code. If the records people need to find live in a second module, add a **Relationship** field there that points to the location module.
-2. In the location module's **Views & layout**, add **Find records on a plan**. Choose **Next: choose what to show**. In **Blueprint**, upload a PNG, JPEG, WebP or PDF. For a PDF, enter the page number before uploading. MX Origin renders that page into an image on your device and saves the image in Drive.
+2. In the location module's **Views & layout**, add **Find records on a plan**. Choose **Next: choose what to show**. In **Blueprint**, upload a PNG, JPEG, WebP or PDF. For a PDF, enter the page number before uploading. EMX renders that page into an image on your device and saves the image in Drive.
 3. Under **Areas and locations**, choose **Draw an area**, then click each corner in order. Give the area a label and select its location record. Choose **Add area**. Select an existing area to change its outline or label. The coordinates stay aligned when people zoom.
 4. Under **Records people can find**, choose the location module itself or a module with a relationship to the locations. Select that relationship, a title field and any additional searchable fields or details to display.
 5. For status totals, choose a module-visible **Area status field**. Check the options to include under **Statuses to count as active**. The breakdown follows the Select field’s option order. To put a status such as Pending first on this plan, open **Status count order**, move it up, and save the layout. **Use Select field order** restores the default. Choose **Preview & save → Save workspace layout**.
@@ -76,7 +76,7 @@ By default, reply notifications go to the creator, assigned person, and anyone d
 
 ## Pipeline decisions and scalability
 
-Columns follow configured Process & actions, including their stable stage keys and title field. Open a card to review its saved values and use a permitted action. Moving a card visually is not an approval: MX Origin still verifies required information, actor permissions, record revisions and process revisions before committing a decision.
+Columns follow configured Process & actions, including their stable stage keys and title field. Open a card to review its saved values and use a permitted action. Moving a card visually is not an approval: EMX still verifies required information, actor permissions, record revisions and process revisions before committing a decision.
 
 Each stage has a bounded 40-record page with Previous / Next. Directory and document views have real 24-record pages. Pipeline totals are computed on the server, independently of the loaded cards. Overview metrics cover all permission-visible records, not just the quick-access sample. Stage totals use one grouped read rather than downloading every record. At most two stage pages load concurrently.
 

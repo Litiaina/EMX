@@ -1,4 +1,4 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Office editor reference
 
@@ -6,7 +6,7 @@
 
 ## Office Preview
 
-MX Origin previews supported files directly where possible.
+EMX previews supported files directly where possible.
 
 ```text
 Images       -> browser image viewer
@@ -22,7 +22,7 @@ Other files  -> download
 ### Optional server-side PDF conversion
 
 The bundled browser Office editor does **not** require installing LibreOffice
-on the MX Origin server. The older Office-to-PDF attachment-preview route is a separate
+on the EMX server. The older Office-to-PDF attachment-preview route is a separate
 capability: it invokes a host LibreOffice converter and can fail if that converter
 is unavailable. Downloading the original or using the supported Drive Office
 action is independent of installing that converter.
@@ -49,21 +49,21 @@ LibreOffice is used as a headless conversion worker. The original N1 object is n
 
 ### Standalone Office editing
 
-MX Origin deployment must remain MX Origin + SQLite + N1. No Collabora/ONLYOFFICE server,
+EMX deployment must remain EMX + SQLite + N1. No Collabora/ONLYOFFICE server,
 Docker stack, database service, public Office API or runtime CDN is required by
-the bundled editor. In Drive, use the Office action / **Edit in MX Origin Office** on a
+the bundled editor. In Drive, use the Office action / **Edit in EEMX Office** on a
 supported file. Viewers open a read-only editor. This opens a separate browser tab
-running a locally bundled LibreOffice/ZetaOffice WebAssembly engine; MX Origin owns
+running a locally bundled LibreOffice/ZetaOffice WebAssembly engine; EMX owns
 authorization, metadata and versions, while N1 stores the bytes.
 
 Double-clicking a supported Office file in Drive now opens this editor directly.
-Opening an Office file from a shared-file link first offers **Open in MX Origin Office**
+Opening an Office file from a shared-file link first offers **Open in EEMX Office**
 and **Download original**; guest links offer downloading, not authenticated editor
 access. These paths do not automatically request a server PDF conversion.
 
-The editor fills the window beneath a single 38-pixel MX Origin bar: filename, compact
+The editor fills the window beneath a single 38-pixel EMX bar: filename, compact
 save status, Save and **⋯ Document options**. There are no additional status,
-offline or information rows and no MX Origin footer. Open from Drive, Download copy,
+offline or information rows and no EMX footer. Open from Drive, Download copy,
 Save as a copy, offline settings and detailed save/certificate information are
 in Document options. The menu and actionable error/recovery messages overlay
 the editor rather than resizing it while you type. LibreOffice's own editing
@@ -89,7 +89,7 @@ Calc's first input selection is initialized again after the final layout/focus
 acknowledgement; ordinary refocus does not reset unfinished cell input.
 
 The pinned engine has a fixed 1 GiB WebAssembly heap; increasing a JavaScript
-setting does not increase its compiled memory limit. MX Origin reads at most a 2 MiB ZIP
+setting does not increase its compiled memory limit. EMX reads at most a 2 MiB ZIP
 directory plus its small trailing header to identify complex documents, without
 decompressing/scanning the whole file or removing cells/styles. The editor rejects
 inputs over 128 MiB before buffering, and archives reporting over 256 MiB expanded
@@ -115,25 +115,25 @@ Earlier expanded acceptance runs caught intermittent missing leading input in
 fresh spreadsheets and a Firefox native-canvas rendering failure. The scoped
 opening/input fix has passed current focused Chromium/Firefox XLSX and DOCX checks,
 but does not requalify every format or recovery scenario. Keep separate copies of important
-documents and do not confuse confirmed MX Origin snapshot storage with validation of
+documents and do not confuse confirmed EMX snapshot storage with validation of
 every native editing interaction.
 
 #### Offline operation
 
 There are two independent cases:
 
-- **No public internet, MX Origin/N1 reachable on the LAN:** open, edit and save normally.
-  Every engine/SDK/font asset is served from MX Origin. Deployment needs only the Rust
+- **No public internet, EMX/N1 reachable on the LAN:** open, edit and save normally.
+  Every engine/SDK/font asset is served from EMX. Deployment needs only the Rust
   binary, the complete `frontend/dist` package, SQLite and N1; Node.js and a host
   LibreOffice installation are not needed for this editor.
-- **MX Origin/LAN itself unreachable:** previously prepared documents can reopen and
+- **EMX/LAN itself unreachable:** previously prepared documents can reopen and
   remain editable. Visit Office once while connected, open **Document options**
   and wait for **Editor
   available offline**. Enable **Keep offline copy on this device** for each
   document, then bookmark `/office/index.html` for the offline document list.
   Recovery snapshots are retained in IndexedDB after an idle pause. Automatic
-  saving to MX Origin is enabled by default; reconnecting can resume a pending save with
-  the same operation ID. Disable **Automatically save to MX Origin when idle** in
+  saving to EMX is enabled by default; reconnecting can resume a pending save with
+  the same operation ID. Disable **Automatically save to EMX when idle** in
   Document options for manual server saves. Both modes check the original
   revision: reconnecting never silently overwrites another editor's version.
 
@@ -141,27 +141,27 @@ The editor-only service worker caches public application/engine assets, **not**
 API responses, credentials or documents. Long-term offline retention is a separate,
 explicit opt-in. Automatic recovery copies are created for edited documents even
 when that option is off. They expire after seven days and are cleaned at the next
-recovery scan; a confirmed MX Origin save removes its automatic copy when there are no
+recovery scan; a confirmed EMX save removes its automatic copy when there are no
 newer edits. Separate editor tabs have separate recovery keys. Local copies are
 readable by anyone using the same browser profile: use dedicated profiles on
 shared workstations and remove local copies before handing over the profile. Offline copies
 are not backups or cloud saves. Browser storage limits, eviction/private mode,
 device failure or clearing site data can remove them. Download a separate copy
 when needed. Changes not yet checkpointed can be lost in a process/power crash.
-Removing a local copy does not delete MX Origin versions, and revoking server access
+Removing a local copy does not delete EMX versions, and revoking server access
 cannot retract a copy already downloaded to a user's machine.
 
 Office requires a secure context, WebAssembly threads/SharedArrayBuffer, worker
 WebGL and
 browser-trusted HTTPS. LAN deployments can use an internally trusted CA; a public
 internet connection is not necessary. Merely accepting a self-signed certificate
-warning may prevent service-worker installation. Preserve MX Origin's isolation headers
+warning may prevent service-worker installation. Preserve EMX's isolation headers
 through any reverse proxy. They apply only to `/office/`, not the workspace/calls.
 Offline caching failures have a concise, expandable explanation in **Document
 options**, technical
-details and a retry action. They are separate from MX Origin save errors: an expired or
+details and a retry action. They are separate from EMX save errors: an expired or
 untrusted certificate can prevent offline preparation even when the browser
-lets you open MX Origin after bypassing its certificate warning. Renew the certificate
+lets you open EMX after bypassing its certificate warning. Renew the certificate
 and establish browser trust; bypassing the warning is not an offline-mode fix.
 If the engine cannot
 start, an already loaded document/local copy remains downloadable. A disposable
@@ -172,38 +172,38 @@ Chromium/Firefox editing results are listed separately in `TESTING.md`.
 
 Each frontend build changes the offline worker's generation as well as its asset
 manifest, so already-cached browsers can receive editor updates. Before closing
-an old editor tab, save successfully to MX Origin or download a copy of unsaved edits;
+an old editor tab, save successfully to EMX or download a copy of unsaved edits;
 then reopen the document to use the updated interface.
 
 #### Saving and concurrency
 
-Use **Save to MX Origin**, Ctrl/Cmd+S, or the native File → Save/Save toolbar action.
+Use **Save to EMX**, Ctrl/Cmd+S, or the native File → Save/Save toolbar action.
 The compact bar distinguishes **Unsaved**, **Preparing**, **Saving locally**,
-**Uploading**, **Confirming**, **Saved locally** and **Saved to MX Origin**, with server success only after MX Origin
+**Uploading**, **Confirming**, **Saved locally** and **Saved to EMX**, with server success only after EMX
 acknowledges the commit. Hover its status or open **Document options** for
-**Saved to MX Origin · revision … · time** and detailed progress; the full status is
+**Saved to EMX · revision … · time** and detailed progress; the full status is
 also announced to assistive technology. Unsaved/newer edits and failures stay marked
-unsaved; a local draft or native temporary file is not proof of an MX Origin save.
+unsaved; a local draft or native temporary file is not proof of an EMX save.
 Saving an unchanged document explains that there are no unsaved changes rather
 than exporting the entire file again or creating another version. **Sign in to save** is a recovery action shown
 only when authentication is missing/expired, not an extra Office account.
-Recovery keeps the open edits and requires the original MX Origin account.
+Recovery keeps the open edits and requires the original EMX account.
 Save also accepts the spreadsheet cell currently being typed, without requiring
 Enter first. The native spreadsheet address box identifies the active cell; its
 local-only accessible selection is also retained. It does not create server edit
 sessions or presence tracking.
 
 Native File → Open, the folder toolbar action and Ctrl/Cmd+O guide you to
-**Open from Drive** in **Document options**. Each editor tab remains bound to its original MX Origin file.
+**Open from Drive** in **Document options**. Each editor tab remains bound to its original EMX file.
 Opening a different local file through the engine's unsupported native picker
 is not enabled; upload/open it through Drive in a separate editor tab. This also
 prevents accidentally saving a different displayed document over the original.
 
 `GET /mx/v1/drive/items/{uid}/office` returns an ACL-checked snapshot with the
-current MX Origin revision, exact version UID and `editing_supported` flag; the editor downloads that pinned
+current EMX revision, exact version UID and `editing_supported` flag; the editor downloads that pinned
 version. Editing stays entirely local, with no edit locks, edit-presence heartbeat
 or server Office sessions. A read-only connection check shows an offline icon
-without tracking edits. MX Origin's existing resumable multipart upload publishes saves:
+without tracking edits. EMX's existing resumable multipart upload publishes saves:
 
 1. Accept pending cell input and export the document in its original format in
    the browser. Reuse an already prepared snapshot if the engine generation is
@@ -214,13 +214,13 @@ without tracking edits. MX Origin's existing resumable multipart upload publishe
    power-loss or browser-storage guarantee.
 3. Upload it as a **new uniquely keyed N1 object**, preserving the original
    extension. Never replace an earlier Office version's content.
-4. Atomically recheck access, owner quota and the original MX Origin revision, insert a
-   normal MX Origin file version and switch the current-version pointer.
+4. Atomically recheck access, owner quota and the original EMX revision, insert a
+   normal EMX file version and switch the current-version pointer.
 
 An uncertain save or separate-file save retains its exact upload operation/payload
 for idempotent retry in automatic recovery, without requiring offline retention.
 Reopen the editor and choose **Open local copy**. The pending save checks its
-original operation, including whether MX Origin already committed it before the response
+original operation, including whether EMX already committed it before the response
 was lost. A tab cannot keep uploading after it closes or the client powers off.
 Recovered payloads use fresh memory-backed browser files before upload while
 preserving filenames, timestamps and operation IDs; normal saves do not take
@@ -228,7 +228,7 @@ this recovery-only materialization path.
 Save and Download queue behind an in-flight local
 checkpoint; the user does not need to click a second time.
 If local recovery storage fails, show an actionable error and stop before upload.
-The user can download a copy or explicitly choose **Save directly to MX Origin** without
+The user can download a copy or explicitly choose **Save directly to EMX** without
 device recovery. Never label that path locally protected. Saving remains whole-
 document work: large exports can still take time. Background preparation waits
 for at least 15 seconds without typing, scrolling, pointer dragging, held keys
@@ -241,7 +241,7 @@ Automatic preparation never accepts an unfinished Calc cell or reselects its
 range. Finish the cell with Enter/Tab (or select another cell), or use Ctrl/Cmd+S
 to explicitly include its current input. Automatic feedback stays compact as
 **Autosaving…**; detailed preparation/upload/confirmation remains in the status
-tooltip and Document options. It is not called saved to MX Origin until the server
+tooltip and Document options. It is not called saved to EMX until the server
 acknowledges the new version. Explicit Save during an automatic upload is
 remembered and runs afterward to include newer edits.
 
@@ -259,7 +259,7 @@ Concurrent whole-document edits do **not** automatically merge paragraphs/cells:
 a stale save asks the user to save a separate file, deliberately add a version
 after the latest version, or discard/load the latest. Each explicit replacement
 is checked again; previous versions remain in history. Native Office Save and
-Ctrl/Cmd+S route through MX Origin, not just the engine's temporary filesystem.
+Ctrl/Cmd+S route through EMX, not just the engine's temporary filesystem.
 
 #### Packaging and current limits
 
@@ -282,7 +282,7 @@ Direct Office editing currently starts from Drive, not record/message attachment
 modals. The older optional headless LibreOffice PDF preview remains separate,
 read-only and dependent on a host installation; it is not needed by this editor.
 The native engine toolbar is desktop-oriented. Narrow windows scroll an
-initialized-width canvas instead of distorting its text and hit targets. The MX Origin
+initialized-width canvas instead of distorting its text and hit targets. The EMX
 bar stays one row, with keyboard-operable scroll buttons available in Document
 options. This is not a mobile-native Office interface.
 

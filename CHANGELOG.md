@@ -1,11 +1,14 @@
-# MX Origin changelog
+# EMX changelog
 
 ## Unreleased — 1.0.0 development
 
-No MX Origin release, stable qualification, release candidate, release assets or
+No EMX release, stable qualification, release candidate, release assets or
 release tag has been created. The repository is private. Publishing RC.1 or
 changing repository visibility requires separate explicit approval.
 
+- Rename MX Origin to EMX (Extended Modular eXchange) across the workspace,
+  mobile apps, and documentation. Existing deployments continue using their
+  service, API, and configuration identifiers.
 - Begin PostgreSQL-only runtime preparation and application-level federation of
   independent N1 LINK nodes, with no business-feature or original-MX changes.
 - Add transactional migration checks, bounded async connection access, durable
@@ -39,7 +42,7 @@ changing repository visibility requires separate explicit approval.
   Preserve bounded history and commit-ordered per-book pagination; shared delivery
   and complete file/workspace integration remain held.
 - Verify runtime schemas read-only with a separate DML role. Remove legacy SQLite
-  initialization and background-worker startup from the held Origin server path.
+  initialization and background-worker startup from the held EMX server path.
 - Add isolated offline three-component preparation with generated database roles,
   private configuration/progress journal, existing-data refusal and replay checks.
   Production packages, services and application activation remain held.
@@ -59,7 +62,7 @@ See [implementation status](docs/origin-status.md) and [qualification gates](doc
 
 ## Preserved original MX changelog
 
-The entries below belong to original MX, not MX Origin. They are retained with
+The entries below belong to original MX, not EMX. They are retained with
 the original source history; inherited fixes do not qualify the LINK backend.
 
 # Changelog

@@ -28,7 +28,7 @@ export const recentBrowserFiles = (signal: AbortSignal) =>
 export async function browserFileTicket(ids: string[], archive = false, signal?: AbortSignal) {
   const result = await apiJson<{url: string; expires_in_seconds: number}>('/mx/v1/files/tickets', { ...jsonRequest('POST', {ids, archive}), signal });
   // Never navigate to an untrusted/cross-origin URL supplied by an API proxy.
-  if (!/^\/mx\/v1\/files\/media\/[a-f0-9-]{36}$/.test(result.url)) throw new Error('Origin returned an invalid download link.');
+  if (!/^\/mx\/v1\/files\/media\/[a-f0-9-]{36}$/.test(result.url)) throw new Error('EMX returned an invalid download link.');
   return result;
 }
 export async function loadBrowserFilePreview(file: BrowserFile, signal?: AbortSignal) {

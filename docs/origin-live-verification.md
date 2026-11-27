@@ -1,6 +1,6 @@
 # Shared live delivery verification
 
-Development component evidence, 2026-11-15. This is not a completed Origin
+Development component evidence, 2026-11-15. This is not a completed EMX
 migration, a production release, a browser/OS notification pass or a
 whole-workspace capacity claim.
 

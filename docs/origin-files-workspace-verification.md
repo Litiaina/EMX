@@ -45,7 +45,7 @@ navigation, selection reset, browser download handoff, Escape/outside-click
 previews, settings changes, visibility, focus restoration and light/dark layouts.
 Narrow screens with enlarged text retained contained table scrolling.
 Screenshots were inspected. This is controlled component evidence, not a full
-running Origin app or browser-to-native security qualification.
+running EMX app or browser-to-native security qualification.
 
 Private HDD fixture:
 `/mnt/HDD1TB001/mx-origin-tests/federation-20261115.ux8Qmf`.
@@ -75,7 +75,7 @@ large-chunk advisory. This is not a signed deployment package or release.
 
 Native checks use the retained staged N1 binary, SHA-256
 `b08686c7e392ae2fabe30632f56faaac306caddd4ac505fda2551952341eddc5`,
-and Origin’s pinned public client checkpoint. They do not qualify or modify the
+and EMX’s pinned public client checkpoint. They do not qualify or modify the
 newest frozen N1 checkout. Both native owners and PostgreSQL share one HDD;
 this is not physical redundancy or a storage performance comparison.
 

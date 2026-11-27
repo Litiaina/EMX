@@ -1,15 +1,15 @@
-# MX Origin first deployment
+# EMX first deployment
 
 [Documentation](README.md) · [Deployment](deployment.md) · [Qualification](origin-qualification.md)
 
-**Required operator experience: one setup workflow provisions MX Origin,
+**Required operator experience: one setup workflow provisions EMX,
 PostgreSQL and N1.** An operator should not have to create database roles, write
 SQL, invent passwords or assemble connection URLs. This is Origin-only; original
 MX keeps its existing deployment and database behavior.
 
 **Current status: executable development preparation, not a production installer.**
 The backend port is incomplete. No host package manager, account, `/etc` file or
-systemd service is changed by the preparation tool. It cannot activate Origin.
+systemd service is changed by the preparation tool. It cannot activate EMX.
 
 ## Production installation contract
 
@@ -23,7 +23,7 @@ The qualified installer must:
 3. Create separate service identities and private data/configuration paths.
    Never take over original MX, a host PostgreSQL cluster or an existing N1 pool.
 4. Initialize a dedicated PostgreSQL cluster. Create a migration/owner role and
-   a non-superuser runtime role, generate private credentials, create the Origin
+   a non-superuser runtime role, generate private credentials, create the EMX
    database, run transactional migrations and write the runtime connection file.
    Keep PostgreSQL private by default; use verified TLS when deployed remotely.
 5. Enroll only explicitly selected empty N1 members. Select K+P according to the
@@ -31,7 +31,7 @@ The qualified installer must:
    from multiple directories on one filesystem. Generate separate operational
    credentials, inspect the native endpoint and register its exact pool identities.
 6. Install mount-aware systemd units. Start PostgreSQL and N1, check authenticated
-   readiness, then start Origin. Keep all three restart-safe and ordered without
+   readiness, then start EMX. Keep all three restart-safe and ordered without
    relying only on a delay or `After=`. Failures must be inspectable locally.
 7. Record installation identity and durable progress. A repeat run verifies or
    resumes its own completed work; it must not reset data, silently rotate keys,
@@ -48,7 +48,7 @@ automatic redundancy between independent N1 servers.
 
 [`deploy/origin_setup.py`](../deploy/origin_setup.py) is an unprivileged, offline
 preparation tool. It requires the supplied PostgreSQL tools/shared resources,
-Origin executable and N1 executable to already exist in a trusted tool bundle.
+EMX executable and N1 executable to already exist in a trusted tool bundle.
 It does **not** download/install these prerequisites or create host services yet.
 Its `plan` command is read-only. Its explicit `prepare` command:
 
@@ -67,7 +67,7 @@ Its `plan` command is read-only. Its explicit `prepare` command:
   generated connection settings. This has no disk-failure redundancy. Multi-disk
   member selection and separate N1 operator/application credentials remain gates.
 - Renders review-only `.service.in` files and stops the private PostgreSQL process
-  it started. It does not start N1 or Origin services, copy units into systemd,
+  it started. It does not start N1 or EMX services, copy units into systemd,
   enable them or bypass the application's production-startup hold. The intended
   server path consumes the generated PostgreSQL runtime file only after that hold.
 

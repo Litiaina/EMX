@@ -147,10 +147,10 @@ pub async fn purge(
     claims: Claims,
     Path(uid): Path<String>,
 ) -> Response {
-    response(db.purge_drive(&claims,Some(&uid)).await.map(|n|json!({"removed":n,"storage_cleanup":"queued","response":"Removed from MX Origin. Native object cleanup is queued after retained references and active readers are released."})))
+    response(db.purge_drive(&claims,Some(&uid)).await.map(|n|json!({"removed":n,"storage_cleanup":"queued","response":"Removed from EMX. Native object cleanup is queued after retained references and active readers are released."})))
 }
 pub async fn empty_trash(WorkspaceDatabase(db): WorkspaceDatabase, claims: Claims) -> Response {
-    response(db.purge_drive(&claims,None).await.map(|n|json!({"removed":n,"storage_cleanup":"queued","response":"Removed from MX Origin. Native object cleanup is queued after retained references and active readers are released."})))
+    response(db.purge_drive(&claims,None).await.map(|n|json!({"removed":n,"storage_cleanup":"queued","response":"Removed from EMX. Native object cleanup is queued after retained references and active readers are released."})))
 }
 #[derive(Deserialize)]
 pub struct Search {

@@ -117,9 +117,10 @@ pub async fn begin_totp_enrollment(
         .await
         .map_err(failure)?;
     let _ = security_result(outcome, "enrollment started")?;
+    let issuer = crate::origin::DISPLAY_NAME;
     let uri = format!(
-        "otpauth://totp/{}?secret={secret}&issuer=MX",
-        url_part(&format!("MX:{}", claims.email))
+        "otpauth://totp/{}?secret={secret}&issuer={issuer}",
+        url_part(&format!("{issuer}:{}", claims.email))
     );
     let image = generate_qr_image(uri.clone())
         .await

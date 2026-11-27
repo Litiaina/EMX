@@ -88,7 +88,7 @@ try{
     assert.equal(await bar.isHidden(),true,'Fitting tables retain their existing appearance');
     await page.getByText('Columns',{exact:true}).click();
     await page.getByRole('button',{name:'Next',exact:true}).click();await until(()=>table.locator('tbody tr.clickable-row').count().then(count=>count===10),'pagination still loads the next bounded page');
-    await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'MX Drive',exact:true}).waitFor();
+    await page.goto(`https://127.0.0.1:${mx.port}/#drive`);await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
     assert.equal(await page.locator('.table-scrollbar').count(),0,'Control and observers are removed outside records');
     assert.deepEqual(errors,[]);
     results.push({browser:name,passed:true,scope:'real records UI: bidirectional sync, vertical reachability, pointer/keyboard, resize/themes, native-bottom handoff, hide/show offset, nested clipping, dialogs, mobile, column visibility, pagination and navigation cleanup'});

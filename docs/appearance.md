@@ -1,22 +1,22 @@
-> **MX Origin development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not Origin releases.
+> **EMX development guide.** Workspace behavior is inherited from original MX. Direct N1 LINK integration is not yet complete or qualified; normal server startup is held. See [current status](origin-status.md). Original MX release numbers below are historical milestones, not EMX releases.
 
 # Appearance and compact workspaces
 
 [Documentation index](README.md)
 
 This design is an **unreleased development preview**. Committing or pushing its
-source does not announce RC.11 or change the version of any deployed MX Origin server.
+source does not announce RC.11 or change the version of any deployed EMX server.
 
-## Origin theme
+## EMX theme
 
-Origin uses a white canvas, cool neutral surfaces and indigo actions. Dark and
+EMX uses a white canvas, cool neutral surfaces and indigo actions. Dark and
 System modes use the same spacing, type hierarchy and control styles. An
 organization can choose a palette, theme, interface font, default text size,
 corner style, density, and content width under **Administration → Deployment →
 Workspace appearance**. The font choices use installed typefaces and work
 offline. **Personal settings** can override each of these appearance choices
 independently or inherit the administrator default. The selected interface font
-also applies to MX Office controls. Documents keep their own typefaces.
+also applies to EMX Office controls. Documents keep their own typefaces.
 
 Desktop navigation starts expanded and can collapse to an icon rail. The same
 navigation opens as a drawer on narrow screens. Dashboard, modules, Drive,
@@ -70,7 +70,7 @@ appearance. In a module without configured workspace tabs, use its existing
 
 These settings affect only your view. They do not change field types, stored
 record values, other users' views, permissions or exports. If another window
-changes the same module's preferences, MX Origin rejects the stale save and asks you to
+changes the same module's preferences, EMX rejects the stale save and asks you to
 reload. Unsaved appearance/module-creation drafts require confirmation before
 outside-click, Escape or Close discards them. The module browser itself can close
 with Escape or a click outside and returns focus to its opener.
@@ -94,7 +94,7 @@ not implemented by shrinking the workspace or truncating data.
   pipeline and open record.
 
 New views/dialogs use short entrance fades with no delayed exit, scroll animation
-or duplicate mounted views. Both the OS **Reduce motion** setting and MX Origin's own
+or duplicate mounted views. Both the OS **Reduce motion** setting and EMX's own
 reduced-motion setting disable these effects.
 
 Color-token contrast tests and real-browser reflow checks support local review;
@@ -104,7 +104,7 @@ text sizes before adopting a new frontend.
 
 ## Local verification and release boundary
 
-Source changes stay in the original MX Origin repository. Generated bundles, test
+Source changes stay in the original EMX repository. Generated bundles, test
 databases, browser profiles and the populated preview stay on the project HDD.
 The published frontend, release assets and production deployments are not replaced.
 See [TESTING.md](../TESTING.md) for the final local evidence and known limits.

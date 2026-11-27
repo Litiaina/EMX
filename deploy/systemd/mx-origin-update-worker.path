@@ -1,5 +1,5 @@
 [Unit]
-Description=Litiaina MX Origin queued update jobs (activation held)
+Description=Litiaina EMX queued update jobs (activation held)
 
 [Path]
 PathExists=/srv/mx-origin-updates/request.json

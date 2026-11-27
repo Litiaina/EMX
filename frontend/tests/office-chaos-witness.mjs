@@ -43,7 +43,7 @@ export async function officeChaosWitness({mx,owner,call,directory,seconds,signal
     await page.locator('#qtcanvas[data-native-focused="true"]').waitFor({timeout:60000});
     const openingMs=Date.now()-begin;
     await page.getByRole('button',{name:'Document options',exact:true}).click();
-    await page.getByRole('checkbox',{name:'Automatically save to MX when idle',exact:true}).uncheck();
+    await page.getByRole('checkbox',{name:'Automatically save to EMX when idle',exact:true}).uncheck();
     await page.getByRole('button',{name:'Close document options',exact:true}).click();
     const readyAtMs=Date.now(),deadline=readyAtMs+seconds*1000;
     Object.assign(evidence,{browser:browser.version(),itemUid:item.uid,openingMs,readyAtMs});
@@ -52,7 +52,7 @@ export async function officeChaosWitness({mx,owner,call,directory,seconds,signal
     while(Date.now()<deadline&&!signal?.aborted){
       const marker=`Chaos verified edit ${markers.length+1}`;markers.push(marker);
       await page.locator('#qtcanvas').focus();await page.keyboard.press('Control+End');await page.keyboard.press('Enter');await page.keyboard.type(marker,{delay:10});
-      const start=Date.now();await page.getByRole('button',{name:'Save to MX',exact:true}).click();
+      const start=Date.now();await page.getByRole('button',{name:'Save to EMX',exact:true}).click();
       evidence.currentSaveStartedAtMs=start;
       await page.locator('.save-feedback.saved').waitFor({timeout:60000});saveMs.push(Date.now()-start);
       const bytes=(await call(`/mx/v1/drive/items/${item.uid}/download`,owner)).bytes;
