@@ -535,7 +535,7 @@ async fn real_postgres_federation_concurrency_and_failure_boundaries() {
         db.reserve(Uuid::new_v4(), "over-budget", 1, "text/plain")
             .await
             .unwrap_err(),
-        Error::NoPlacement
+        Error::StorageCapacity { requested: 1, available: 0 }
     );
     db.abandon_unallocated(budget.uid, budget.revision)
         .await

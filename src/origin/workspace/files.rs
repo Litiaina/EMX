@@ -65,7 +65,11 @@ pub(super) fn transfer_error(error: Error, operation: Option<Uuid>) -> Response 
         ),
         Error::NoPlacement => reply(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"no_storage_placement","response":"No verified writable native N1 pool has allocation budget. Existing objects were not moved.","operation_uid":operation}),
+            json!({"error":"no_storage_placement","response":"No verified writable N1 pool is available. Retry when storage is back online.","operation_uid":operation}),
+        ),
+        Error::StorageCapacity { requested, available } => reply(
+            StatusCode::INSUFFICIENT_STORAGE,
+            json!({"error":"storage_capacity","response":"No writable N1 pool has enough allocation budget for this file. Ask your administrator to review the storage pool budget.","operation_uid":operation,"requested_bytes":requested,"available_bytes":available}),
         ),
         Error::LeaseLost => reply(
             StatusCode::CONFLICT,

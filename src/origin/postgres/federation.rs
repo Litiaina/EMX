@@ -289,11 +289,12 @@ impl Database {
         }
         // Lock the selected budget and registry state. Concurrent draining and
         // reservations linearize at this transaction, never a cached free-space guess.
-        let placement="SELECT p.node_uid,p.pool_id,p.generation FROM mx_origin.storage_pools p JOIN mx_origin.storage_nodes n ON n.uid=p.node_uid
-          WHERE n.state='active' AND NOT p.sealed AND p.verified_at>clock_timestamp()-interval '90 seconds'
+        let writable = "FROM mx_origin.storage_pools p JOIN mx_origin.storage_nodes n ON n.uid=p.node_uid
+          WHERE n.state='active' AND NOT p.sealed AND p.verified_at>clock_timestamp()-interval '90 seconds'";
+        let placement=format!("SELECT p.node_uid,p.pool_id,p.generation {writable}
           AND $1<=p.capacity_bytes-p.committed_bytes-p.reserved_bytes
           ORDER BY (p.reserved_bytes::numeric+p.committed_bytes)/p.capacity_bytes,p.node_uid,p.pool_id
-          LIMIT 1";
+          LIMIT 1");
         // Prefer an eligible budget that is not already serving a reservation.
         // Otherwise concurrent ORDER BY snapshots all queue behind one pool
         // while another independent owner is idle. SKIP LOCKED is a preference,
@@ -307,11 +308,27 @@ impl Database {
         .await?;
         let pool = match available {
             Some(pool) => pool,
-            None => query(&format!("{placement} FOR UPDATE OF p FOR SHARE OF n"))
+            None => match query(&format!("{placement} FOR UPDATE OF p FOR SHARE OF n"))
                 .bind(size)
                 .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(Error::NoPlacement)?,
+                .await? {
+                    Some(pool) => pool,
+                    None => {
+                        let remaining: Option<i64> = query(&format!(
+                            "SELECT max(p.capacity_bytes-p.committed_bytes-p.reserved_bytes) {writable}"
+                        ))
+                        .fetch_one(&mut *tx)
+                        .await?
+                        .try_get(0)?;
+                        return Err(match remaining {
+                            Some(available) if available < size => Error::StorageCapacity {
+                                requested: size,
+                                available,
+                            },
+                            _ => Error::NoPlacement,
+                        });
+                    }
+                },
         };
         let node: Uuid = pool.try_get("node_uid")?;
         let pool_id: String = pool.try_get("pool_id")?;

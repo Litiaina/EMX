@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
-pub(crate) const MAX_PART_BYTES: usize = 50 * 1024 * 1024;
+pub(crate) use drive_storage::MAX_PART_BYTES;
+
 static PARTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(8));
 async fn part_permit() -> Result<tokio::sync::SemaphorePermit<'static>, Response> {
     tokio::time::timeout(std::time::Duration::from_secs(10), PARTS.acquire())
@@ -46,16 +47,44 @@ fn response(result: Result<Value, Error>) -> Response {
         Err(e) => transfer_error(e, None),
     }
 }
+fn upload_response(
+    result: Result<Value, Error>,
+    operation: Option<Uuid>,
+    stage: &'static str,
+    part_index: Option<u64>,
+) -> Response {
+    match result {
+        Ok(value) => reply(StatusCode::OK, value),
+        Err(error) => {
+            if matches!(
+                error,
+                Error::NoPlacement | Error::StorageCapacity { .. } | Error::Storage(_)
+            ) {
+                tracing::warn!(?operation, stage, ?part_index, reason=%error, "Drive upload could not proceed");
+            }
+            if error == Error::LeaseLost {
+                return response(Err(error));
+            }
+            transfer_error(error, operation)
+        }
+    }
+}
 pub async fn initialize(
     WorkspaceDatabase(db): WorkspaceDatabase,
     claims: Claims,
     Json(r): Json<Init>,
 ) -> Response {
+    let operation = Uuid::parse_str(&r.operation_uid).ok();
     let task = tokio::spawn(async move {
         let u = db.begin_drive_upload(&claims, r).await?;
         drive_storage::initialize(&db, &claims, &u).await
     });
-    response(task.await.unwrap_or(Err(Error::Storage(503))))
+    upload_response(
+        task.await.unwrap_or(Err(Error::Storage(503))),
+        operation,
+        "initialize",
+        None,
+    )
 }
 pub async fn status(
     WorkspaceDatabase(db): WorkspaceDatabase,
@@ -65,12 +94,15 @@ pub async fn status(
     let Ok(operation) = Uuid::parse_str(&operation) else {
         return failure(Error::NotFound);
     };
-    response(
+    upload_response(
         async {
             let u = db.drive_upload(&claims, operation).await?;
             drive_storage::status(&db, &claims, &u).await
         }
         .await,
+        Some(operation),
+        "status",
+        None,
     )
 }
 pub async fn part(
@@ -103,7 +135,12 @@ pub async fn part(
             .await
             .map(|()| json!({"stored":true,"index":index}))
     });
-    response(task.await.unwrap_or(Err(Error::Storage(503))))
+    upload_response(
+        task.await.unwrap_or(Err(Error::Storage(503))),
+        Some(operation),
+        "part",
+        Some(index),
+    )
 }
 pub async fn finish(
     WorkspaceDatabase(db): WorkspaceDatabase,
@@ -117,7 +154,12 @@ pub async fn finish(
         let u = db.drive_upload(&claims, operation).await?;
         drive_storage::finish(&db, &claims, &u).await
     });
-    response(task.await.unwrap_or(Err(Error::Storage(503))))
+    upload_response(
+        task.await.unwrap_or(Err(Error::Storage(503))),
+        Some(operation),
+        "finish",
+        None,
+    )
 }
 pub async fn cancel(
     WorkspaceDatabase(db): WorkspaceDatabase,

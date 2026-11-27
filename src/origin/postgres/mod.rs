@@ -104,6 +104,7 @@ pub(crate) enum Error {
     Identity,
     Conflict(&'static str),
     NoPlacement,
+    StorageCapacity { requested: i64, available: i64 },
     LeaseLost,
     Database(String),
     Storage(u16),
@@ -142,7 +143,11 @@ impl std::fmt::Display for Error {
             Self::Conflict(message) => write!(f, "Origin storage conflict: {message}"),
             Self::NoPlacement => write!(
                 f,
-                "No verified active N1 pool has placement budget; existing ownership is unchanged"
+                "No verified writable N1 pool is available for placement"
+            ),
+            Self::StorageCapacity { requested, available } => write!(
+                f,
+                "N1 pool budget is insufficient for {requested} bytes ({available} bytes available on the largest writable pool)"
             ),
             Self::LeaseLost => write!(
                 f,

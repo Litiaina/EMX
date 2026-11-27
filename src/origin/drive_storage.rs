@@ -8,6 +8,9 @@ use super::{
 use crate::middleware::auth::Claims;
 use serde_json::{Value, json};
 use uuid::Uuid;
+pub(crate) const MAX_PART_BYTES: usize = 50 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
+
 pub(crate) fn plan(o: &super::postgres::Object) -> Result<link::Upload> {
     let part = o.part_bytes.filter(|n| *n > 0).ok_or(Error::Identity)? as u64;
     Ok(link::Upload {
@@ -36,8 +39,15 @@ pub(crate) async fn initialize(db: &Database, claims: &Claims, u: &Upload) -> Re
             return Err(Error::Storage(503));
         }
         let pool = db.payload_pool(object.uid).await?;
-        let (part, _) = link::geometry(u.size as u64, 8 << 20, &pool).map_err(storage::failure)?;
-        if part > 50 * 1024 * 1024 {
+        // Prefer about 512 parts for large files while keeping the existing
+        // minimum and browser cap. Allocated sessions keep their stored geometry.
+        let size = u.size as u64;
+        let preferred = size
+            .div_ceil(512)
+            .next_multiple_of(MIB)
+            .clamp(8 * MIB, MAX_PART_BYTES as u64);
+        let (part, _) = link::geometry(size, preferred, &pool).map_err(storage::failure)?;
+        if part > MAX_PART_BYTES as u64 {
             return Err(Error::Validation("This file requires a native part above the supported 50 MiB browser transfer size.".into()));
         }
         let client = storage::client(&route).await?;
@@ -58,7 +68,7 @@ pub(crate) async fn initialize(db: &Database, claims: &Claims, u: &Upload) -> Re
                 }
             })?;
         let allocation = connection
-            .begin(&pool, u.size as u64, 8 << 20)
+            .begin(&pool, size, preferred)
             .await
             .map_err(storage::failure)?;
         drop(connection);
@@ -110,24 +120,41 @@ pub(crate) async fn status(db: &Database, claims: &Claims, u: &Upload) -> Result
         Err(e) => return Err(storage::failure(e)),
     };
     let mut confirmed = std::collections::BTreeSet::new();
-    if !ready {
+    if !ready && upload.parts > 0 {
         let receipts = db.drive_receipts(object.uid).await?;
-        for start in (0..upload.parts).step_by(64) {
+        let page = (64 * MIB / upload.part_bytes).max(1);
+        // Probe the staging object even before its first receipt. Only pages
+        // containing receipts can contribute resumable parts.
+        let starts: std::collections::BTreeSet<_> = receipts
+            .iter()
+            .filter(|&&index| index < upload.parts)
+            .map(|index| index / page * page)
+            .collect();
+        let pages = if starts.is_empty() {
+            vec![(0, 1)]
+        } else {
+            starts.into_iter().map(|start| (start, page)).collect()
+        };
+        for (start, limit) in pages {
             let report = connection
                 .control(n1_native_client::Command::UploadStatus {
                     object_key: upload.object_key.clone(),
                     start,
-                    limit: 64,
+                    limit,
                 })
                 .await
                 .map_err(storage::failure)?;
-            let end = (start + 64).min(upload.parts);
+            let end = (start + limit).min(upload.parts);
             if report["checked_start"].as_u64() != Some(start)
                 || report["checked_end"].as_u64() != Some(end)
                 || report["parts"].as_u64() != Some(upload.parts)
-                || report["unavailable_members"]
-                    .as_array()
-                    .is_none_or(|v| !v.is_empty())
+            {
+                return Err(Error::Storage(502));
+            }
+            if !report["unavailable_members"]
+                .as_array()
+                .ok_or(Error::Storage(502))?
+                .is_empty()
             {
                 return Err(Error::Storage(503));
             }
@@ -135,11 +162,15 @@ pub(crate) async fn status(db: &Database, claims: &Claims, u: &Upload) -> Result
                 .as_array()
                 .ok_or(Error::Storage(502))?
                 .iter()
-                .map(|v| v.as_u64().ok_or(Error::Storage(502)))
+                .map(|v| {
+                    v.as_u64()
+                        .filter(|index| (start..end).contains(index))
+                        .ok_or(Error::Storage(502))
+                })
                 .collect::<Result<std::collections::BTreeSet<_>>>()?;
-            for n in start..end {
-                if receipts.contains(&n) && !missing.contains(&n) {
-                    confirmed.insert(n);
+            for index in receipts.range(start..end) {
+                if !missing.contains(index) {
+                    confirmed.insert(*index);
                 }
             }
         }
