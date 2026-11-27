@@ -277,6 +277,45 @@
     color: var(--primary-text);
   }
 
+  .section-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 clamp(.65rem, 2vw, 1.5rem);
+    min-width: 0;
+  }
+  .section-tabs > :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    min-height: 2.75rem;
+    max-width: 100%;
+    padding: .45rem .2rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-2);
+    font-weight: 620;
+    text-align: start;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    transition: color var(--motion-fast);
+  }
+  .section-tabs > :is(a, button):hover { color: var(--text); }
+  .section-tabs > [aria-current='page'] { color: var(--primary-text); }
+  .section-tabs:not([data-tab-marker]) > [aria-current='page'] {
+    box-shadow: inset 0 -2px var(--primary);
+  }
+  .section-tabs[data-tab-marker]::before {
+    z-index: 1;
+    height: 2px;
+    border: 0;
+    border-radius: 2px 2px 0 0;
+    background: var(--primary);
+    box-shadow: none;
+    transform: translate3d(var(--tab-marker-x), calc(var(--tab-marker-y) + var(--tab-marker-height) - 2px), 0);
+  }
+  .section-tabs > :is(a, button):focus-visible { outline-offset: 3px; }
+
   .auth-page { min-height: 100dvh; display: grid; place-items: center; padding: clamp(1rem, 4vw, 3rem); background: var(--sidebar); }
   .auth-shell { width: min(60rem, 100%); display: grid; min-height: auto; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); box-shadow: var(--shadow-popover); overflow: hidden; }
   .auth-identity { display: grid; align-content: center; padding: clamp(1.8rem, 4vw, 3.5rem); border: 0; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--primary) 5%, var(--surface-2)); color: var(--text); }

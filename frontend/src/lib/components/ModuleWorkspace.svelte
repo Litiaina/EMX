@@ -95,7 +95,21 @@
   <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate&&active.kind!=='form'}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
  </header>
  {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen&&!preview}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
- <div class="module-view-bar"><nav class="segments tab-track" use:tabIndicator aria-label="Module views">{#each layout.views as view (view.id)}<button type="button" class:active={active.id===view.id} aria-current={active.id===view.id?'page':undefined} onclick={()=>choose(view)}>{view.name}</button>{/each}</nav><details class="view-options"><summary class="button">Options</summary><div><button class="button" onclick={()=>readingOpen=true}>Reading settings</button>{#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}</div></details></div>
+ <div class="module-view-bar">
+  <nav class="section-tabs tab-track" use:tabIndicator aria-label="Module views">
+   {#each layout.views as view (view.id)}
+    <button type="button" aria-current={active.id===view.id?'page':undefined}
+     onclick={()=>choose(view)}>{view.name}</button>
+   {/each}
+  </nav>
+  <details class="view-options">
+   <summary class="button">Options</summary>
+   <div>
+    <button class="button" onclick={()=>readingOpen=true}>Reading settings</button>
+    {#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}
+   </div>
+  </details>
+ </div>
  <div class="tab-panel" use:tabPanel={layout.views.indexOf(active)}>
  {#key active.id + ':' + active.kind}
  <div class="module-view-body">
@@ -147,8 +161,15 @@
  .module-description{color:var(--text-2);font-size:.8125rem;line-height:1.6;padding:.65rem .8rem;margin:.4rem 0;max-width:65rem;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--card-radius)}
  .module-description p{margin:0}.module-description p+p{margin-top:.5rem}
  .workspace-actions{display:flex;flex-wrap:wrap;gap:.4rem;flex-shrink:0}
- .module-view-bar{display:flex;align-items:center;gap:.65rem;justify-content:space-between;margin-bottom:1.15rem}
- .module-view-bar nav{min-width:0}
+ .module-view-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+  margin-bottom: 1.15rem;
+  border-bottom: 1px solid var(--line);
+ }
+ .module-view-bar nav { flex: 1; }
+ .view-options { margin-top: .25rem; }
  .module-view-body{min-width:0}
  .module-view-body:empty{display:none}
  .form-saved{width:min(100%,64rem);margin-inline:auto;padding:1.25rem;box-sizing:border-box}

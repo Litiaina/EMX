@@ -99,7 +99,7 @@
 <section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
   <header class="dashboard-hero"><h1 id="dashboard-title">{dashboardLabel}</h1></header>
   {#if inbox}
-    <nav class="dashboard-sections tab-track" use:tabIndicator aria-label="Dashboard sections">
+    <nav class="dashboard-sections section-tabs tab-track" use:tabIndicator aria-label="Dashboard sections">
       <a aria-current={!showInbox?'page':undefined} href="#dashboard">Overview</a>
       <a aria-current={showInbox?'page':undefined} href="#dashboard?inbox=1">
         My inbox
@@ -156,39 +156,9 @@
 
 <style>
   .dashboard-sections {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 clamp(.65rem, 2vw, 1.5rem);
     margin-bottom: 1rem;
     border-bottom: 1px solid var(--line);
   }
-  .dashboard-sections a {
-    display: inline-flex;
-    align-items: center;
-    gap: .45rem;
-    min-height: 2.75rem;
-    padding: .45rem .2rem;
-    color: var(--text-2);
-    font-weight: 620;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: color var(--motion-fast);
-  }
-  .dashboard-sections a:hover { color: var(--text); }
-  .dashboard-sections a[aria-current='page'] { color: var(--primary-text); }
-  .dashboard-sections:not(:global([data-tab-marker])) a[aria-current='page'] {
-    box-shadow: inset 0 -2px var(--primary);
-  }
-  .dashboard-sections:global([data-tab-marker])::before {
-    z-index: 1;
-    height: 2px;
-    border: 0;
-    border-radius: 2px 2px 0 0;
-    background: var(--primary);
-    box-shadow: none;
-    transform: translate3d(var(--tab-marker-x), calc(var(--tab-marker-y) + var(--tab-marker-height) - 2px), 0);
-  }
-  .dashboard-sections a:focus-visible { outline-offset: 3px; }
   .unread-count {
     display: inline-grid;
     place-items: center;
