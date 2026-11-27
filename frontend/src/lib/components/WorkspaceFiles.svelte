@@ -399,10 +399,29 @@
         </div>
       {/if}
       <div class="library-controls">
-        <div class="segments" role="group" aria-label="File type">
-          {#each fileTypes as type}
-            <button type="button" aria-pressed={location.kind === type.value} onclick={() => navigate(location.prefix, location.query, type.value)}>{type.label}</button>
-          {/each}
+        <div class="file-command-slot">
+          {#if selected.length}
+            <div class="selection-actions" role="group" aria-label="File commands">
+              <strong aria-live="polite">{selected.length} selected</strong>
+              {#if single}
+                <button class="tool" aria-label={single.kind === 'folder' ? 'Open folder' : 'Preview'} title={single.kind === 'folder' ? 'Open folder' : 'Preview'} onclick={() => single && open(single)} disabled={busy}>
+                  {#if single.kind === 'folder'}<Folder size={17}/><span>Open folder</span>{:else}<Eye size={17}/><span>Preview</span>{/if}
+                </button>
+                {#if single.kind === 'file'}<button class="tool" aria-label="Download" title="Download" disabled={busy || transfer} onclick={() => single?.kind === 'file' && void download([single.file.id])}><ArrowDownToLine size={17}/><span>Download</span></button>{/if}
+              {/if}
+              {#if canArchive}
+                <button class="tool" aria-label="Export ZIP" title={archiveTooLarge ? 'ZIP exports are limited to 8 GiB. Select fewer files.' : 'Export ZIP'} disabled={busy || transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={17}/><span>Export ZIP</span></button>
+              {/if}
+              <button class="tool" aria-label="Details pane" title="Details pane" aria-pressed={detailsOpen} onclick={() => detailsOpen = !detailsOpen}><Info size={17}/><span>Details</span></button>
+              <button class="tool" aria-label="Clear selection" title="Clear selection" onclick={clearSelection}><X size={16}/></button>
+            </div>
+          {:else}
+            <div class="segments" role="group" aria-label="File type">
+              {#each fileTypes as type}
+                <button type="button" aria-pressed={location.kind === type.value} onclick={() => navigate(location.prefix, location.query, type.value)}>{type.label}</button>
+              {/each}
+            </div>
+          {/if}
         </div>
         <div class="search-tools">
           <form class="search" onsubmit={event => { event.preventDefault(); navigate(location.prefix, search.trim(), location.kind); }}>
@@ -429,26 +448,6 @@
 
       <div class="browser" class:with-inspector={detailsOpen}>
         <div class="listing">
-          {#if selected.length}
-            <div class="selection-bar">
-              <strong>{selected.length} selected</strong>
-              <div class="actions" aria-label="File commands">
-                {#if single}
-                  <button class="tool" onclick={() => single && open(single)} disabled={busy}>
-                    {#if single.kind === 'folder'}<Folder size={17}/> Open folder{:else}<Eye size={17}/> Preview{/if}
-                  </button>
-                  {#if single.kind === 'file'}<button class="tool" disabled={busy || transfer} onclick={() => single?.kind === 'file' && void download([single.file.id])}><ArrowDownToLine size={17}/> Download</button>{/if}
-                {/if}
-                {#if canArchive}
-                  <button class="tool" disabled={busy || transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={17}/> Export ZIP</button>
-                {/if}
-                <button class="tool" aria-label="Details pane" title="Details pane" aria-pressed={detailsOpen} onclick={() => detailsOpen = !detailsOpen}><Info size={17}/> Details</button>
-                <button class="tool" aria-label="Clear selection" title="Clear selection" onclick={clearSelection}><X size={16}/></button>
-              </div>
-            </div>
-          {/if}
-          {#if archiveTooLarge && canArchive}<p class="selection-note">ZIP exports are limited to 8 GiB. Select fewer files.</p>{/if}
-
           <div class="files-table" aria-busy={busy} onscroll={() => closeMenu()}>
             {#if error}
               <div class="empty" role="alert"><h3>This location couldn’t be loaded</h3><p>{error}</p><button class="button" onclick={resetPage}>Try again</button></div>
@@ -515,6 +514,7 @@
               </table>
             {/if}
           </div>
+          {#if archiveTooLarge && canArchive}<p class="selection-note">ZIP exports are limited to 8 GiB. Select fewer files.</p>{/if}
           <footer class="status-bar">
             <span>{selected.length ? `${selected.length} selected${selectedFiles.length ? ' · ' + size(totalBytes) : ''}` : `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`}</span>
             {#if previousPages.length || next}
@@ -580,7 +580,7 @@
 <style>
   .files-workspace { container: files / inline-size; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset, 1.8rem) var(--shell-gutter) 2.2rem; }
   h1, h2, h3, p { margin: 0; }
-  .heading, .library-heading, .library-controls, .search-tools, .navigation-buttons, .breadcrumbs, .actions, .pages, .inspector header, .status-bar, .feedback { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .heading, .library-heading, .library-controls, .search-tools, .navigation-buttons, .breadcrumbs, .pages, .inspector header, .status-bar, .feedback { display: flex; align-items: center; gap: .55rem; min-width: 0; }
   .heading, .library-heading, .library-controls, .inspector header, .feedback { justify-content: space-between; flex-wrap: wrap; }
   .heading { margin-bottom: 1.6rem; }
   .heading h1 { font-size: var(--page-title, 1.65rem); letter-spacing: -.035em; line-height: 1.18; }
@@ -617,12 +617,17 @@
   .tool { min-height: 2rem; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: .3rem .43rem; text-decoration: none; font-size: .82rem; }
   .tool:hover:enabled, .tool[aria-pressed='true'], .breadcrumbs button:hover { background: var(--surface-2); color: var(--text); }
   .tool:disabled { opacity: .45; cursor: default; }
-  .listing-options, .selection-bar { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
-  .listing-options, .selection-bar, .listing-options label, .layout-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .listing-options { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); }
+  .listing-options, .listing-options label, .layout-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
   .listing-options, .query-status, .selection-note { color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
   .layout-toggle { gap: .05rem; padding-right: .4rem; border-right: 1px solid var(--line); }
-  .selection-bar { justify-content: space-between; margin-bottom: .55rem; font-size: .83rem; background: var(--surface-2); }
-  .selection-bar .actions { flex-wrap: wrap; gap: .1rem; }
+  .file-command-slot { display: flex; align-items: center; flex: 1 1 0; min-width: 0; block-size: 2.6rem; container-type: inline-size; }
+  .file-command-slot > .segments { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; scrollbar-width: thin; }
+  .selection-actions { display: flex; align-items: center; gap: .25rem; max-width: 100%; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .selection-actions strong { margin-inline-end: .35rem; padding-inline: .5rem; color: var(--primary-text); font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .selection-actions > .tool { flex: none; gap: .35rem; }
+  @container (max-width: 33rem) { .selection-actions .tool > span { display: none; } }
+  .selection-note { margin: .5rem 0 0; }
   .browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
   .browser.with-inspector { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
   .listing, .files-table { min-width: 0; }
@@ -633,6 +638,7 @@
   th:last-child { border-radius: 0 var(--control-radius) var(--control-radius) 0; }
   td, th { padding: .55rem .5rem; border: 0; vertical-align: middle; }
   td { border-bottom: 1px solid var(--line); }
+  tbody tr td { transition: background-color var(--motion-fast) ease; }
   tbody tr:hover td { background: var(--surface-2); }
   tbody tr.marked td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
   .source-column { width: 23%; }
@@ -685,8 +691,7 @@
     .source-cards { gap: .5rem; margin-bottom: 1.2rem; }
     .source-cards button { min-height: 4.7rem; padding: .55rem; gap: .4rem; }
     .heading { margin-bottom: .95rem; }
-    .search-tools { flex: 1 1 100%; }
-    .library-controls .segments { flex-wrap: wrap; }
+    .file-command-slot, .search-tools { flex: 1 1 100%; }
     .source-column, .date-column { display: none; }
     table { table-layout: fixed; }
     td, th { padding-inline: .22rem; }
