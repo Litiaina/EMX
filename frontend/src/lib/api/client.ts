@@ -352,7 +352,13 @@ export async function apiUpload<T>(
 export async function apiUploadPart(path: string, body: Blob, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal, onRetry?: () => void): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
-    try { return await apiUpload(path, body, onProgress, true, signal, 'PUT'); }
+    try {
+      if (refreshToken() && uploadTokenExpiring(accessToken())) {
+        await refreshAccessToken();
+        signal?.throwIfAborted();
+      }
+      return await apiUpload(path, body, onProgress, true, signal, 'PUT');
+    }
     catch (reason) {
       if (signal?.aborted) throw signal.reason || reason;
       if (attempt >= 4 || !(reason instanceof ConnectionError || reason instanceof ApiError && TRANSIENT_STATUS.has(reason.status))) throw reason;
@@ -360,6 +366,19 @@ export async function apiUploadPart(path: string, body: Blob, onProgress?: (load
       onProgress?.(0, body.size);
       await pause(Math.min(1000 * 2 ** attempt, 12_000) + Math.random() * 250, signal);
     }
+  }
+}
+
+function uploadTokenExpiring(token: string): boolean {
+  if (!token) return true;
+  const payload = token.split('.')[1];
+  if (!payload) return false;
+  // Expiry only schedules renewal. The server still authenticates every part.
+  try {
+    const { exp } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof exp === 'number' && exp * 1000 - Date.now() < 60_000;
+  } catch {
+    return false;
   }
 }
 

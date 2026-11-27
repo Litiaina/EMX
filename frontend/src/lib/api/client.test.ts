@@ -205,6 +205,26 @@ describe('upload progress deadlines', () => {
     expect(sending.mock.calls).toEqual([[body],[body]]); expect(vi.getTimerCount()).toBe(0);
     opening.mockRestore(); sending.mockRestore();
   });
+  it('renews a nearly expired token before sending any part bytes', async () => {
+    const jwt = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 30 })).replace(/=+$/, '')}.signature`;
+    storeAuthTokens({
+      access_token: jwt, refresh_token: 'current-refresh', expires_in: 30, token_type: 'Bearer',
+      uid: 'account', email: 'upload@example.test', access_level: 2, access_name: 'Editor'
+    });
+    const fetch = vi.fn(async () => json({ access_token: 'renewed', refresh_token: 'next' }));
+    vi.stubGlobal('fetch', fetch);
+    const headers = vi.spyOn(FakeUpload.prototype, 'setRequestHeader');
+    const result = apiUploadPart('/parts/8', new Blob(['original bytes']));
+    expect(FakeUpload.instances).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledWith('/mx/v1/auth/refresh', expect.objectContaining({ method: 'POST' }));
+    expect(FakeUpload.instances).toHaveLength(1);
+    expect(headers).toHaveBeenCalledWith('Authorization', 'Bearer renewed');
+    FakeUpload.instances[0].responseText = '{"stored":true}';
+    await FakeUpload.instances[0].onload?.();
+    expect(await result).toEqual({ stored: true });
+    headers.mockRestore();
+  });
   it('bounds multipart connection retries and cleans every deadline after exhaustion',async()=>{
     const assertion=expect(apiUploadPart('/parts/0',new Blob(['same']))).rejects.toBeInstanceOf(ConnectionError);
     for(let attempt=0;attempt<5;attempt++){expect(FakeUpload.instances).toHaveLength(attempt+1);FakeUpload.instances[attempt].onerror?.();await vi.advanceTimersByTimeAsync(13000);}
