@@ -52,6 +52,10 @@ Open **Reading settings** above the table. Under **Record layout**, choose **For
 
 In **Views & layout**, add **Read complete records in boxes** and select a record title field. Under **Arrange the form and record details**, group related fields into sections. Set the profile view to **Open first** if you use it most often. In the module, click a record name to expand its information. People with attachment access can preview and download files directly from the record's **Attachments** section.
 
+## Add profile photos to a directory
+
+In **Administration → Modules & fields → Fields**, add a **File attachments** field named **Profile photo** and select **Use as the record's profile photo**. Each module can use one such field. Open a record, choose a PNG, JPEG, WebP or GIF photo up to 5 MiB, and save. It appears on directory cards, record profiles, and in the record header for viewers with attachment and field access. Add **Profile photo** to a Records view’s columns to show it in the table too. Choose another image and save to replace it.
+
 ## Leave and time off example
 
 1. Under **Administration → Modules & fields**, configure a **Staff** module. Add a searchable **Full name**, **Employee ID** and **Employment type**. In **Views & layout**, choose **Cards / directory**, set Full name as the title, and select the employment and balance fields people should see. The directory opens a staff record with its authorized linked records.

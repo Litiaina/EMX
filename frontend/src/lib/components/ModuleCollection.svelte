@@ -5,6 +5,8 @@
  import type {ModuleView,RecordSection} from '../api/moduleViews';
  import ChevronDown from '@lucide/svelte/icons/chevron-down';
  import RecordDetails from './RecordDetails.svelte';
+ import RecordPhoto from './RecordPhoto.svelte';
+ import {isRecordPhotoField,recordPhotoFile} from '../util/recordPhoto';
  import {listRecords} from '../api/workspace';
  import {recordFieldText} from '../util/moduleViews';
  import {fieldState} from '../util/formRules';
@@ -23,6 +25,7 @@
  async function reload(){controller?.abort();const request=new AbortController();controller=request;const current=++generation;loading=true;error='';try{const next=await listRecords({page,limit:24,q:applied,attachments:view.kind==='documents'?'with':undefined},moduleUid,request.signal);if(!dead&&current===generation){result=next;if(page>Math.max(1,next.total_pages)){page=Math.max(1,next.total_pages);void reload();}}}catch(e){if(!request.signal.aborted&&!dead)error=e instanceof Error?e.message:String(e);}finally{if(current===generation)loading=false;}}
  function title(record:MxRecord){return view.title_field?recordFieldText(record,view.title_field,fields):recordFieldText(record,fields.find(f=>f.field_type!=='attachments')?.key||'',fields);}
  function text(record:MxRecord,key:string){const field=fields.find(f=>f.key===key);return field&&!fieldState(field,record.values).visible?'Not applicable':recordFieldText(record,key,fields);}
+ const photoField=$derived(canAttachments?fields.find(isRecordPhotoField):undefined);
  const cardFields=$derived(view.fields.map(key=>fields.find(f=>f.key===key)).filter((f):f is FieldDefinition=>!!f&&f.field_type!=='attachments'));
 </script>
 <div class="collection-tools"><form role="search" onsubmit={e=>{e.preventDefault();applied=search.trim();page=1;void reload();}}><label class="sr-only" for="collection-search">Search this collection</label><input id="collection-search" type="search" bind:value={search} placeholder={view.kind==='documents'?'Search document names and record fields…':view.kind==='profiles'?'Search records and attachments…':'Search this directory…'}/><button class="button" type="submit">Search</button></form><span role="status">{loading?'Loading…':`${result?.total.toLocaleString()??0} ${view.kind==='documents'?'records with files':'results'}`}</span><button class="button" disabled={loading} onclick={reload}>Refresh</button></div>
@@ -35,6 +38,7 @@
       <button class="profile-toggle" type="button" aria-expanded={expandedUid===record.uid} aria-controls={`profile-${record.uid}`}
         onclick={()=>expandedUid=expandedUid===record.uid?'':record.uid}>
         <ChevronDown size={17} aria-hidden="true"/>
+        {#if photoField}<RecordPhoto name={title(record)} recordUid={record.uid} file={recordPhotoFile(record,photoField)}/>{/if}
         <span><strong>{title(record)}</strong>{#if canAttachments&&record.attached_files.length}<small>{record.attached_files.length} attachment{record.attached_files.length===1?'':'s'}</small>{/if}</span>
       </button>
       <button class="button small" type="button" onclick={()=>onOpen(record.uid)}>Open record</button>
@@ -46,7 +50,10 @@
     </div>
   {:else}
   {#if view.kind==='documents'}<div class="document-cover">{#if record.attached_files[0]}<RecordAttachmentThumbnail recordUid={record.uid} file={record.attached_files[0]} onOpen={()=>preview={record,file:record.attached_files[0]}}/>{/if}<span>{record.attached_files.length} file{record.attached_files.length===1?'':'s'}</span></div>{/if}
-  <div class="collection-card-heading">{#if view.kind!=='documents'}<div class="directory-avatar" aria-hidden="true">{title(record).slice(0,2).toLocaleUpperCase()}</div>{/if}<button class="collection-title" class:bold={fieldIsBold($reading,moduleUid,fields.find(f=>f.key===view.title_field)?.uid||'')} onclick={()=>onOpen(record.uid)}>{title(record)}</button></div>
+  <div class="collection-card-heading">{#if view.kind!=='documents'}
+    {#if photoField}<RecordPhoto name={title(record)} recordUid={record.uid} file={recordPhotoFile(record,photoField)}/>
+    {:else}<div class="directory-avatar" aria-hidden="true">{title(record).slice(0,2).toLocaleUpperCase()}</div>{/if}
+  {/if}<button class="collection-title" class:bold={fieldIsBold($reading,moduleUid,fields.find(f=>f.key===view.title_field)?.uid||'')} onclick={()=>onOpen(record.uid)}>{title(record)}</button></div>
   <dl>{#each cardFields as field}
     {@const value=record.values[field.key]}
     {@const visible=value!=null&&value!==''&&!record.restricted_fields?.includes(field.key)&&fieldState(field,record.values).visible}

@@ -24,6 +24,8 @@
   import type { Session } from '../api/types';
   import { deleteRecord, getRecord, listRecords, loadModuleSchema, loadSchema } from '../api/workspace';
   import RecordEditor from './RecordEditor.svelte';
+  import RecordPhoto from './RecordPhoto.svelte';
+  import { isRecordPhotoField, recordPhotoFile } from '../util/recordPhoto';
   import RecordDetails from './RecordDetails.svelte';
   import RecordAttachmentPreview from './RecordAttachmentPreview.svelte';
   import type {RecordSection} from '../api/moduleViews';
@@ -637,6 +639,15 @@
                 <td class:personal-field-bold={fieldIsBold($readingPreferences,moduleUid,field.uid)} class={field.field_type === 'long_text' ? 'long-text-cell' : ''} data-field-uid={field.uid} data-label={field.label} data-field-type={field.field_type} title={field.field_type === 'long_text' ? undefined : display(row, field.key)}>
                   {#if row.restricted_fields?.includes(field.key)}<span class="muted">Restricted</span>
                   {:else if !fieldState(field,row.values).visible}<span class="muted">Not applicable</span>
+                  {:else if isRecordPhotoField(field)}
+                    {@const photo = canAttachments ? recordPhotoFile(row,field) : undefined}
+                    {#if photo || (canAttachments && canUpdate)}
+                      <button class="attachment-cell-button photo-cell" class:empty={!photo}
+                        aria-label={photo ? 'View profile photo' : 'Add profile photo'}
+                        onclick={(event) => { event.stopPropagation(); openRecord(row, true, !photo && canUpdate); }}>
+                        {#if photo}<RecordPhoto name="Photo" recordUid={row.uid} file={photo}/>{:else}Add photo{/if}
+                      </button>
+                    {:else}<span class="muted">—</span>{/if}
                   {:else if field.field_type === 'attachments'}
                     {@const fieldFiles = row.attached_files.filter((file) => file.attachment_field_uid === field.uid)}
                     <button class="attachment-cell-button" class:empty={!fieldFiles.length} onclick={(event) => { event.stopPropagation(); openRecord(row, true); }}>{fieldFiles.length ? `${fieldFiles.length} file${fieldFiles.length === 1 ? '' : 's'}` : 'No files'}</button>
@@ -698,6 +709,7 @@
 {#if importer && schema}{#key moduleUid}<ImportRecords {schema} {moduleUid} history={importer === 'history'} onClose={() => { importer = null; importMenuAnchor?.focus({ preventScroll: true }); }} onChanged={() => refresh(true)} />{/key}{/if}
 
 <style>
+  .photo-cell { display: inline-flex; align-items: center; padding: .125rem .25rem; --record-photo-size: 2rem; }
   .records-reader{min-width:0}
   .reader-entry{padding-bottom:.85rem;min-width:0}
   .reader-heading{display:flex;align-items:center;justify-content:space-between;gap:.7rem 1rem;flex-wrap:wrap;min-width:0}

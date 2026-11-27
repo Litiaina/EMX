@@ -24,6 +24,7 @@ pub(crate) struct NewFile {
     pub mime: String,
     pub size: i64,
     pub sha256: String,
+    pub profile_photo: bool,
 }
 fn validate(file: &NewFile) -> Result<()> {
     if file.base < 1
@@ -96,7 +97,23 @@ async fn quota(
     tx: &mut Transaction<'_, Postgres>,
     file: &NewFile,
     field: &FieldDefinition,
-) -> Result<()> {
+) -> Result<Option<String>> {
+    if file.profile_photo != field.is_profile_photo() {
+        return Err(Error::Conflict(
+            "This attachment field changed while the upload was pending. Reload the record before uploading.",
+        ));
+    }
+    if file.profile_photo {
+        let current = query(
+            "SELECT f.uid,o.content_type FROM mx_workspace.record_files f JOIN mx_origin.objects o ON o.uid=f.object_uid
+             WHERE f.record_uid=$1 AND f.field_uid=$2 AND f.deleted_at IS NULL LIMIT 2"
+        ).bind(&file.record).bind(&file.field).fetch_all(&mut **tx).await?;
+        return match current.as_slice() {
+            [] => Ok(None),
+            [photo] if matches!(photo.try_get::<&str,_>("content_type")?, "image/png" | "image/jpeg" | "image/webp" | "image/gif") => Ok(Some(photo.try_get("uid")?)),
+            _ => Err(Error::Validation("This field contains other saved attachments. Move them before replacing the profile photo.".into())),
+        };
+    }
     let count:i64=query("SELECT count(*) n FROM mx_workspace.record_files WHERE record_uid=$1 AND field_uid=$2 AND deleted_at IS NULL").bind(&file.record).bind(&file.field).fetch_one(&mut **tx).await?.try_get("n")?;
     let max = if field.config["multiple"] == false {
         Some(1)
@@ -110,7 +127,7 @@ async fn quota(
         )));
     }
     if query("SELECT uid FROM mx_workspace.record_files WHERE record_uid=$1 AND field_uid=$2 AND lower(file_name COLLATE \"C\")=lower($3 COLLATE \"C\") AND deleted_at IS NULL").bind(&file.record).bind(&file.field).bind(&file.name).fetch_optional(&mut **tx).await?.is_some(){return Err(Error::Conflict("This attachment field already has a file with that name."));}
-    Ok(())
+    Ok(None)
 }
 pub(super) async fn snapshot(
     tx: &mut Transaction<'_, Postgres>,
@@ -170,12 +187,12 @@ impl Database {
         claims: &Claims,
         record: &str,
         field: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
-        admission(&mut tx, claims, record, field, "update").await?;
+        let (_, field, _) = admission(&mut tx, claims, record, field, "update").await?;
         tx.commit().await?;
-        Ok(())
+        Ok(field.is_profile_photo())
     }
     /// Bind intent to authenticated owner and whole-source digest before N1 is
     /// allocated. Replays cannot move it to another record/field or payload.
@@ -269,19 +286,15 @@ impl Database {
                 "The original native payload is not durably ready.",
             ));
         }
-        let count: i64 = query("SELECT count(*) n FROM mx_workspace.record_files WHERE record_uid=$1 AND field_uid=$2 AND deleted_at IS NULL").bind(&file.record).bind(&file.field).fetch_one(&mut *tx).await?.try_get("n")?;
-        let max = if field.config["multiple"] == false {
-            Some(1)
-        } else {
-            field.config["max_files"].as_u64().filter(|n| *n > 0)
-        };
-        if max.is_some_and(|m| count as u64 >= m) {
-            return Err(Error::Validation(format!(
-                "{} already contains its maximum number of files.",
-                field.label
-            )));
+        if let Some(previous) = quota(&mut tx, file, &field).await? {
+            // The previous image remains in record history. Retire it only in
+            // the same transaction that publishes the verified new image.
+            query("UPDATE mx_workspace.record_files SET deleted_at=$2 WHERE uid=$1")
+                .bind(previous)
+                .bind(chrono::Utc::now().timestamp_millis())
+                .execute(&mut *tx)
+                .await?;
         }
-        if query("SELECT uid FROM mx_workspace.record_files WHERE record_uid=$1 AND field_uid=$2 AND lower(file_name COLLATE \"C\")=lower($3 COLLATE \"C\") AND deleted_at IS NULL").bind(&file.record).bind(&file.field).bind(&file.name).fetch_optional(&mut *tx).await?.is_some() { return Err(Error::Conflict("This attachment field already has a file with that name.")); }
         query("INSERT INTO mx_workspace.record_files(uid,record_uid,field_uid,file_name,field_label,storage_name,object_uid,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
             .bind(&uid).bind(&file.record).bind(&file.field).bind(&file.name).bind(&field.label).bind(field.config["storage_name"].as_str().unwrap_or(&field.label)).bind(object).bind(chrono::Utc::now().timestamp_millis()).execute(&mut *tx).await?;
         let next = revision.checked_add(1).ok_or(Error::Identity)?;

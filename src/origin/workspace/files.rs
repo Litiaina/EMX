@@ -1,5 +1,6 @@
 use super::{
     WorkspaceDatabase,
+    assets::{MAX_BYTES as MAX_PHOTO_BYTES, valid_image},
     schema::{failure, reply},
 };
 use crate::{
@@ -22,7 +23,7 @@ use axum::{
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
 
 pub(super) fn delivery_error(error: Error) -> Response {
@@ -91,9 +92,19 @@ pub async fn upload_mx_attachment_field(
     Extension(limit): Extension<UploadLimit>,
     mut multipart: Multipart,
 ) -> Response {
-    if let Err(e) = db.authorize_record_upload(&claims, &record, &field).await {
-        return failure(e);
-    }
+    let profile_photo = match db.authorize_record_upload(&claims, &record, &field).await {
+        Ok(mode) => mode,
+        Err(error) => return failure(error),
+    };
+    let photo_limit = profile_photo && (limit.bytes == 0 || limit.bytes > MAX_PHOTO_BYTES);
+    let file_limit = if photo_limit {
+        UploadLimit {
+            bytes: MAX_PHOTO_BYTES,
+            name: "profile photo",
+        }
+    } else {
+        limit
+    };
     let mut base = None;
     let mut operation = None;
     let mut files = Vec::new();
@@ -158,7 +169,7 @@ pub async fn upload_mx_attachment_field(
             );
         }
         let name = part.file_name().unwrap_or("attachment.bin").to_owned();
-        let mime = part
+        let mut mime = part
             .content_type()
             .unwrap_or("application/octet-stream")
             .to_owned();
@@ -171,8 +182,14 @@ pub async fn upload_mx_attachment_field(
             h.update((files.len() as u64).to_be_bytes());
             Uuid::from_bytes(h.finalize()[..16].try_into().expect("digest prefix"))
         };
-        let mut spool = match read_file(part, Extension(limit)).await {
+        let mut spool = match read_file(part, Extension(file_limit)).await {
             Ok(s) => s,
+            Err(e) if photo_limit && e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                return reply(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"response":"Choose a profile photo up to 5 MiB."}),
+                );
+            }
             Err(e) => return e,
         };
         if spool.is_empty() {
@@ -180,6 +197,32 @@ pub async fn upload_mx_attachment_field(
                 StatusCode::BAD_REQUEST,
                 json!({"response":"Attachment is empty."}),
             );
+        }
+        if profile_photo {
+            if !matches!(multipart.next_field().await, Ok(None)) {
+                return reply(
+                    StatusCode::BAD_REQUEST,
+                    json!({"response":"Choose one profile photo per upload."}),
+                );
+            }
+            let Some((_, image_type)) =
+                crate::api::account::handler::profile_photo_type(&mime, &name)
+            else {
+                return reply(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    json!({"response":"Choose a PNG, JPEG, WebP or GIF profile photo."}),
+                );
+            };
+            let mut bytes = Vec::with_capacity(spool.len());
+            if spool.file.read_to_end(&mut bytes).await.is_err()
+                || spool.file.rewind().await.is_err()
+            {
+                return transfer_error(Error::Storage(503), Some(op));
+            }
+            if let Err(error) = valid_image(bytes, image_type).await {
+                return error;
+            }
+            mime = image_type.into();
         }
         let sha256 = match storage::digest(&mut spool).await {
             Ok(d) => d,
@@ -194,6 +237,7 @@ pub async fn upload_mx_attachment_field(
             mime,
             size: spool.len() as i64,
             sha256,
+            profile_photo,
         };
         let (_, logical) = match db.begin_record_file(&claims, &file).await {
             Ok(u) => u,
@@ -222,6 +266,9 @@ pub async fn upload_mx_attachment_field(
                 files.push(meta);
                 revision = r;
                 base = Some(r);
+                if profile_photo {
+                    break;
+                }
             }
             Err(e) => return transfer_error(e, Some(op)),
         }

@@ -112,6 +112,16 @@ pub(super) async fn catalog(tx: &mut Transaction<'_, Postgres>) -> Result<Catalo
 }
 pub(super) fn validate(catalog: &Catalog, module: &str, candidate: &FieldDefinition) -> Result<()> {
     let local = catalog.fields(module).map_err(Error::Validation)?;
+    if candidate.active
+        && candidate.is_profile_photo()
+        && local
+            .iter()
+            .any(|field| field.uid != candidate.uid && field.is_profile_photo())
+    {
+        return Err(Error::Validation(
+            "This module already has a profile photo field.".into(),
+        ));
+    }
     relationships::validate_catalog(
         catalog,
         module,

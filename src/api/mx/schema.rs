@@ -28,6 +28,12 @@ pub struct FieldDefinition {
     pub config: Value,
 }
 
+impl FieldDefinition {
+    pub(crate) fn is_profile_photo(&self) -> bool {
+        self.field_type == "attachments" && self.config["profile_photo"] == true
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemFieldDefinition {
     pub key: String,
@@ -308,10 +314,12 @@ fn validate_type_config(field_type: &str, config: &Value) -> Result<Value, Strin
                 .trim()
                 .to_string();
 
-            let multiple = config
-                .get("multiple")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let profile_photo = config["profile_photo"] == true;
+            let multiple = !profile_photo
+                && config
+                    .get("multiple")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
 
             let max_files = if multiple {
                 config
@@ -323,12 +331,16 @@ fn validate_type_config(field_type: &str, config: &Value) -> Result<Value, Strin
                 Some(1)
             };
 
-            Ok(json!({
+            let mut clean = json!({
                 "storage_name": normalized_storage,
                 "description": description,
                 "multiple": multiple,
                 "max_files": max_files,
-            }))
+            });
+            if profile_photo {
+                clean["profile_photo"] = json!(true);
+            }
+            Ok(clean)
         }
 
         _ => Ok(json!({})),

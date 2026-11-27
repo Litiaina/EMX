@@ -34,7 +34,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const MAX_BYTES: usize = 5 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 5 * 1024 * 1024;
 // Small-asset decoding is optional workspace work, not a reason to allocate
 // unbounded pixel buffers or block async application workers.
 static IMAGE_WORK: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(4)));
@@ -55,7 +55,7 @@ fn operation(headers: &HeaderMap) -> Result<Uuid, Response> {
             }),
     }
 }
-async fn valid_image(data: Vec<u8>, expected: &'static str) -> Result<(), Response> {
+pub(super) async fn valid_image(data: Vec<u8>, expected: &'static str) -> Result<(), Response> {
     let permit = tokio::time::timeout(Duration::from_secs(30), IMAGE_WORK.clone().acquire_owned())
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?

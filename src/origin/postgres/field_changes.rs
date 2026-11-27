@@ -285,6 +285,7 @@ impl Database {
         };
         let computed = matches!(kind.as_str(), "formula" | "lookup" | "rollup");
         let linked = matches!(kind.as_str(), "relationship" | "lookup" | "rollup");
+        let was_profile_photo = existing.is_profile_photo();
         let next = FieldDefinition {
             uid: existing.uid,
             key: existing.key,
@@ -305,6 +306,20 @@ impl Database {
             active: request.active.unwrap_or(existing.active),
             config,
         };
+        if next.is_profile_photo() && !was_profile_photo {
+            let has_files: bool = query(
+                "SELECT EXISTS(SELECT 1 FROM mx_workspace.record_files WHERE field_uid=$1 AND deleted_at IS NULL)"
+            )
+            .bind(uid)
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get(0)?;
+            if has_files {
+                return Err(Error::Validation(
+                    "Create a new field for the profile photo. This field already contains attachments.".into(),
+                ));
+            }
+        }
         let mut view = schema::catalog(&mut tx).await?;
         let local = &mut view.modules.get_mut(&module).ok_or(Error::NotFound)?.1;
         local.retain(|f| f.uid != uid);

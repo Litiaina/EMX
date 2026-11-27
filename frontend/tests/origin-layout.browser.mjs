@@ -345,6 +345,65 @@ try {
   assert.equal(notices.notifications.length,1);
   assert.match(notices.notifications[0].body,/Closed/);
   assert.equal((await json('/mx/v1/notifications?category=statuses',{actor:'admin'})).notifications.length,0);
+  const photo=await field(people,'profile_photo','Profile photo','attachments',{profile_photo:true});
+  assert.equal(photo.config.multiple,false);
+  assert.equal(photo.config.max_files,1);
+  await run(`/mx/v1/admin/modules/${people.uid}/fields`,{
+    actor:'admin',method:'POST',status:400,
+    data:{key:'second_photo',label:'Second photo',field_type:'attachments',config:{profile_photo:true}},
+  });
+  const photoPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPwKJ+FFTEMLQkAnzdWQSoNO1wAAAAASUVORK5CYII=','base64');
+  const replacementPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPYkOSIFTEMLQkAOXdUwXB4BKEAAAAASUVORK5CYII=','base64');
+  const photoPath=`/mx/v1/records/${visible.uid}/attachments/fields/${photo.uid}`;
+  const uploadPhoto=(actor,revision,buffer,operation_uid=randomUUID())=>api.post(photoPath,{
+    headers:{Authorization:'Bearer '+accounts[actor].access_token},
+    multipart:{base_revision:String(revision),operation_uid,files:{
+      name:'Profile.png',mimeType:'image/png',buffer
+    }},
+  });
+  const photoBefore=await json(recordPath,{actor:'admin'});
+  assert.equal((await uploadPhoto('staff',photoBefore.revision,photoPng)).status(),403);
+  assert.equal((await uploadPhoto('admin',photoBefore.revision,Buffer.from('plain text'))).status(),415);
+
+  await page.setViewportSize({width:1280,height:900});
+  await page.reload({waitUntil:'commit'});
+  const cardWithPhoto=page.locator('[data-record-uid="'+visible.uid+'"]');
+  await cardWithPhoto.getByRole('button',{name:'Open record',exact:true}).click();
+  const photoDialog=page.getByRole('dialog',{name:'Elena Sample',exact:true});
+  await photoDialog.getByRole('button',{name:'Edit people register',exact:true}).click();
+  const editPhoto=page.getByRole('dialog',{name:'Edit People register',exact:true});
+  await editPhoto.getByLabel('Choose a profile photo',{exact:true}).setInputFiles({
+    name:'Profile.png',mimeType:'image/png',buffer:photoPng
+  });
+  await editPhoto.getByText('Ready — uploads when you save',{exact:true}).waitFor();
+  await editPhoto.getByRole('button',{name:'Update People register',exact:true}).click();
+  await editPhoto.waitFor({state:'hidden'});
+  await cardWithPhoto.locator('.record-photo img').waitFor({state:'visible'});
+  await cardWithPhoto.locator('.record-photo img').evaluate(image=>image.decode());
+
+  const published=await json(recordPath,{actor:'admin'});
+  const photoFiles=record=>record.attached_files.filter(item=>item.attachment_field_uid===photo.uid);
+  assert.equal(photoFiles(published).length,1);
+  assert.equal(published.attached_files.length,2,'ordinary supporting attachment remains');
+  assert.equal(photoFiles(await json(recordPath,{actor:'staff'})).length,0);
+  const originalPhotoUid=photoFiles(published)[0].uid;
+  assert.equal((await uploadPhoto('admin',published.revision,Buffer.from('invalid replacement'))).status(),415);
+  assert.equal(photoFiles(await json(recordPath,{actor:'admin'}))[0].uid,originalPhotoUid);
+  assert.equal((await uploadPhoto('admin',published.revision-1,replacementPng)).status(),409);
+  const retained=(await json(recordPath+'/versions',{actor:'admin'})).versions[0];
+  assert.ok(retained);
+  const replaceOp=randomUUID();
+  const replacement=await uploadPhoto('admin',published.revision,replacementPng,replaceOp);
+  assert.equal(replacement.status(),201,await replacement.text());
+  const replay=await uploadPhoto('admin',published.revision,replacementPng,replaceOp);
+  assert.equal(replay.status(),201,await replay.text());
+  const currentPhoto=await json(recordPath,{actor:'admin'});
+  assert.equal(currentPhoto.revision,published.revision+1);
+  assert.deepEqual(photoFiles(currentPhoto).map(item=>item.uid),(await replacement.json()).attachments.map(item=>item.uid));
+  assert.notEqual(photoFiles(currentPhoto)[0].uid,originalPhotoUid);
+  const retainedDetail=await json(recordPath+'/versions/'+retained.uid,{actor:'admin'});
+  assert.ok(retainedDetail.attachments.some(file=>file.uid===originalPhotoUid));
+
   const wide=await make('Wide information register');
   await field(wide,'name','Full name','text');
   const wideValues={};
@@ -467,7 +526,7 @@ try {
   assert.equal(preferences.preferences.module_reading[wide.uid].layout,'form');
   assert.equal((await json('/mx/v1/account/preferences',{actor:'staff'})).preferences.module_reading[wide.uid],undefined);
   assert.deepEqual(browserErrors,[]);
-  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, ordered status counts, dashboard navigation, live updates, personal notification deduplication, record profiles, attachment preview, 22-field forms, page limits, bidirectional scrolling, centered dialogs and permission-scoped keyboard search passed`);
+  console.log(`${engine}: fitted plan, PDF upload, status counts, creator-only access, ordered status counts, dashboard navigation, live updates, personal notification deduplication, record profiles, attachment preview, profile photo upload and replacement, 22-field forms, page limits, bidirectional scrolling, centered dialogs and permission-scoped keyboard search passed`);
 } catch (error) {
   if (page) console.error(await page.locator('main').ariaSnapshot().catch(()=>'Page unavailable'));
   throw error;

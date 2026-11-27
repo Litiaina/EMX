@@ -25,6 +25,8 @@
   import type { LiveMessage } from '../live/client';
   import { requestConfirmation } from '../confirmation';
   import { cloneJson } from '../util/json';
+  import RecordPhoto from './RecordPhoto.svelte';
+  import { isRecordPhotoField, isRecordPhotoFile, recordPhotoAccept, recordPhotoFile, recordPhotoMaxBytes } from '../util/recordPhoto';
   import { createRecord, deleteAttachment, deleteRecord, download, getRecord, getRecordVersion, listRecordVersions, patchRecord, previewAttachment, restoreRecordVersion, uploadAttachments } from '../api/workspace';
   import FilePreview from './FilePreview.svelte';
   import { officeExtension } from '../office/formats';
@@ -204,6 +206,7 @@
   });
 
   const fields = $derived(orderedRecordFields(schema.fields.filter((field) => field.active && !current?.restricted_fields?.includes(field.key) && (schema.viewer_access_level===0||field.config.access_scope!=='administrators') && (canAttachments || field.field_type !== 'attachments')).sort((a, b) => a.position - b.position),recordSections));
+  const photoField=$derived(fields.find(isRecordPhotoField));
   const states=$derived(Object.fromEntries(fields.map(field=>[field.key,fieldState(field,values)])));
   const unassignedFiles = $derived(current?.attached_files.filter((file) => !file.attachment_field_uid) || []);
 
@@ -390,6 +393,22 @@
     catch (reason) { attachmentProblem = reason instanceof Error ? reason.message : 'Could not verify the upload limit. Retry when connected.'; return; }
     if (destroyed || busy || !canWrite || deletedRemotely) return;
     attachmentProblem = '';
+    if (isRecordPhotoField(field)) {
+      const photo = files[0];
+      if (files.length !== 1 || !isRecordPhotoFile(photo)) {
+        attachmentProblem = 'Choose one PNG, JPEG, WebP or GIF profile photo.';
+        return;
+      }
+      const limit = Math.min(maximumBytes || recordPhotoMaxBytes, recordPhotoMaxBytes);
+      if (!photo.size || photo.size > limit) {
+        attachmentProblem = 'Choose a non-empty profile photo up to ' + limit / 1024 ** 2 + ' MiB.';
+        return;
+      }
+      for (const previous of pending[field.uid] || []) delete fileProgress[fileKey(previous)];
+      pending[field.uid] = [photo];
+      fileProgress[fileKey(photo)] = { percent: 0, label: 'Ready — uploads when you save' };
+      return;
+    }
     const queued = [...(pending[field.uid] || [])];
     const storedCount = filesFor(field).length;
     const maximum = attachmentLimit(field);
@@ -447,7 +466,8 @@
     if(!await changeValues(Object.fromEntries(Object.entries(prepared.values).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(values[key]))),prepared.resets))return;
     const problems=prepareForm(fields,values,{}).errors;if(problems.length){error=problems.join(' ');return;}
     for (const field of fields.filter((item) => item.field_type === 'attachments'&&states[item.key]?.visible)) {
-      const totalFiles = filesFor(field).length + (pending[field.uid]?.length || 0);
+      const queued = pending[field.uid]?.length || 0;
+      const totalFiles = isRecordPhotoField(field) && queued ? queued : filesFor(field).length + queued;
       const maximum = attachmentLimit(field);
       if (field.required && totalFiles === 0) { error = `${field.label} requires at least one file.`; return; }
       if (maximum > 0 && totalFiles > maximum) { error = `${field.label} allows at most ${maximum} file${maximum === 1 ? '' : 's'}.`; return; }
@@ -682,7 +702,12 @@
     <header class="inline-form-heading"><h2 id={titleId}>{formTitle}</h2>{#if formDescription}<p>{formDescription}</p>{/if}</header>
   {:else}
     <header class="dialog-head">
+      <div class="record-heading-identity">
+      {#if current && photoField && states[photoField.key]?.visible}
+        <RecordPhoto name={recordIdentity(current)} recordUid={current.uid} file={recordPhotoFile(current,photoField)} />
+      {/if}
       <div class="record-header-title">{#if current && !canWrite}<p class="eyebrow">{recordLabel}</p>{/if}<h2 id={titleId}>{current && !canWrite ? recordIdentity(current) : `${current ? 'Edit' : 'New'} ${recordLabel}`}</h2>{#if current && canWrite}<p class="muted record-dialog-context">{recordIdentity(current)}</p>{/if}</div>
+      </div>
       <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current && moduleUid && !canWrite}<button class="button small" type="button" aria-expanded={discussionOpen} onclick={()=>discussionOpen=!discussionOpen}>Discussion</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if canAttachments && (fields.some(field => field.field_type === 'attachments' && states[field.key]?.visible) || unassignedFiles.length)}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
     </header>
   {/if}
@@ -709,12 +734,14 @@
         {#if heading}<h3 class="record-section-heading full">{heading}</h3>{/if}
         <div class="personal-record-field" class:personal-field-bold={fieldIsBold($readingPreferences,moduleUid,field.uid)} data-field-uid={field.uid}>
         {#if field.field_type === 'attachments'}
+          {@const profilePhoto = isRecordPhotoField(field)}
           <fieldset class="field-block full attachment-drop attachment-section"><legend>{field.label}{#if field.required}<b class="required-mark"> *</b>{/if}</legend>
             {#if canWrite && attachmentProblem}<div class="notice error" role="alert">{attachmentProblem}<button class="button small" type="button" onclick={() => { attachmentProblem = ''; void refreshAttachmentLimit().catch(reason => attachmentProblem = reason instanceof Error ? reason.message : 'Could not refresh the upload limit.'); }}>Refresh upload limit</button></div>{/if}
             {#if field.config.description}<p class="muted small">{String(field.config.description)}</p>{/if}
-            {#if !formTitle}<p class="muted attachment-field-meta">N1: <code>records/&lt;configured folders&gt;/{String(field.config.storage_name || field.label)}/file.ext</code>{#if attachmentLimit(field) > 0} · maximum {attachmentLimit(field)} file{attachmentLimit(field) === 1 ? '' : 's'}{/if}</p>{/if}
-            {#if canWrite}<button class="button small icon-label" type="button" disabled={busy || driveCopying} onclick={() => driveAttachmentField = field}><HardDrive size={15} />{driveCopying ? 'Copying Drive file…' : 'Choose from MX Drive'}</button>{/if}
-            {#if !formTitle && !filesFor(field).length && !(pending[field.uid]?.length)}<p class="muted attachment-empty">No stored files in this attachment field.</p>{/if}
+            {#if profilePhoto}<p class="muted small">PNG, JPEG, WebP or GIF up to 5 MiB. A replacement takes effect when saved.</p>
+            {:else if !formTitle}<p class="muted attachment-field-meta">N1: <code>records/&lt;configured folders&gt;/{String(field.config.storage_name || field.label)}/file.ext</code>{#if attachmentLimit(field) > 0} · maximum {attachmentLimit(field)} file{attachmentLimit(field) === 1 ? '' : 's'}{/if}</p>{/if}
+            {#if canWrite && !profilePhoto}<button class="button small icon-label" type="button" disabled={busy || driveCopying} onclick={() => driveAttachmentField = field}><HardDrive size={15} />{driveCopying ? 'Copying Drive file…' : 'Choose from MX Drive'}</button>{/if}
+            {#if !formTitle && !filesFor(field).length && !(pending[field.uid]?.length)}<p class="muted attachment-empty">{profilePhoto ? 'No profile photo uploaded.' : 'No stored files in this attachment field.'}</p>{/if}
             {#each filesFor(field) as file}
               <div class="file-row record-file-row"><RecordAttachmentThumbnail recordUid={current!.uid} {file} onOpen={() => showPreview(file.uid)} /><span class="record-file-copy"><strong>{file.file_name}</strong><small>{file.mime_type || 'application/octet-stream'} · {bytes(file.size)}</small></span><div class="inline-actions">
                 <button class="file-action-icon" type="button" onclick={() => showPreview(file.uid)} aria-label={`Preview ${file.file_name}`} title="Preview"><Eye size={15} /></button>
@@ -723,7 +750,7 @@
               </div></div>
             {/each}
             {#each pending[field.uid] || [] as file, index}{@const progress = fileProgress[fileKey(file)] || { percent: 0, label: 'Ready — uploads when you save' }}<div class="file-row pending-file"><span>{file.name} <small>{file.type || 'application/octet-stream'} · {bytes(file.size)}</small><span class="file-progress"><i><b style={`width:${progress.percent}%`}></b></i><em>{progress.label}</em></span></span><div class="inline-actions"><button class="file-action-icon" type="button" onclick={() => showPending(file)} aria-label={`Preview ${file.name}`} title="Preview"><Eye size={15} /></button><button class="file-action-icon danger-text" type="button" disabled={busy} onclick={() => removePending(field.uid, index)} aria-label={`Remove ${file.name}`} title="Remove"><X size={15} /></button></div></div>{/each}
-            {#if canWrite}<label class:drag-active={dragAttachmentField === field.uid} class="file-picker" ondragenter={(event) => { event.preventDefault(); dragAttachmentField = field.uid; }} ondragover={(event) => { event.preventDefault(); dragAttachmentField = field.uid; }} ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dragAttachmentField = ''; }} ondrop={(event) => { event.preventDefault(); dragAttachmentField = ''; if (event.dataTransfer?.files) queueFiles(field, event.dataTransfer.files); }}><span class="file-picker-icon" aria-hidden="true"><Upload size={19} /></span><span class="file-picker-copy"><strong>Drop {field.config.multiple === false ? 'a file' : 'files'} here or browse</strong><small>{attachmentLimitLabel}{attachmentLimit(field) > 0 ? ` · ${attachmentLimit(field)} maximum` : ''}</small></span><input type="file" disabled={busy || attachmentPolicyBusy} multiple={field.config.multiple !== false} onchange={(event) => { if (event.currentTarget.files) queueFiles(field, event.currentTarget.files); event.currentTarget.value = ''; }} /></label>{/if}
+            {#if canWrite}<label class:drag-active={dragAttachmentField === field.uid} class="file-picker" ondragenter={(event) => { event.preventDefault(); dragAttachmentField = field.uid; }} ondragover={(event) => { event.preventDefault(); dragAttachmentField = field.uid; }} ondragleave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dragAttachmentField = ''; }} ondrop={(event) => { event.preventDefault(); dragAttachmentField = ''; if (event.dataTransfer?.files) queueFiles(field, event.dataTransfer.files); }}><span class="file-picker-icon" aria-hidden="true"><Upload size={19} /></span><span class="file-picker-copy"><strong>{profilePhoto ? (filesFor(field).length ? 'Choose a replacement photo' : 'Choose a profile photo') : (field.config.multiple === false ? 'Drop a file here or browse' : 'Drop files here or browse')}</strong>{#if !profilePhoto}<small>{attachmentLimitLabel}{attachmentLimit(field) > 0 ? ` · ${attachmentLimit(field)} maximum` : ''}</small>{/if}</span><input type="file" aria-label={profilePhoto ? (filesFor(field).length ? 'Choose a replacement photo' : 'Choose a profile photo') : undefined} accept={profilePhoto ? recordPhotoAccept : undefined} disabled={busy || attachmentPolicyBusy} multiple={field.config.multiple !== false} onchange={(event) => { if (event.currentTarget.files) queueFiles(field, event.currentTarget.files); event.currentTarget.value = ''; }} /></label>{/if}
           </fieldset>
         {:else if field.field_type === 'auto_number'}
           <label>{field.label}<input value={autoNumberValue(field)} disabled placeholder="Assigned automatically when saved" /></label>
@@ -797,6 +824,7 @@
 {/if}
 
 <style>
+  .record-heading-identity { display: flex; align-items: center; gap: .75rem; min-width: 0; --record-photo-size: 3rem; }
   .record-editor-overlay{place-items:center;padding:clamp(.6rem,2.5vw,1.5rem)}
   .record-editor-overlay>.record-dialog{display:flex;flex-direction:column;width:min(100%,64rem);max-height:calc(100dvh - clamp(1.2rem,5vw,3rem));min-height:0;padding:0;overflow:hidden;border-radius:var(--card-radius)}
   .record-dialog>.dialog-head{flex:none;align-items:center;flex-wrap:wrap;margin:0;padding:clamp(.85rem,2vw,1.2rem);border-bottom:1px solid var(--line);background:var(--surface-raised)}
