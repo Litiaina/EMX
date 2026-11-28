@@ -1,6 +1,6 @@
 import { apiFile, apiJson, apiUpload, jsonRequest } from './client';
 import { operationUid } from './operation';
-import type { UploadLimits, UploadSettings } from './domain';
+import type { FileAttachment, UploadLimits, UploadSettings } from './domain';
 export const loadUploadLimits = () => apiJson<UploadLimits>('/mx/v1/uploads/limits');
 export const saveUploadLimits = (revision: number, settings: UploadSettings) => apiJson<UploadLimits>('/mx/v1/admin/upload-limits', jsonRequest('PUT', {revision,settings}));
 import type {
@@ -71,6 +71,12 @@ export async function uploadAttachments(recordUid: string, fieldUid: string, fil
   for (const file of files) body.append('files', file);
   return apiUpload<{ attachments: unknown[]; record_revision: number }>(`/mx/v1/records/${encodeURIComponent(recordUid)}/attachments/fields/${encodeURIComponent(fieldUid)}`, body, onProgress);
 }
+export const renameRecordAttachment = (recordUid: string, attachmentUid: string, name: string, baseRevision: number) =>
+  apiJson<{ attachment: FileAttachment; record_revision: number }>(
+    `/mx/v1/records/${encodeURIComponent(recordUid)}/attachments/${encodeURIComponent(attachmentUid)}`,
+    jsonRequest('PATCH', { name, base_revision: baseRevision }),
+  );
+
 export const deleteAttachment = async (recordUid: string, attachmentUid: string, baseRevision: number) => {
   return apiJson<{ response: string; record_revision: number }>(`/mx/v1/records/${encodeURIComponent(recordUid)}/attachments/${encodeURIComponent(attachmentUid)}?base_revision=${encodeURIComponent(baseRevision)}`, { method: 'DELETE' });
 };

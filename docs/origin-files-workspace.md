@@ -1,9 +1,8 @@
 # EMX Files workspace
 
-Files is a read-only file manager for published record attachments, Drive files,
-conversation attachments and workspace assets. It uses EMX’s interface,
-not an embedded or copied N1 Console. Discovery does not move or duplicate stored
-objects.
+Files brings together published record attachments, Drive files, conversation
+attachments and workspace assets. Discovery uses the existing file references
+and permission rules for each source.
 
 This is local, unreleased EMX work. It does not complete the backend migration
 or enable ordinary server startup. Original MX and N1 source are unchanged.
@@ -48,11 +47,14 @@ values are not exposed as discovery paths.
 
 - Choose a location in the left pane. Use Back, Forward, Up and the folder path
   to navigate between workspace folders.
-- Click once to select an item and inspect it. Double-click or press Enter on
-  the name to open a folder or preview a file. The details pane also offers
-  Open folder or Preview.
-- Right-click an item or use its three-dot button for available actions. To edit
-  or manage a file, open it in Records, Drive or Collaboration from Details.
+- Tap a name to open a folder or preview a file. With a mouse, click to select
+  and double-click to open. Enter opens the focused item. Use checkboxes to
+  select files on a touch screen.
+- To rename a record attachment, choose **Rename** from its three-dot menu or
+  from the attachment row while editing the record. Non-administrators need
+  record edit permission and access to the attachment field. EMX preserves the
+  attachment link and contents and keeps the previous name in record history.
+- Open the source from **Details** to manage other files.
 - Search filenames and paths without matching letter case. The search includes
   subfolders in the current location. Start from **All files** to search across
   sources. In Drive, enable

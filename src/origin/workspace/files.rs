@@ -15,13 +15,14 @@ use crate::{
     },
 };
 use axum::{
-    Extension,
+    Extension, Json,
     body::Body,
     extract::{Multipart, Path, Query},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
@@ -67,7 +68,10 @@ pub(super) fn transfer_error(error: Error, operation: Option<Uuid>) -> Response 
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"error":"no_storage_placement","response":"No verified writable N1 pool is available. Retry when storage is back online.","operation_uid":operation}),
         ),
-        Error::StorageCapacity { requested, available } => reply(
+        Error::StorageCapacity {
+            requested,
+            available,
+        } => reply(
             StatusCode::INSUFFICIENT_STORAGE,
             json!({"error":"storage_capacity","response":"No writable N1 pool has enough allocation budget for this file. Ask your administrator to review the storage pool budget.","operation_uid":operation,"requested_bytes":requested,"available_bytes":available}),
         ),
@@ -288,6 +292,35 @@ pub async fn upload_mx_attachment_field(
         json!({"attachments":files,"record_revision":revision,"operation_uid":operation.map(|o|o.to_string())}),
     )
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RenameAttachment {
+    pub name: String,
+    pub base_revision: i64,
+}
+
+pub(super) fn rename_response(result: crate::origin::postgres::Result<(Value, i64)>) -> Response {
+    match result {
+        Ok((file, revision)) => reply(
+            StatusCode::OK,
+            json!({"attachment":file,"record_revision":revision}),
+        ),
+        Err(error) => failure(error),
+    }
+}
+
+pub(crate) async fn rename_mx_attachment(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path((record, uid)): Path<(String, String)>,
+    Json(change): Json<RenameAttachment>,
+) -> Response {
+    rename_response(
+        db.rename_record_file(&claims, &record, &uid, &change.name, change.base_revision)
+            .await,
+    )
+}
+
 pub async fn delete_mx_attachment(
     WorkspaceDatabase(db): WorkspaceDatabase,
     claims: Claims,

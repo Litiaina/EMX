@@ -38,7 +38,8 @@
   onMount(() => {
     const route = new URLSearchParams(location.hash.split('?')[1] || '');
     if (route.has('module')) { tab = 'schema'; return; }
-    if (route.get('section') === 'files-access') { tab = 'files-access'; return; }
+    const section = route.get('section');
+    if (section === 'files-access' || section === 'dashboard') { tab = section; return; }
     const stored = localStorage.getItem('mx_admin_tab');
     switch (stored) {
       case 'operations': tab = 'deployment'; break;

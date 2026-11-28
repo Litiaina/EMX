@@ -178,9 +178,24 @@ fn search_key_sql(value: &str, collation: Option<&str>) -> String {
     };
     format!(r#"normalize(replace(replace({lowered}, 'ς', 'σ'), 'ß', 'ss'), NFC) COLLATE "C""#)
 }
+// A browse grant alone does not confer write access to the source record.
+const RENAME_REVISION: &str = r#"
+    CASE WHEN b.source='records' AND $2 IN (0,1,2) THEN (
+        SELECT r.revision FROM mx_workspace.records r
+        JOIN mx_workspace.fields f ON f.uid=b.field_uid AND f.active
+        WHERE r.uid=b.record_uid AND (
+            $2=0 OR EXISTS(
+                SELECT FROM mx_workspace.module_permissions p
+                JOIN mx_workspace.module_account_permissions g ON g.module_uid=p.module_uid AND g.user_uid=$1
+                WHERE p.module_uid=b.module_uid AND p.access_level=$2 AND p.can_update AND g.can_update
+            )
+        )
+    ) END
+"#;
+
 fn meta(r: &PgRow) -> Result<Value> {
     Ok(
-        json!({"id":r.try_get::<String,_>("id")?,"source":r.try_get::<String,_>("source")?,"file_name":r.try_get::<String,_>("file_name")?,"folder":r.try_get::<String,_>("folder")?,"mime_type":r.try_get::<String,_>("mime_type")?,"size":r.try_get::<i64,_>("size")?,"created_at":r.try_get::<i64,_>("created_at")?,"current_version":r.try_get::<bool,_>("current_version")?,"record_uid":r.try_get::<Option<String>,_>("record_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"drive_uid":r.try_get::<Option<String>,_>("drive_uid")?,"channel_uid":r.try_get::<Option<String>,_>("channel_uid")?}),
+        json!({"rename_revision":r.try_get::<Option<i64>,_>("rename_revision")?,"id":r.try_get::<String,_>("id")?,"source":r.try_get::<String,_>("source")?,"file_name":r.try_get::<String,_>("file_name")?,"folder":r.try_get::<String,_>("folder")?,"mime_type":r.try_get::<String,_>("mime_type")?,"size":r.try_get::<i64,_>("size")?,"created_at":r.try_get::<i64,_>("created_at")?,"current_version":r.try_get::<bool,_>("current_version")?,"record_uid":r.try_get::<Option<String>,_>("record_uid")?,"module_uid":r.try_get::<Option<String>,_>("module_uid")?,"drive_uid":r.try_get::<Option<String>,_>("drive_uid")?,"channel_uid":r.try_get::<Option<String>,_>("channel_uid")?}),
     )
 }
 fn validate(q: &Listing) -> Result<usize> {
@@ -233,6 +248,26 @@ async fn selected(
     .ok_or(Error::NotFound)
 }
 impl Database {
+    pub(crate) async fn rename_browser_attachment(
+        &self,
+        claims: &Claims,
+        id: &str,
+        name: &str,
+        base: i64,
+    ) -> Result<(Value, i64)> {
+        self.require_ready()?;
+        if !id.starts_with("record:") {
+            return Err(Error::NotFound);
+        }
+        let mut tx = self.pool.begin().await?;
+        let a = access(&mut tx, claims, false).await?;
+        let row = selected(&mut tx, claims, &a, id).await?;
+        let record: String = row.try_get("record_uid")?;
+        let uid: String = row.try_get("resource_uid")?;
+        let result = super::files::rename(&mut tx, claims, &record, &uid, name, base).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
     pub(crate) async fn browser_ticket(
         &self,
         claims: &Claims,
@@ -442,7 +477,7 @@ impl Database {
         let a = access(&mut tx, claims, false).await?;
         if q.recent {
             let rows = query(&format!(
-                "SELECT b.* FROM mx_workspace.browser_files b WHERE {SCOPE} AND b.current_version
+                "SELECT b.*, {RENAME_REVISION} AS rename_revision FROM mx_workspace.browser_files b WHERE {SCOPE} AND b.current_version
                  ORDER BY b.created_at DESC, b.id LIMIT 3"
             ))
             .bind(&claims.uid)
@@ -509,7 +544,7 @@ impl Database {
             format!("AND (strpos({filename}, {needle})>0 OR strpos({folder}, {needle})>0)")
         };
         let sql = format!(
-            r#"WITH allowed AS (SELECT b.* FROM mx_workspace.browser_files b WHERE {SCOPE}
+            r#"WITH allowed AS (SELECT b.*, {RENAME_REVISION} AS rename_revision FROM mx_workspace.browser_files b WHERE {SCOPE}
    AND ($4='' OR b.source=$4) AND ($5 OR b.current_version) AND starts_with(b.folder,$6)
    {matches_text} {matches_kind}),
   entries AS (
@@ -517,7 +552,7 @@ impl Database {
     $6||split_part(substr(folder,char_length($6)+1),'/',1)||'/' AS id,NULL::jsonb AS file
     FROM allowed WHERE NOT {flat} AND $7='' AND folder<>$6
    UNION ALL
-   SELECT 1,file_name,id,jsonb_build_object('id',id,'source',source,'file_name',file_name,'folder',folder,'mime_type',mime_type,'size',size,'created_at',created_at,'current_version',current_version,'record_uid',record_uid,'module_uid',module_uid,'drive_uid',drive_uid,'channel_uid',channel_uid)
+   SELECT 1,file_name,id,jsonb_build_object('id',id,'source',source,'file_name',file_name,'folder',folder,'mime_type',mime_type,'size',size,'created_at',created_at,'current_version',current_version,'record_uid',record_uid,'module_uid',module_uid,'drive_uid',drive_uid,'channel_uid',channel_uid,'rename_revision',rename_revision)
     FROM allowed WHERE {flat} OR $7<>'' OR folder=$6)
   SELECT * FROM entries WHERE (type,lower(name COLLATE "C"),id COLLATE "C")>($8,lower($9 COLLATE "C"),$10 COLLATE "C")
   ORDER BY type,lower(name COLLATE "C"),id COLLATE "C" LIMIT $11"#

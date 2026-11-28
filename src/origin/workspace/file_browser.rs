@@ -2,7 +2,7 @@
 //! disk-spooled, and returned only after every selected file has been read.
 use super::{
     WorkspaceDatabase,
-    files::{delivery_error, preview_pinned, stream_pinned},
+    files::{RenameAttachment, delivery_error, preview_pinned, rename_response, stream_pinned},
     schema::{failure, reply},
 };
 use crate::{
@@ -21,7 +21,7 @@ use axum::{
     extract::{Path, Query},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ pub(crate) fn routes() -> Router {
     Router::new()
         .route("/mx/v1/files/access", get(capabilities))
         .route("/mx/v1/files", get(list))
+        .route("/mx/v1/files/rename/{id}", patch(rename_attachment))
         .route("/mx/v1/files/content", get(content))
         .route("/mx/v1/files/export", post(export))
         .route("/mx/v1/files/tickets", post(ticket))
@@ -49,6 +50,18 @@ pub(crate) fn routes() -> Router {
 pub(crate) fn public_routes() -> Router {
     Router::new().route("/mx/v1/files/media/{ticket}", get(media))
 }
+async fn rename_attachment(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(id): Path<String>,
+    Json(change): Json<RenameAttachment>,
+) -> Response {
+    rename_response(
+        db.rename_browser_attachment(&claims, &id, &change.name, change.base_revision)
+            .await,
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Ticket {

@@ -13,6 +13,7 @@
   import Eye from '@lucide/svelte/icons/eye';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Upload from '@lucide/svelte/icons/upload';
   import History from '@lucide/svelte/icons/history';
@@ -69,7 +70,7 @@
   let layoutAnchor=false;
   let scrollFrame = 0; let positionTimer: ReturnType<typeof setTimeout> | undefined;
   let measureFrame=0;const pendingMeasurements=new Map<string,number>();
-  let appliedQuery = {search:'',sortBy:'',sortDir:'asc',match:'contains' as 'contains'|'prefix'|'exact',filters:{} as Record<string,string>,attachments:'' as 'with'|'without'|''};
+  let appliedQuery = $state.raw({search:'',sortBy:'',sortDir:'asc',match:'contains' as 'contains'|'prefix'|'exact',filters:{} as Record<string,string>,attachments:'' as 'with'|'without'|''});
   const positionKey = $derived(`mx_record_position_v1:${session.uid}:${moduleUid || 'default'}`);
   const preferenceKey = $derived(`mx_record_view_v1:${session.uid}:${moduleUid || 'default'}`);
   let search = $state(''); let sortBy = $state(''); let sortDir = $state('asc');
@@ -115,6 +116,7 @@
     : eligibleFields.filter(field=>selectedKeys.includes(field.key)));
   const summaryFields = $derived(visibleFields.filter(field => !!field.config.table_summary && field.config.table_summary !== 'none'));
   const searchableFields = $derived(schema?.fields.filter((field) => field.active && field.searchable && field.field_type !== 'attachments').sort((a, b) => a.position - b.position) || []);
+  const advancedFilterCount = $derived(Object.values(appliedQuery.filters).filter(value => value.trim()).length + Number(!!appliedQuery.attachments) + Number(!!appliedQuery.sortBy));
   const pinnedRows = $derived([focusedRow, rowMenuUid].filter(Boolean));
   const estimatedHeight = $derived(formView ? (mobileRows ? 900 : 420) : (mobileRows ? 240 : 50));
   const columnWidths=$derived(recordColumnWidths(visibleFields,viewportWidth,measuredColumns));
@@ -563,15 +565,24 @@
 <section class="workspace-page records-page" class:continuous-page={continuous}>
   <div class="toolbar records-toolbar">
     {#if canCreate}<button class="button primary records-new-button" onclick={() => { recordOpenSequence++;editorChanges=null;focusAttachments = false; editorWritable = true; editor = null; }}>+ New {recordSingular.toLowerCase()}</button>{/if}
-    <form class="search-form" onsubmit={searchSubmit}><label class="records-search-input"><Search size={16} aria-hidden="true" /><input bind:value={search} oninput={scheduleSearch} type="search" placeholder={canAttachments ? 'Search configured fields and attachment filenames…' : 'Search configured fields…'} aria-label={`Search ${recordPlural.toLowerCase()}`} /></label><select bind:value={matchMode} onchange={() => { page = 1; void refresh(); }} aria-label="Search matching"><option value="contains">Contains</option><option value="prefix">Starts with</option><option value="exact">Exact</option></select><button class="button" type="submit">Search</button></form>
+    <form class="search-form" onsubmit={searchSubmit}>
+      <label class="records-search-input">
+        <Search size={16} aria-hidden="true"/>
+        <input bind:value={search} oninput={scheduleSearch} type="search" placeholder="Search records…" aria-label={`Search ${recordPlural.toLowerCase()}`} />
+      </label>
+      <select bind:value={matchMode} onchange={() => { page = 1; void refresh(); }} aria-label="Search matching">
+        <option value="contains">Contains</option><option value="prefix">Starts with</option><option value="exact">Exact</option>
+      </select>
+      <button class="button record-search-submit" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/><span>Search</span></button>
+    </form>
     {#if !formView}<details class="toolbar-menu"><summary class="button">Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>{/if}
     <button class="button reading-settings-button" type="button" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={15} aria-hidden="true"/>Reading settings</button>
-    <button class="button records-refresh-button" onclick={() => refresh(true)}>Refresh</button>
+    <button class="button records-refresh-button" type="button" aria-label="Refresh" title="Refresh records" onclick={() => refresh(true)}><RefreshCw size={16} aria-hidden="true"/><span>Refresh</span></button>
     {#if moduleUid}<ModuleWorkQueue {moduleUid} moduleName={recordPlural} {revision} onOpen={uid=>void openLinkedRecord(uid)}/>{/if}
     {#if moduleUid}{#key moduleUid}<ModuleBooks {moduleUid} moduleName={recordPlural} {revision}/>{/key}{/if}
     {#if canCreate && schema}<button class="button module-import-trigger" type="button" data-module-import-actions aria-label="Module actions" title="Module actions" aria-haspopup="menu" aria-expanded={importMenuOpen} aria-controls={importMenuOpen ? 'module-import-menu' : undefined} onclick={toggleImportMenu} onkeydown={importTriggerKeydown}><Ellipsis size={18} aria-hidden="true" /></button>{/if}
   </div>
-    <details class="advanced-search"><summary>Advanced filters and sorting</summary><form class="filter-grid" onsubmit={searchSubmit}>{#each searchableFields as field}<label>{field.label}{#if field.field_type === 'select'}<select value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Any value</option>{#each (field.config.options as (string | number | boolean)[] || []) as option}<option value={String(option)}>{optionLabel(field, option)}</option>{/each}</select>{:else if field.field_type === 'boolean'}<select value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Either</option><option value="true">Yes</option><option value="false">No</option></select>{:else}<input type={field.field_type === 'date' ? 'date' : ['integer', 'decimal', 'formula'].includes(field.field_type) ? 'number' : 'text'} value={filters[field.key] || ''} oninput={(event) => filters[field.key] = event.currentTarget.value} placeholder={field.field_type === 'date' ? undefined : 'Field contains…'} />{/if}</label>{/each}{#if canAttachments}<label>Attachments<select bind:value={attachmentMode}><option value="">With or without files</option><option value="with">With attachments</option><option value="without">Without attachments</option></select></label>{/if}<label>Sort field<select bind:value={sortBy}><option value="">Default order</option>{#each eligibleFields.filter((field) => field.sortable) as field}<option value={field.key}>{field.label}</option>{/each}</select></label><label>Sort direction<select bind:value={sortDir}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label><div class="button-row"><button class="button primary">Apply filters</button><button class="button" type="button" onclick={clearFilters}>Clear all</button></div></form></details>
+    <details class="advanced-search"><summary>Advanced filters and sorting{#if advancedFilterCount} <span class="record-filter-count">{advancedFilterCount} active</span>{/if}</summary><form class="filter-grid" onsubmit={searchSubmit}>{#each searchableFields as field}<label>{field.label}{#if field.field_type === 'select'}<select aria-label={field.label} value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Any value</option>{#each (field.config.options as (string | number | boolean)[] || []) as option}<option value={String(option)}>{optionLabel(field, option)}</option>{/each}</select>{:else if field.field_type === 'boolean'}<select aria-label={field.label} value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Either</option><option value="true">Yes</option><option value="false">No</option></select>{:else}<input type={field.field_type === 'date' ? 'date' : ['integer', 'decimal', 'formula'].includes(field.field_type) ? 'number' : 'text'} value={filters[field.key] || ''} oninput={(event) => filters[field.key] = event.currentTarget.value} placeholder={field.field_type === 'date' ? undefined : 'Field contains…'} />{/if}</label>{/each}{#if canAttachments}<label>Attachments<select bind:value={attachmentMode}><option value="">With or without files</option><option value="with">With attachments</option><option value="without">Without attachments</option></select></label>{/if}<label>Sort field<select bind:value={sortBy}><option value="">Default order</option>{#each eligibleFields.filter((field) => field.sortable) as field}<option value={field.key}>{field.label}</option>{/each}</select></label><label>Sort direction<select bind:value={sortDir}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label><div class="button-row"><button class="button primary">Apply filters</button><button class="button" type="button" onclick={clearFilters}>Clear all</button></div></form></details>
   {#if error}<div class="notice error">{error}</div>{/if}
   {#if continuous && updatesAvailable}<div class="record-updates" role="status"><span>Records changed. Your browsing position is kept.</span><button class="button small" disabled={loading} onclick={()=>void refresh(true)}>Refresh this view</button></div>{/if}
   <div class="records-view-controls">
@@ -745,12 +756,5 @@
   .module-import-menu button { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 2.5rem; padding: .65rem .75rem; border: 0; border-radius: .35rem; text-align: left; font: inherit; line-height: 1.35; color: inherit; background: transparent; cursor: pointer; }
   .module-import-menu button:hover, .module-import-menu button:focus-visible { background: var(--surface-2); }
   .module-import-menu button :global(svg) { flex-shrink: 0; }
-  @media (max-width: 760px) {
-    .records-toolbar { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .records-toolbar .toolbar-menu{min-width:0;}
-    .records-toolbar .toolbar-menu>summary{min-width:0;width:100%;justify-content:center;white-space:normal;}
-    .records-toolbar>.reading-settings-button,.records-toolbar>.records-refresh-button{min-width:0;width:100%;justify-content:center;white-space:normal;}
-    .module-import-trigger{justify-self:end;}
-  }
-  @media(max-width:480px){.records-toolbar .search-form{grid-template-columns:minmax(0,1fr);}.records-toolbar .search-form>*{grid-column:1/-1;}.records-toolbar .search-form>select{width:100%;}}
+
 </style>

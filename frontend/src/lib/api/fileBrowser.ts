@@ -1,9 +1,11 @@
 import { apiFile, apiJson, jsonRequest } from './client';
+import type { FileAttachment } from './domain';
 export type FileScope = 'own' | 'accessible';
 export interface BrowserAccess { can_browse: boolean; can_export: boolean; scope: FileScope; revision?: number }
 export interface BrowserFile {
   id: string; source: 'records' | 'drive' | 'collaboration' | 'assets'; file_name: string;
   folder: string; mime_type: string; size: number; created_at: number; current_version: boolean;
+  rename_revision?: number | null;
   record_uid: string | null; module_uid: string | null; drive_uid: string | null; channel_uid: string | null;
 }
 export type BrowserEntry = { kind: 'folder'; name: string; prefix: string } | { kind: 'file'; file: BrowserFile };
@@ -25,6 +27,11 @@ export function browseFiles(query: {prefix: string; q: string; source: string; h
 }
 export const recentBrowserFiles = (signal: AbortSignal) =>
   apiJson<BrowserPage>('/mx/v1/files?recent=true', { signal });
+export const renameBrowserAttachment = (file: BrowserFile, name: string) =>
+  apiJson<{ attachment: FileAttachment; record_revision: number }>(
+    `/mx/v1/files/rename/${encodeURIComponent(file.id)}`,
+    jsonRequest('PATCH', { name, base_revision: file.rename_revision }),
+  );
 export async function browserFileTicket(ids: string[], archive = false, signal?: AbortSignal) {
   const result = await apiJson<{url: string; expires_in_seconds: number}>('/mx/v1/files/tickets', { ...jsonRequest('POST', {ids, archive}), signal });
   // Never navigate to an untrusted/cross-origin URL supplied by an API proxy.

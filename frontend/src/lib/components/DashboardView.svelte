@@ -3,6 +3,7 @@
   import type { ActionRateRow, DashboardWidget, ModuleDefinition, PresenceResponse, UserPerformanceRow } from '../api/domain';
   import { actionRate, exportReport, loadDashboardConfig, loadModules, loadPresence, userPerformance } from '../api/workspace';
   import { tabIndicator, tabPanel } from '../util/tabIndicator';
+  import ChartNoAxesCombined from '@lucide/svelte/icons/chart-no-axes-combined';
   import ReportChart from './ReportChart.svelte';
 
   let { isAdmin, revision = 0, dashboardLabel = 'Dashboard', recordSingular = 'Record', recordPlural = 'Records', showInbox=false, inbox, inboxCount=0 }: { isAdmin: boolean; revision?: number; dashboardLabel?: string; recordSingular?: string; recordPlural?: string; showInbox?:boolean; inbox?:Snippet; inboxCount?:number } = $props();
@@ -17,6 +18,7 @@
   let loading = $state(true); let error = $state(''); let lastRevision = $state(untrack(() => revision));
   let exportError = $state('');
   let refreshId = 0;
+  const hasReports = $derived(widgets.length > 0 || showPerformance);
   const allRows = $derived(widgets.flatMap((widget) => widgetRows[widget.uid] || []));
   const reportTotal = $derived(allRows.reduce((sum, row) => sum + row.total, 0));
   const reportAnswered = $derived(widgets.reduce((sum, widget) => sum + totalAnswer(widget, widgetRows[widget.uid] || []), 0));
@@ -96,6 +98,26 @@
   function time(value: number | null) { return value ? new Date(value).toLocaleString() : 'No audited activity in this period'; }
 </script>
 
+{#snippet periodControls(showReportActions: boolean)}
+  <div class="filter-strip">
+    <label>Reporting period
+      <select bind:value={period} onchange={changePeriod}>
+        <option value="all">All records</option><option value="today">Today</option>
+        <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+        <option value="90d">Last 90 days</option><option value="month">This month</option>
+        <option value="year">This year</option><option value="custom">Custom range</option>
+      </select>
+    </label>
+    {#if period === 'custom'}
+      <label>From<input type="date" bind:value={dateFrom} /></label>
+      <label>To<input type="date" bind:value={dateTo} /></label>
+      {#if showReportActions}<button class="button primary" onclick={refresh}>Apply range</button>{/if}
+    {/if}
+    {#if period !== '30d'}<button class="button" onclick={() => { period = '30d'; void changePeriod(); }}>Reset</button>{/if}
+    {#if showReportActions}<button class="button" onclick={refresh} disabled={loading}>Refresh data</button>{/if}
+  </div>
+{/snippet}
+
 <section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
   <header class="dashboard-hero"><h1 id="dashboard-title">{dashboardLabel}</h1></header>
   {#if inbox}
@@ -115,15 +137,27 @@
     {@render inbox()}
   {:else}
 
-  <div class="filter-strip"><label>Reporting period<select bind:value={period} onchange={changePeriod}><option value="all">All records</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option><option value="month">This month</option><option value="year">This year</option><option value="custom">Custom range</option></select></label>{#if period === 'custom'}<label>From<input type="date" bind:value={dateFrom} /></label><label>To<input type="date" bind:value={dateTo} /></label><button class="button primary" onclick={refresh}>Apply range</button>{/if}<button class="button" onclick={() => { period = '30d'; void changePeriod(); }}>Reset</button><button class="button" onclick={refresh} disabled={loading}>Refresh data</button></div>
+  <div class="dashboard-overview" aria-busy={loading}>
+  {#if hasReports}{@render periodControls(true)}{/if}
   {#if error}<div class="notice error">{error}</div>{/if}
   {#if exportError}<div class="notice error" role="alert">{exportError}</div>{/if}
 
-
-
   {#if !loading && widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} measured</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matching {recordPlural.toLowerCase()}</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
 
-  {#if loading}<div class="panel loading-card"><div class="loader"></div><span>Refreshing dashboard reports…</span></div>{:else if !widgets.length}<div class="empty-state"><h2>Your dashboard is ready to configure</h2><p>Administrators can create summary numbers, charts, progress views, and tables from Administration → Dashboard.</p></div>{:else}
+  {#if loading}
+    <div class="panel loading-card" role="status"><div class="loader"></div><span>Loading dashboard…</span></div>
+  {:else if error && !hasReports}
+    <button class="button dashboard-retry" type="button" onclick={refresh}>Retry loading dashboard</button>
+  {:else if !hasReports}
+    <section class="dashboard-report-setup" aria-labelledby="dashboard-report-setup-title">
+      <span class="dashboard-report-icon"><ChartNoAxesCombined size={22} aria-hidden="true" /></span>
+      <div>
+        <h2 id="dashboard-report-setup-title">No reports yet</h2>
+        <p>{isAdmin ? 'Add a report to track counts, activity, or progress from your modules.' : 'Reports will appear here when they are available for your modules.'}</p>
+      </div>
+      {#if isAdmin}<a class="button primary" href="#admin?section=dashboard">Configure reports</a>{/if}
+    </section>
+  {:else if widgets.length}
     <div class="dashboard-grid">{#each widgets as widget}
       {@const rows = widgetRows[widget.uid] || []}
       {@const measured = total(rows, 'total')}
@@ -145,18 +179,32 @@
     {/each}</div>
   {/if}
 
+  <div class="dashboard-utilities">
   <section class="panel online-presence-card"><div class="panel-heading"><div><h2>Online now</h2></div><span class="online-presence-count">{presence?.online || 0} online</span></div>{#if presence?.accounts.length}<div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>{:else}<p class="online-presence-empty">Waiting for an active session…</p>{/if}</section>
 
-  <section class="panel section-panel"><div class="panel-heading"><div><h2>Data exports</h2><p class="muted">{modules.length ? 'Download CSV files for the selected module.' : 'Create a module before exporting records or attachments.'}</p></div>{#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}</div><div class="button-row"><button class="button" disabled={!modules.length} onclick={() => void downloadReport('records')}>Detailed records</button><button class="button" disabled={!modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>{#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}</div></section>
+  <section class="panel section-panel dashboard-exports">
+    <div class="panel-heading">
+      <div><h2>Data exports</h2><p class="muted">{modules.length ? 'Download CSV files for the selected module.' : 'Create a module before exporting records or attachments.'}</p></div>
+      {#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}
+    </div>
+    {#if isAdmin && !hasReports}{@render periodControls(false)}{/if}
+    <div class="button-row">
+      <button class="button" disabled={!modules.length} onclick={() => void downloadReport('records')}>Detailed records</button>
+      <button class="button" disabled={!modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>
+      {#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}
+    </div>
+  </section>
+  </div>
 
   {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {periodLabel().toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
-{/if}
+  </div>
+  {/if}
   </div>
 </section>
 
 <style>
   .dashboard-sections {
-    margin-bottom: 1rem;
+    margin-bottom: 0;
     border-bottom: 1px solid var(--line);
   }
   .unread-count {

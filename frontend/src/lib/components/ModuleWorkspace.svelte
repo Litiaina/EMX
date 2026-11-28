@@ -102,6 +102,7 @@
      onclick={()=>choose(view)}>{view.name}</button>
    {/each}
   </nav>
+  {#if active.kind !== 'records'}
   <details class="view-options">
    <summary class="button">Options</summary>
    <div>
@@ -109,6 +110,7 @@
     {#if canCreate}<button class="button" onclick={()=>importer=true}>Import records</button>{/if}
    </div>
   </details>
+  {/if}
  </div>
  <div class="tab-panel" use:tabPanel={layout.views.indexOf(active)}>
  {#key active.id + ':' + active.kind}
@@ -177,5 +179,5 @@
  .view-options{position:relative;flex-shrink:0}.view-options>summary{min-height:2rem;padding:.35rem .55rem;border-color:transparent;background:transparent;font-size:.75rem;color:var(--muted)}
  .view-options>div{position:absolute;right:0;top:calc(100% + .25rem);z-index:20;padding:.4rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--shadow-popover);display:grid;gap:.25rem;min-width:12rem}
  .module-view-body :global(.records-page){padding:0}.module-view-body :global(.records-toolbar .records-new-button){display:none}.module-view-body :global(.records-page.continuous-page){height:calc(100dvh - var(--topbar-height) - 9rem)}
- @media(max-width:700px){.module-workspace{padding:var(--page-inset) var(--shell-gutter)}.module-workspace-heading{flex-wrap:wrap;gap:.5rem}.module-identity{flex:1 1 12rem}.workspace-actions{flex-wrap:wrap;max-width:100%}.module-view-bar{gap:.25rem}.module-workspace-heading h1{font-size:1.4rem}}
+ @media(max-width:700px){.module-workspace{padding:var(--page-inset) var(--shell-gutter)}.module-workspace-heading{flex-wrap:wrap;gap:.5rem;margin-bottom:.6rem}.module-identity{flex:1 1 12rem}.workspace-actions{flex-wrap:wrap;max-width:100%}.module-view-bar{gap:.25rem;margin-bottom:.65rem}}
 </style>

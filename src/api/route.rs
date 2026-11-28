@@ -18,7 +18,7 @@ use crate::origin::workspace::assets::{
 
 use crate::origin::workspace::files::{
     delete_mx_attachment, download_mx_attachment, issue_mx_attachment_preview_ticket,
-    preview_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
+    preview_mx_attachment, rename_mx_attachment, stream_mx_attachment, upload_mx_attachment_field,
 };
 use crate::origin::workspace::lifecycle::{
     delete_default_record, delete_module_record, get_trashed_record, list_trash,
@@ -453,7 +453,7 @@ fn mx_routes() -> Router {
         )
         .route(
             "/mx/v1/records/{record_uid}/attachments/{attachment_uid}",
-            delete(delete_mx_attachment),
+            delete(delete_mx_attachment).patch(rename_mx_attachment),
         )
         .route(
             "/mx/v1/records/{record_uid}/attachments/{attachment_uid}/preview",

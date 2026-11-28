@@ -130,6 +130,56 @@ try {
   assert.deepEqual(await search('%_','staff'),[]);
   assert.equal((await search('example PERMIT','admin'))[0]?.context,'File: Example permit.pdf');
   assert.deepEqual(await search('Example permit','staff'),[]);
+
+  const {attachments:[permit],record_revision: originalRevision} = await uploaded.json();
+  const permitPath = `/mx/v1/records/${visible.uid}/attachments/${permit.uid}`;
+  const permitRecordPath = base(people) + '/records/' + visible.uid;
+  const {versions:[originalVersion]} = await json(permitRecordPath+'/versions',{actor:'admin'});
+  const originalBytes = await (await run(permitPath+'/download',{actor:'admin'})).body();
+  const changeName = (name, base_revision) => ({name,base_revision});
+  await run(permitPath,{actor:'staff',method:'PATCH',status:403,data:changeName('Denied.pdf',originalRevision)});
+  await run(permitPath,{actor:'admin',method:'PATCH',status:400,data:changeName('../Invalid.pdf',originalRevision)});
+  const renamed = await json(permitPath,{actor:'admin',method:'PATCH',data:changeName('Reviewed permit.pdf',originalRevision)});
+  assert.equal(renamed.record_revision,originalRevision+1);
+  assert.equal(renamed.attachment.uid,permit.uid);
+  assert.equal(renamed.attachment.file_name,'Reviewed permit.pdf');
+  await run(permitPath,{actor:'admin',method:'PATCH',status:409,data:changeName('Stale.pdf',originalRevision)});
+  assert.deepEqual(await (await run(permitPath+'/download',{actor:'admin'})).body(),originalBytes);
+  assert.deepEqual(await search('Example permit','admin'),[]);
+  assert.equal((await search('Reviewed permit','admin'))[0]?.context,'File: Reviewed permit.pdf');
+  const {policy: filePolicy} = await json('/mx/v1/files/policy',{actor:'admin'});
+  await run('/mx/v1/files/policy',{actor:'admin',method:'PUT',data:{...filePolicy,enabled:true,browse_levels:[2]}});
+  const browserRename = '/mx/v1/files/rename/' + encodeURIComponent('record:'+permit.uid);
+  await run(browserRename,{actor:'staff',method:'PATCH',status:404,data:changeName('Denied.pdf',renamed.record_revision)});
+  const browserPermit = (await json('/mx/v1/files?flat=true&q=Reviewed%20permit',{actor:'admin'})).entries[0]?.file;
+  assert.equal(browserPermit?.rename_revision,renamed.record_revision);
+
+  const editorAccessPath = `/mx/v1/admin/accounts/${accounts.staff.uid}/modules`;
+  const initialAccess = await json(editorAccessPath,{actor:'admin'});
+  const initialGrants = initialAccess.modules.map(module=>module.grant);
+  const grantAttachmentRead = initialGrants.map(grant=>grant.module_uid === people.uid ? {...grant,can_attachments:true} : grant);
+  const setEditorGrants = async grants => {
+    const {revision} = await json(editorAccessPath,{actor:'admin'});
+    await run(editorAccessPath,{actor:'admin',method:'PUT',data:{revision,grants}});
+  };
+  await setEditorGrants(grantAttachmentRead);
+  const readOnlyPermit = (await json('/mx/v1/files?flat=true&q=Reviewed%20permit',{actor:'staff'})).entries[0]?.file;
+  assert.equal(readOnlyPermit?.id,browserPermit.id);
+  assert.equal(readOnlyPermit.rename_revision,null);
+  await run(browserRename,{actor:'staff',method:'PATCH',status:403,data:changeName('Denied.pdf',renamed.record_revision)});
+  await setEditorGrants(grantAttachmentRead.map(grant=>grant.module_uid === people.uid ? {...grant,can_update:true} : grant));
+  const writablePermit = (await json('/mx/v1/files?flat=true&q=Reviewed%20permit',{actor:'staff'})).entries[0]?.file;
+  assert.equal(writablePermit?.rename_revision,renamed.record_revision);
+  await run(browserRename,{actor:'staff',method:'PATCH',data:changeName('Final permit.pdf',writablePermit.rename_revision)});
+  await setEditorGrants(initialGrants);
+  const history = await json(permitRecordPath+'/versions/'+originalVersion.uid,{actor:'admin'});
+  assert.equal(history.attachments[0].file_name,'Example permit.pdf');
+  await run(permitRecordPath+'/versions/'+originalVersion.uid,{actor:'admin',method:'POST'});
+  const restored = await json(permitRecordPath,{actor:'admin'});
+  assert.equal(restored.attached_files[0].uid,permit.uid);
+  assert.equal(restored.attached_files[0].file_name,'Example permit.pdf');
+  assert.deepEqual(await (await run(permitPath+'/download',{actor:'admin'})).body(),originalBytes);
+
   // Being able to open a source record cannot reveal the label of a link into
   // a module that the viewer can no longer read.
   const staffGrants = `/mx/v1/admin/accounts/${accounts.staff.uid}/modules`;
@@ -215,7 +265,19 @@ try {
   await globalSearch.press('Enter');
   await page.waitForURL(url=>url.hash.includes('record='+visible.uid));
   await page.getByRole('dialog',{name:'Elena Sample',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Edit people register',exact:true}).click();
+  await page.getByRole('button',{name:'Rename Example permit.pdf',exact:true}).click();
+  const renameDialog=page.getByRole('dialog',{name:'Rename attachment',exact:true});
+  await renameDialog.getByLabel('Filename').fill('Record editor permit.pdf');
+  await renameDialog.getByRole('button',{name:'Rename',exact:true}).click();
+  await page.getByRole('button',{name:'Rename Record editor permit.pdf',exact:true}).waitFor();
   await page.keyboard.press('Escape');
+  await page.goto(origin.href+'#files');
+  await page.getByRole('button',{name:'Actions for Record editor permit.pdf',exact:true}).click();
+  await page.getByRole('button',{name:'Rename',exact:true}).click();
+  await renameDialog.getByLabel('Filename').fill('Example permit.pdf');
+  await renameDialog.getByRole('button',{name:'Rename',exact:true}).click();
+  await page.getByRole('button',{name:'Actions for Example permit.pdf',exact:true}).waitFor();
   await page.goto(origin.href+`#admin?module=${site.uid}`);
   await page.getByRole('button',{name:'Open Views & layout',exact:true}).click();
   const builder=page.getByRole('region',{name:'Module layout builder'});

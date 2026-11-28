@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
-  import { browseFiles, recentBrowserFiles, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import { browseFiles, recentBrowserFiles, renameBrowserAttachment, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
+  import RenameAttachmentDialog from './RenameAttachmentDialog.svelte';
 
   let { isAdmin = false, revision = 0 }: {
     isAdmin?: boolean;
@@ -47,6 +48,7 @@
   let error = $state('');
   let transferError = $state('');
   let notice = $state('');
+  let renaming = $state<BrowserFile | null>(null);
   let preview = $state<BrowserFile | null>(null);
   let menu = $state<HTMLDivElement>(null!);
   let context = $state<{ entry: BrowserEntry; x: number; y: number } | null>(null);
@@ -215,6 +217,21 @@
     clearSelection();
     void load();
   }
+  function activate(entry: BrowserEntry, event: MouseEvent) {
+    if (event.detail === 0 || (event instanceof PointerEvent && event.pointerType === 'touch')) {
+      open(entry);
+      return;
+    }
+    select(entry, event);
+  }
+  async function renameFile(name: string) {
+    const file = renaming;
+    if (!file?.rename_revision) return;
+    const result = await renameBrowserAttachment(file, name);
+    if (disposed) return;
+    resetPage();
+    notice = `Renamed to “${result.attachment.file_name}”.`;
+  }
   function select(entry: BrowserEntry, event: MouseEvent) {
     const key = entryKey(entry);
     if (event.shiftKey && entry.kind === 'file' && anchor) {
@@ -326,13 +343,13 @@
 
 <svelte:window onclick={() => closeMenu()} onkeydown={event => { if (event.key === 'Escape') closeMenu(true); }} onresize={() => closeMenu()} />
 
-<section class="files-workspace" aria-labelledby="workspace-files-title">
+<section class="files-workspace" aria-labelledby="workspace-files-title" inert={!!renaming}>
   <header class="heading">
     <h1 id="workspace-files-title">Files</h1>
   </header>
 
   {#if transferError}<div class="feedback error" role="alert">{transferError}</div>{/if}
-  {#if notice}<div class="feedback" role="status">{notice}<button class="tool" aria-label="Dismiss download notice" onclick={() => notice = ''}><X size={16}/></button></div>{/if}
+  {#if notice}<div class="feedback" role="status">{notice}<button class="tool" aria-label="Dismiss file notice" onclick={() => notice = ''}><X size={16}/></button></div>{/if}
 
   {#if !access && busy}
     <p class="empty" role="status">Checking file access…</p>
@@ -421,6 +438,12 @@
                 <button type="button" aria-pressed={location.kind === type.value} onclick={() => navigate(location.prefix, location.query, type.value)}>{type.label}</button>
               {/each}
             </div>
+            <label class="compact-file-type">
+              File type
+              <select value={location.kind} onchange={event => navigate(location.prefix, location.query, event.currentTarget.value as typeof location.kind)}>
+                {#each fileTypes as type}<option value={type.value}>{type.label}</option>{/each}
+              </select>
+            </label>
           {/if}
         </div>
         <div class="search-tools">
@@ -469,7 +492,7 @@
                   <li class:marked class:folder-tile={entry.kind === 'folder'} oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
                     {#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}
                     <button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={18}/></button>
-                    <button class="entry tile-entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
+                    <button class="entry tile-entry" onclick={event => activate(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
                       <span class="tile-icon"><Icon size={34} strokeWidth={1.5}/></span>
                       <span class="tile-name">{name}</span>
                     </button>
@@ -494,7 +517,7 @@
                     <tr class:marked oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
                       <td>{#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}</td>
                       <td>
-                        <button class="entry" onclick={event => select(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
+                        <button class="entry" onclick={event => activate(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
                           <span class="file-glyph" class:folder-glyph={entry.kind === 'folder'}><Icon size={19}/></span>
                           <span class="file-text"><strong>{name}</strong>
                             {#if entry.kind === 'file'}
@@ -538,6 +561,7 @@
                 <div class="inspector-actions">
                   <button class="button" onclick={() => open(single!)}><Eye size={16}/> Preview</button>
                   <button class="button" disabled={transfer} onclick={() => void download([file.id])}><ArrowDownToLine size={16}/> Download file</button>
+                  {#if file.rename_revision}<button class="button" type="button" onclick={() => renaming = file}><Pencil size={16}/> Rename</button>{/if}
                   {#if fileSourceLink(file)}<a class="button" href={fileSourceLink(file)}>Open in {file.source === 'records' ? 'Records' : file.source === 'drive' ? 'Drive' : 'Collaboration'}</a>{/if}
                 </div>
               {:else}
@@ -563,10 +587,15 @@
     {#if entry.kind === 'file'}
       <button class="tool" disabled={transfer} onclick={() => void download([entry.file.id])}><ArrowDownToLine size={16}/> Download file</button>
       {#if canArchive}<button class="tool" disabled={transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={16}/> Export selected ZIP</button>{/if}
+      {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => renaming = entry.file}><Pencil size={16}/> Rename</button>{/if}
       {@const source = fileSourceLink(entry.file)}
       {#if source}<a class="tool" href={source}>Open source</a>{/if}
     {/if}
   </div>
+{/if}
+
+{#if renaming}
+  <RenameAttachmentDialog fileName={renaming.file_name} onRename={renameFile} onClose={() => renaming = null}/>
 {/if}
 
 {#if preview}
@@ -592,7 +621,7 @@
   .source-cards button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .75rem; min-height: 5.5rem; padding: .75rem .85rem; }
   .source-cards strong { grid-column: 1 / -1; align-self: end; font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
   .source-icon, .file-glyph { display: grid; flex: none; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .52rem; background: var(--surface-2); color: var(--text-2); }
-  .source-icon { background: var(--text); color: var(--surface); }
+  .source-icon { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); color: var(--primary-text); }
   .source-cards :global(.source-arrow), .recent-file :global(.recent-arrow) { flex: none; color: var(--muted); }
   .recent-section { margin-bottom: 1.6rem; }
   .recent-section h2 { margin-bottom: .85rem; }
@@ -622,11 +651,20 @@
   .listing-options, .query-status, .selection-note { color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
   .layout-toggle { gap: .05rem; padding-right: .4rem; border-right: 1px solid var(--line); }
   .file-command-slot { display: flex; align-items: center; flex: 1 1 0; min-width: 0; block-size: 2.6rem; container-type: inline-size; }
+  .compact-file-type { display: none; }
   .file-command-slot > .segments { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; scrollbar-width: thin; }
   .selection-actions { display: flex; align-items: center; gap: .25rem; max-width: 100%; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
   .selection-actions strong { margin-inline-end: .35rem; padding-inline: .5rem; color: var(--primary-text); font-size: .8rem; font-variant-numeric: tabular-nums; }
   .selection-actions > .tool { flex: none; gap: .35rem; }
-  @container (max-width: 33rem) { .selection-actions .tool > span { display: none; } }
+  @container (max-width: 34rem) {
+    .file-command-slot > .segments { display: none; }
+    .compact-file-type {
+      display: flex; align-items: center; gap: .65rem; min-width: 0;
+      color: var(--text-2); font-size: calc(.84rem * var(--font-scale));
+    }
+    .compact-file-type select { min-width: 0; font: inherit; }
+    .selection-actions .tool > span { display: none; }
+  }
   .selection-note { margin: .5rem 0 0; }
   .browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
   .browser.with-inspector { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }

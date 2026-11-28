@@ -266,6 +266,7 @@
     if(message.type==='record.discussion.changed'){lastRecordEvent=message;return;}
     if (message.type.startsWith('record.') || message.type.startsWith('attachment.') || message.type.startsWith('schema.')) { recordRevision += 1; lastRecordEvent = message; }
     if (message.type.startsWith('record.') || message.type.startsWith('attachment.') || message.type === 'dashboard.updated') dashboardRevision += 1;
+    if (message.type === 'attachment.renamed') filesRevision++;
     if (message.type === 'deployment.updated') void onDeploymentChanged();
   }
   function resynchronize() {

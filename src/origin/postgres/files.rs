@@ -170,7 +170,15 @@ pub(super) async fn restore_version_files(
         ));
     }
     query("UPDATE mx_workspace.record_files SET deleted_at=$2 WHERE record_uid=$1 AND deleted_at IS NULL").bind(record).bind(chrono::Utc::now().timestamp_millis()).execute(&mut **tx).await?;
-    query("UPDATE mx_workspace.record_files f SET deleted_at=NULL FROM mx_workspace.record_version_files v WHERE v.version_uid=$1 AND v.attachment_uid=f.uid AND f.record_uid=$2").bind(version).bind(record).execute(&mut **tx).await?;
+    let restored = query("UPDATE mx_workspace.record_files f SET deleted_at=NULL, file_name=saved.file_name
+        FROM mx_workspace.record_version_files v
+        JOIN mx_workspace.record_versions history ON history.uid=v.version_uid
+        CROSS JOIN LATERAL jsonb_to_recordset(history.snapshot->'attachments') AS saved(uid text, file_name text)
+        WHERE v.version_uid=$1 AND v.attachment_uid=f.uid AND f.record_uid=$2 AND saved.uid=f.uid")
+        .bind(version).bind(record).execute(&mut **tx).await?;
+    if restored.rows_affected() != n as u64 {
+        return Err(Error::Identity);
+    }
     Ok(())
 }
 pub(super) async fn retain_version(
@@ -180,6 +188,86 @@ pub(super) async fn retain_version(
 ) -> Result<()> {
     query("INSERT INTO mx_workspace.record_version_files(version_uid,attachment_uid) SELECT $1,uid FROM mx_workspace.record_files WHERE record_uid=$2 AND deleted_at IS NULL").bind(version).bind(record).execute(&mut **tx).await?;
     Ok(())
+}
+pub(super) async fn rename(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    record: &str,
+    uid: &str,
+    name: &str,
+    base: i64,
+) -> Result<(Value, i64)> {
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.len() > 255
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+    {
+        return Err(Error::Validation(
+            "Enter a filename of up to 255 bytes without slashes or control characters.".into(),
+        ));
+    }
+    let field_uid: String = query("SELECT field_uid FROM mx_workspace.record_files WHERE uid=$1 AND record_uid=$2 AND deleted_at IS NULL")
+        .bind(uid).bind(record).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)?.try_get("field_uid")?;
+    let (module, _, revision) = admission(tx, claims, record, &field_uid, "update").await?;
+    if revision != base {
+        return Err(Error::Conflict(
+            "This record changed. Refresh it before renaming the attachment.",
+        ));
+    }
+
+    let row = query(
+        "SELECT f.*,o.content_type,o.total_bytes FROM mx_workspace.record_files f
+        JOIN mx_origin.objects o ON o.uid=f.object_uid AND o.state='ready'
+        WHERE f.uid=$1 AND f.record_uid=$2 AND f.deleted_at IS NULL",
+    )
+    .bind(uid)
+    .bind(record)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::NotFound)?;
+    let mut file = metadata(&row)?;
+    if file["file_name"] == name {
+        return Ok((file, revision));
+    }
+    let duplicate: bool = query(
+        "SELECT EXISTS (SELECT 1 FROM mx_workspace.record_files
+        WHERE record_uid=$1 AND field_uid=$2 AND uid<>$3 AND deleted_at IS NULL
+        AND lower(file_name COLLATE \"C\")=lower($4 COLLATE \"C\")) AS duplicate",
+    )
+    .bind(record)
+    .bind(&field_uid)
+    .bind(uid)
+    .bind(name)
+    .fetch_one(&mut **tx)
+    .await?
+    .try_get("duplicate")?;
+    if duplicate {
+        return Err(Error::Conflict(
+            "This attachment field already has a file with that name.",
+        ));
+    }
+    query("UPDATE mx_workspace.record_files SET file_name=$2 WHERE uid=$1")
+        .bind(uid)
+        .bind(name)
+        .execute(&mut **tx)
+        .await?;
+    let next = revision.checked_add(1).ok_or(Error::Identity)?;
+    query("UPDATE mx_workspace.records SET revision=$2,updated_at=$3 WHERE uid=$1")
+        .bind(record)
+        .bind(next)
+        .bind(chrono::Utc::now().timestamp_millis())
+        .execute(&mut **tx)
+        .await?;
+    records::version(tx, record, claims, "attachment_renamed").await?;
+    event(tx, claims, None, "attachment.renamed",
+        json!({"module_uid":module,"record_uid":record,"attachment_uid":uid,"attachment_field_uid":field_uid})).await?;
+    file["file_name"] = json!(name);
+    file["object_key"] = json!(format!("record-attachments/{uid}/{name}"));
+    Ok((file, next))
 }
 impl Database {
     pub(crate) async fn authorize_record_upload(
@@ -311,6 +399,20 @@ impl Database {
         let result = metadata(&row)?;
         tx.commit().await?;
         Ok((result, next))
+    }
+    pub(crate) async fn rename_record_file(
+        &self,
+        claims: &Claims,
+        record: &str,
+        uid: &str,
+        name: &str,
+        base: i64,
+    ) -> Result<(Value, i64)> {
+        self.require_ready()?;
+        let mut tx = self.pool.begin().await?;
+        let result = rename(&mut tx, claims, record, uid, name, base).await?;
+        tx.commit().await?;
+        Ok(result)
     }
     pub(crate) async fn delete_record_file(
         &self,

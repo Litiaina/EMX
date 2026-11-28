@@ -228,6 +228,10 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
             .is_some_and(|s| !s.is_empty() && !s.contains('/'))
             && matches!(method, "GET" | "HEAD"))
         || (path
+            .strip_prefix("/mx/v1/files/rename/")
+            .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+            && method == "PATCH")
+        || (path
             .strip_prefix("/mx/v1/files/grants/")
             .is_some_and(|s| !s.is_empty() && !s.contains('/'))
             && method == "PUT");
@@ -256,7 +260,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                 || (parts.len() == 4
                     && parts[0] == "records"
                     && parts[2] == "attachments"
-                    && method == "DELETE")
+                    && matches!(method, "DELETE" | "PATCH"))
                 || (parts.len() == 5
                     && parts[0] == "records"
                     && parts[2] == "attachments"

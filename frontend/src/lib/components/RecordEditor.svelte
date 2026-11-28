@@ -21,14 +21,15 @@
   import { ApiError } from '../api/client';
   import { loadUploadLimits } from '../api/workspace';
   import { operationUid } from '../api/operation';
-  import type { FieldConflict, FieldDefinition, JsonValue, MxRecord, RecordVersionDetail, RecordVersionSummary, SchemaResponse } from '../api/domain';
+  import type { FieldConflict, FieldDefinition, FileAttachment, JsonValue, MxRecord, RecordVersionDetail, RecordVersionSummary, SchemaResponse } from '../api/domain';
   import type { LiveMessage } from '../live/client';
   import { requestConfirmation } from '../confirmation';
   import { cloneJson } from '../util/json';
   import RecordPhoto from './RecordPhoto.svelte';
   import { isRecordPhotoField, isRecordPhotoFile, recordPhotoAccept, recordPhotoFile, recordPhotoMaxBytes } from '../util/recordPhoto';
-  import { createRecord, deleteAttachment, deleteRecord, download, getRecord, getRecordVersion, listRecordVersions, patchRecord, previewAttachment, restoreRecordVersion, uploadAttachments } from '../api/workspace';
+  import { createRecord, deleteAttachment, deleteRecord, download, getRecord, getRecordVersion, listRecordVersions, patchRecord, previewAttachment, renameRecordAttachment, restoreRecordVersion, uploadAttachments } from '../api/workspace';
   import FilePreview from './FilePreview.svelte';
+  import RenameAttachmentDialog from './RenameAttachmentDialog.svelte';
   import { officeExtension } from '../office/formats';
   import { openRecordOffice } from '../office/launch';
   import DrivePicker from './DrivePicker.svelte';
@@ -69,6 +70,7 @@
   let attachmentDraft = '';
   let busy = $state(false);
   let error = $state('');
+  let renaming = $state<{ file: FileAttachment; revision: number } | null>(null);
   let previewOpen = $state(false);
   let previewKey = $state('');
   let persisted = $state<MxRecord | null>(null);
@@ -329,7 +331,7 @@
     if (payload.record_uid !== current.uid) return;
     workflowSignal++;
     if (message.type === 'record.deleted') { deletedRemotely = true; onClose(); return; }
-    if (message.type === 'attachment.created' || message.type === 'attachment.deleted') {
+    if (['attachment.created', 'attachment.deleted', 'attachment.renamed'].includes(message.type)) {
       await refreshOpenRecord('The attachment list was refreshed after another user changed it.');
       return;
     }
@@ -625,6 +627,25 @@
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
+  async function renameFile(name: string) {
+    const target = renaming;
+    const opened = current;
+    if (!target || !opened) return;
+    const result = await renameRecordAttachment(opened.uid, target.file.uid, name, target.revision);
+    if (destroyed || current?.uid !== opened.uid) return;
+    if (current.revision <= result.record_revision) {
+      persisted = {
+        ...current,
+        revision: result.record_revision,
+        attached_files: current.attached_files.map(file => file.uid === target.file.uid ? result.attachment : file),
+      };
+    }
+    if (workingRevision === target.revision) workingRevision = result.record_revision;
+    liveNotice = 'Attachment renamed.';
+    persistDraft();
+    void onSaved();
+  }
+
   async function removeFile(uid: string) {
     if (!current || !await requestConfirmation({
       title: 'Delete this attachment?',
@@ -686,12 +707,12 @@
 <svelte:window onkeydown={handleDialogKeydown} />
 
 {#if formTitle}
-  <section bind:this={dialogElement} class="inline-record-form" aria-labelledby={titleId} inert={previewOpen || Boolean(driveAttachmentField)}>
+  <section bind:this={dialogElement} class="inline-record-form" aria-labelledby={titleId} inert={previewOpen || Boolean(driveAttachmentField) || !!renaming}>
     {@render editorContent()}
   </section>
 {:else}
-  <div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendOpen} role="presentation" aria-hidden={historyOpen || previewOpen || sendOpen ? 'true' : undefined} inert={historyOpen || previewOpen || sendOpen} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
-    <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendOpen&&!driveAttachmentField){event.preventDefault();event.stopPropagation();attemptClose();}}}>
+  <div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendOpen || !!renaming} role="presentation" aria-hidden={historyOpen || previewOpen || sendOpen || !!renaming ? 'true' : undefined} inert={historyOpen || previewOpen || sendOpen || !!renaming} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
+    <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendOpen&&!driveAttachmentField&&!renaming){event.preventDefault();event.stopPropagation();attemptClose();}}}>
       {@render editorContent()}
     </div>
   </div>
@@ -746,6 +767,9 @@
               <div class="file-row record-file-row"><RecordAttachmentThumbnail recordUid={current!.uid} {file} onOpen={() => showPreview(file.uid)} /><span class="record-file-copy"><strong>{file.file_name}</strong><small>{file.mime_type || 'application/octet-stream'} · {bytes(file.size)}</small></span><div class="inline-actions">
                 <button class="file-action-icon" type="button" onclick={() => showPreview(file.uid)} aria-label={`Preview ${file.file_name}`} title="Preview"><Eye size={15} /></button>
                 <button class="file-action-icon" type="button" onclick={() => download(`/mx/v1/records/${current?.uid}/attachments/${file.uid}/download`, file.file_name)} aria-label={`Download ${file.file_name}`} title="Download"><DownloadIcon size={15} /></button>
+                {#if canWrite && !previewOnly}
+                  <button class="file-action-icon" type="button" disabled={busy || driveCopying} onclick={() => renaming = { file, revision: current!.revision }} aria-label={`Rename ${file.file_name}`} title="Rename"><Pencil size={15}/></button>
+                {/if}
                 {#if canDelete}<button class="file-action-icon danger-text" type="button" onclick={() => removeFile(file.uid)} aria-label={`Delete ${file.file_name}`} title="Delete"><Trash2 size={15} /></button>{/if}
               </div></div>
             {/each}
@@ -789,6 +813,9 @@
   </div>
 {/snippet}
 
+{#if renaming}
+  <RenameAttachmentDialog fileName={renaming.file.file_name} onRename={renameFile} onClose={() => renaming = null}/>
+{/if}
 {#if driveAttachmentField}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => driveAttachmentField = null} />{/if}
 {#if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
 {#if previewOpen && activePreview}
