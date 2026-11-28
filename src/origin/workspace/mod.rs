@@ -14,6 +14,7 @@ pub(crate) mod drive_batch;
 pub(crate) mod drive_transfers;
 pub(crate) mod file_browser;
 pub(crate) mod files;
+pub(crate) mod imports;
 pub(crate) mod lifecycle;
 pub(crate) mod live;
 pub(crate) mod modules;
@@ -80,6 +81,20 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
                         && parts[1] == "versions"
                         && parts.iter().all(|s| !s.is_empty())
                 }))
+    });
+    let import_ported = path.strip_prefix("/mx/v1/modules/").is_some_and(|tail| {
+        let segments: Vec<_> = tail.split('/').collect();
+        if segments.iter().any(|part| part.is_empty()) {
+            return false;
+        }
+        match segments.as_slice() {
+            [_, "imports"] => matches!(method, "GET" | "HEAD" | "POST"),
+            [_, "imports", _] => matches!(method, "GET" | "HEAD" | "DELETE"),
+            [_, "imports", _, "configure"] => method == "PUT",
+            [_, "imports", _, "process" | "retry"] => method == "POST",
+            [_, "imports", _, "rows"] => matches!(method, "GET" | "HEAD"),
+            _ => false,
+        }
     });
     let relationship_ported = path.strip_prefix("/mx/v1/relationships/").is_some_and(|p| {
         let parts: Vec<_> = p.split('/').collect();
@@ -247,6 +262,7 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
     let ported = dashboard_ported
         || (path == "/mx/v1/search" && matches!(method, "GET" | "HEAD"))
         || record_ported
+        || import_ported
         || files_ported
         || drive_ported
         || collaboration_ported

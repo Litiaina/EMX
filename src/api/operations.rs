@@ -1,4 +1,5 @@
 //! Durable deduplication committed in the same SQLite transaction as the write.
+#[cfg(test)]
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -22,6 +23,7 @@ impl ClientOperation {
     }
 }
 
+#[cfg(test)]
 pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(connection) {
         return Ok(());
@@ -36,6 +38,7 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+#[cfg(test)]
 pub fn existing(
     connection: &Connection,
     actor: &str,
@@ -56,6 +59,7 @@ pub fn existing(
     }
 }
 
+#[cfg(test)]
 pub fn complete(
     connection: &Connection,
     actor: &str,

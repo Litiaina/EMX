@@ -1,10 +1,17 @@
 //! Persistent record links, not edit sessions. Values participate in normal
 //! record revisions; the indexed edges enforce referential integrity.
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
-use super::schema::{FieldDefinition, load_module_fields_initialized_db};
+use super::schema::FieldDefinition;
+#[cfg(test)]
+use super::schema::load_module_fields_initialized_db;
+#[cfg(test)]
 use crate::api::modules::module_can_for_user_initialized;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::params;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -125,7 +132,9 @@ pub(crate) trait FieldSchema {
     fn active(&self, module: &str) -> Result<bool, Self::Error>;
     fn fields(&self, module: &str) -> Result<Vec<FieldDefinition>, Self::Error>;
 }
+#[cfg(test)]
 struct SqliteFieldSchema<'a>(&'a Connection);
+#[cfg(test)]
 impl FieldSchema for SqliteFieldSchema<'_> {
     type Error = rusqlite::Error;
     fn active(&self, module: &str) -> rusqlite::Result<bool> {
@@ -139,6 +148,7 @@ impl FieldSchema for SqliteFieldSchema<'_> {
         load_module_fields_initialized_db(self.0, module, false)
     }
 }
+#[cfg(test)]
 pub(crate) fn validate_config(
     c: &Connection,
     module: &str,
@@ -303,6 +313,7 @@ fn compatible(source: &str, target: &str) -> bool {
 }
 
 // Copies are ordinary record values. No edit sessions or extra version store.
+#[cfg(test)]
 fn mapped_values(
     c: &Connection,
     fields: &[FieldDefinition],
@@ -377,6 +388,7 @@ fn mapped_values(
     Ok(result)
 }
 
+#[cfg(test)]
 pub(crate) fn fill_missing(
     c: &Connection,
     fields: &[FieldDefinition],
@@ -508,6 +520,7 @@ pub(crate) fn ensure(c: &Connection) -> rusqlite::Result<()> {
     "#)
 }
 
+#[cfg(test)]
 pub(crate) fn validate_selection(
     c: &Connection,
     fields: &[FieldDefinition],

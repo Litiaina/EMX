@@ -2,12 +2,15 @@
 use crate::api::modules::DEFAULT_MODULE_UID;
 #[cfg(test)]
 use crate::api::mx::records::ensure_record_collaboration_schema;
+#[cfg(test)]
 use rusqlite::params;
 #[cfg(test)]
 use serde::Serialize;
 use serde_json::{Value, json};
+#[cfg(test)]
 use uuid::Uuid;
 
+#[cfg(test)]
 use crate::api::mx::schema::ensure_dynamic_schema;
 
 #[cfg(test)]
@@ -38,6 +41,7 @@ struct TrashSummaryField {
     value: String,
 }
 
+#[cfg(test)]
 fn has_column(
     connection: &rusqlite::Connection,
     table: &str,
@@ -52,6 +56,7 @@ fn has_column(
         .map(|value| value != 0)
 }
 
+#[cfg(test)]
 pub(crate) fn ensure_record_lifecycle_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {
@@ -110,6 +115,7 @@ pub(crate) fn ensure_record_lifecycle_schema(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn capture_record_version(
     transaction: &rusqlite::Transaction<'_>,
     record_uid: &str,

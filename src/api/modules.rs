@@ -491,6 +491,7 @@ pub(crate) fn effective_module_permission(
     effective_module_permission_initialized(connection, module_uid, user_uid, access_level)
 }
 
+#[cfg(test)]
 fn effective_module_permission_initialized(
     connection: &rusqlite::Connection,
     module_uid: &str,
@@ -565,6 +566,7 @@ pub(crate) fn module_can_for_user(
     module_can_for_user_initialized(connection, module_uid, user_uid, access_level, capability)
 }
 
+#[cfg(test)]
 /// Permission read for already-initialized schemas and transaction snapshots.
 pub(crate) fn module_can_for_user_initialized(
     connection: &rusqlite::Connection,

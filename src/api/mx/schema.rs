@@ -406,10 +406,12 @@ pub(crate) fn validate_formula_catalog(
     }
 }
 
+#[cfg(test)]
 fn bool_from_i64(value: i64) -> bool {
     value != 0
 }
 
+#[cfg(test)]
 fn row_to_field(row: &rusqlite::Row<'_>) -> rusqlite::Result<FieldDefinition> {
     let config_text: String = row.get(12)?;
 
@@ -1160,6 +1162,7 @@ pub(crate) fn ensure_dynamic_schema(connection: &rusqlite::Connection) -> rusqli
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn load_module_fields_db(
     connection: &rusqlite::Connection,
     module_uid: &str,
@@ -1169,6 +1172,7 @@ pub(crate) fn load_module_fields_db(
     load_module_fields_initialized_db(connection, module_uid, include_archived)
 }
 
+#[cfg(test)]
 /// Read-only variant for snapshots after schema initialization. Never run
 /// migration writes while upgrading a deferred read transaction under WAL.
 pub(crate) fn load_module_fields_initialized_db(

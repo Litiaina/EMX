@@ -96,7 +96,7 @@ pub fn api_route() -> Router {
         .merge(user_routes())
         .merge(mx_routes())
         .merge(crate::origin::workspace::relationships::routes())
-        .merge(crate::api::mx::imports::routes())
+        .merge(crate::origin::workspace::imports::routes())
         .merge(crate::origin::workspace::workflows::routes())
         .merge(crate::origin::workspace::record_activity::routes())
         .merge(crate::origin::workspace::books::routes())

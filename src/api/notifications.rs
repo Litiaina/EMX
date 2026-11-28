@@ -1,15 +1,16 @@
 #[cfg(test)]
-use rusqlite::OptionalExtension;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 #[cfg(test)]
 use uuid::Uuid;
 
+#[cfg(test)]
 mod outbox;
 #[cfg(test)]
-pub(crate) use outbox::queue_notifications;
-pub(crate) use outbox::queue_record_activity;
+pub(crate) use outbox::{queue_notifications, queue_record_activity};
 
 #[cfg(test)]
 pub(crate) fn drain_notifications_for_test(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
@@ -69,6 +70,7 @@ pub struct NotificationQuery {
     pub through: Option<i64>,
 }
 
+#[cfg(test)]
 pub(crate) fn ensure_notification_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {

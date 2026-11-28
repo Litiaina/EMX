@@ -1,17 +1,21 @@
 #[cfg(test)]
 use crate::api::mx::model::FileAttachment;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::HashMap;
 
 #[cfg(test)]
-use rusqlite::OptionalExtension;
-use rusqlite::{params, params_from_iter, types::Value as SqlValue};
+use rusqlite::{OptionalExtension, params, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(test)]
 use uuid::Uuid;
 
+use crate::api::mx::schema::{FieldDefinition, field_map_by_key};
+#[cfg(test)]
 use crate::api::{
     lifecycle::{capture_record_version, ensure_record_lifecycle_schema},
-    mx::schema::{FieldDefinition, ensure_dynamic_schema, field_map_by_key, load_module_fields_db},
+    mx::schema::{ensure_dynamic_schema, load_module_fields_db},
     notifications::queue_record_activity,
     operations::{self, ClientOperation},
 };
@@ -425,6 +429,7 @@ pub(crate) fn validate_patch_payload(
     Ok(normalized)
 }
 
+#[cfg(test)]
 fn scope_key_for_auto_number(
     transaction: &rusqlite::Transaction<'_>,
     field: &FieldDefinition,
@@ -444,6 +449,7 @@ fn scope_key_for_auto_number(
     }
 }
 
+#[cfg(test)]
 fn next_auto_number(
     transaction: &rusqlite::Transaction<'_>,
     field: &FieldDefinition,
@@ -483,6 +489,7 @@ fn next_auto_number(
     )
 }
 
+#[cfg(test)]
 fn fill_auto_numbers(
     transaction: &rusqlite::Transaction<'_>,
     fields: &[FieldDefinition],
@@ -503,6 +510,7 @@ fn fill_auto_numbers(
     Ok(())
 }
 
+#[cfg(test)]
 fn apply_formula_values(
     fields: &[FieldDefinition],
     values: &mut BTreeMap<String, NormalizedValue>,
@@ -531,6 +539,7 @@ fn apply_formula_values(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn calculate_formula_json_values(
     fields: &[FieldDefinition],
     values: &mut BTreeMap<String, Value>,
@@ -639,6 +648,7 @@ pub(crate) fn recalculate_module_formulas(
     Ok(())
 }
 
+#[cfg(test)]
 fn insert_record_value(
     transaction: &rusqlite::Connection,
     record_uid: &str,
@@ -670,6 +680,7 @@ fn insert_record_value(
     Ok(())
 }
 
+#[cfg(test)]
 fn write_dynamic_values(
     transaction: &rusqlite::Transaction<'_>,
     record_uid: &str,
@@ -719,6 +730,7 @@ fn write_dynamic_values(
     Ok(())
 }
 
+#[cfg(test)]
 fn require_unique_field_value(
     connection: &rusqlite::Connection,
     record_uid: &str,
@@ -739,6 +751,7 @@ fn require_unique_field_value(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn ensure_record_collaboration_schema(
     connection: &rusqlite::Connection,
 ) -> rusqlite::Result<()> {
@@ -806,6 +819,7 @@ fn field_changed_after_base(
     current_record_revision > base_revision && field_revision > base_revision
 }
 
+#[cfg(test)]
 fn set_field_revision(
     transaction: &rusqlite::Connection,
     record_uid: &str,
@@ -837,6 +851,7 @@ fn set_field_revision(
     Ok(())
 }
 
+#[cfg(test)]
 fn initialize_field_revisions(
     transaction: &rusqlite::Transaction<'_>,
     record_uid: &str,
@@ -933,6 +948,7 @@ fn load_record_revisions_initialized(
 
 // Admission can wait behind another commit. Permission checks before that
 // wait are not sufficient: use the current role and grant in the write snapshot.
+#[cfg(test)]
 fn require_current_write_permission(
     c: &rusqlite::Connection,
     module: &str,
@@ -950,6 +966,7 @@ fn require_current_write_permission(
     Ok(())
 }
 
+#[cfg(test)]
 fn value_as_text(values: &BTreeMap<String, NormalizedValue>, key: &str, fallback: &str) -> String {
     match values.get(key) {
         Some(NormalizedValue::Text(value)) => value.clone(),
@@ -960,6 +977,7 @@ fn value_as_text(values: &BTreeMap<String, NormalizedValue>, key: &str, fallback
     }
 }
 
+#[cfg(test)]
 fn value_as_i64(values: &BTreeMap<String, NormalizedValue>, key: &str) -> Option<i64> {
     match values.get(key) {
         Some(NormalizedValue::Integer(value)) => Some(*value),
@@ -967,6 +985,7 @@ fn value_as_i64(values: &BTreeMap<String, NormalizedValue>, key: &str) -> Option
     }
 }
 
+#[cfg(test)]
 fn current_year(transaction: &rusqlite::Transaction<'_>) -> rusqlite::Result<i32> {
     let year: String =
         transaction.query_row("SELECT strftime('%Y', 'now')", [], |row| row.get(0))?;
@@ -974,6 +993,7 @@ fn current_year(transaction: &rusqlite::Transaction<'_>) -> rusqlite::Result<i32
     Ok(year.parse::<i32>().unwrap_or(0))
 }
 
+#[cfg(test)]
 fn year_from_date(value: &str) -> Option<i32> {
     if !parse_date(value) {
         return None;
@@ -982,6 +1002,7 @@ fn year_from_date(value: &str) -> Option<i32> {
     value.get(0..4)?.parse::<i32>().ok()
 }
 
+#[cfg(test)]
 fn next_hidden_legacy_number(transaction: &rusqlite::Transaction<'_>) -> rusqlite::Result<i64> {
     transaction.execute(
         r#"
@@ -1011,6 +1032,7 @@ fn next_hidden_legacy_number(transaction: &rusqlite::Transaction<'_>) -> rusqlit
     )
 }
 
+#[cfg(test)]
 fn record_control_number(
     transaction: &rusqlite::Transaction<'_>,
     configured: Option<i64>,
@@ -1035,30 +1057,7 @@ fn record_control_number(
     Ok((0, next_hidden_legacy_number(transaction)?))
 }
 
-pub(super) fn import_validate(
-    connection: &rusqlite::Connection,
-    fields: &[FieldDefinition],
-    values: &BTreeMap<String, Value>,
-    actor: &str,
-) -> Result<BTreeMap<String, Value>, String> {
-    let mut fields = fields.to_vec();
-    super::privacy::waive_hidden_requirements(connection, &mut fields, actor)
-        .map_err(|e| e.to_string())?;
-    super::privacy::check_values(connection,None,&fields,values,actor).map_err(|_|"The import maps a field you cannot write. Remove that mapping or ask an administrator to review field access.".to_owned())?;
-    let mut values = values.clone();
-    super::relationships::fill_missing(connection, &fields, &mut values, actor)
-        .map_err(|e| e.to_string())?;
-    let prepared = super::form_rules::prepare(&fields, &values, &BTreeMap::new(), false)?;
-    super::privacy::check_values(connection,None,&fields,&prepared,actor).map_err(|_|"An automatic value targets a field you cannot write. Ask an administrator to review this configuration.".to_owned())?;
-    let effective = super::form_rules::effective_fields(&fields, &prepared);
-    validate_payload(&effective, &prepared)?;
-    // Spreadsheet migration imports record values only. Attachment inputs are
-    // deliberately outside its mapping/validation scope, including required
-    // attachment fields in the interactive form. No file is fabricated and the
-    // module's normal form requirements are not changed.
-    Ok(prepared)
-}
-
+#[cfg(test)]
 pub(super) fn ensure_create_schema(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
     ensure_dynamic_schema(connection)?;
     ensure_record_collaboration_schema(connection)?;
@@ -1069,6 +1068,7 @@ pub(super) fn ensure_create_schema(connection: &rusqlite::Connection) -> rusqlit
 // Shared interactive/import write semantics. The caller owns the transaction
 // and may only acknowledge/publish after committing it. Import row savepoints
 // permit validation failures without partially committing a row or its audit.
+#[cfg(test)]
 pub(super) fn create_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
     module_uid: String,
@@ -1224,6 +1224,7 @@ fn validate_replacement_revision(
     Ok(())
 }
 
+#[cfg(test)]
 fn value_from_row(
     field_type: &str,
     text: Option<String>,
@@ -1247,6 +1248,7 @@ fn value_from_row(
     }
 }
 
+#[cfg(test)]
 pub(super) fn load_record_values(
     connection: &rusqlite::Connection,
     record_uids: &[String],

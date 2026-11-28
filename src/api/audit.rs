@@ -1,7 +1,6 @@
 use axum::http::Method;
 #[cfg(test)]
-use rusqlite::OptionalExtension;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug)]
@@ -292,6 +291,7 @@ pub(crate) fn ensure_audit_schema(
     Ok(())
 }
 
+#[cfg(test)]
 /// Imports do not pass through the individual-record HTTP audit middleware.
 /// Append their audit entry atomically with the record/version instead of
 /// requiring a future read request to reconstruct the entire history.

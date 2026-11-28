@@ -66,6 +66,11 @@ same explicit disposable-cluster/authentication gates for native field and recor
 data. Run real database creation separately from disk-intensive legacy regressions;
 retain timeouts rather than increasing runtime deadlines to force a pass.
 
+Run `origin::postgres::import_tests:: --ignored --nocapture` from that same fixture
+to exercise row correction, duplicate protection and transaction recovery.
+Set `EMX_IMPORT_TEST_SCALE=10500` to include a 10,500-row CSV import with
+overlapping interactive record saves.
+
 Run setup guards with `PYTHONDONTWRITEBYTECODE=1`, HDD `TMPDIR`, and
 `python3 -m unittest discover -s deploy -p test_origin_setup.py -v`.
 Use a short temporary-directory path: PostgreSQL's Unix-socket path limit also

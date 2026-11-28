@@ -106,6 +106,10 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   now have PostgreSQL/native LINK implementations. The
   [file verification report](origin-files-verification.md) records 100 distinct
   file users and interrupted-publication tests, not whole-workspace readiness.
+- PostgreSQL spreadsheet imports reuse native record validation and publish
+  each record, history version, audit entry and import receipt atomically.
+  A failed row remains inspectable and correctable. A failed database batch
+  rolls back and can be resumed from its last committed progress.
 - Profile photos, deployment logos and custom notification sounds now use native
   objects with revision-bound transactional metadata, current access checks and
   retained read ownership. See [asset verification](origin-assets-verification.md).
@@ -141,8 +145,7 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Porting remaining inherited SQLite business paths, including imports,
-  backups and updater recovery to PostgreSQL without feature changes.
+- Porting backups and updater recovery to PostgreSQL and N1 LINK.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.
 - Atomic registration/removal of every business/history/shared-file reference.

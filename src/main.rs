@@ -1,3 +1,4 @@
+use anyhow::Context;
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::uri::Authority;
 use axum::http::{StatusCode, Uri};
@@ -6,12 +7,10 @@ use axum::{BoxError, Router};
 
 use axum_extra::extract::Host;
 use axum_server::tls_rustls::RustlsConfig;
-use chrono::Local;
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::signal;
@@ -284,24 +283,34 @@ async fn main() {
         tracing::info!("Configuration file '{}' exists.", CONFIG_FILE);
     }
 
-    server(preview).await;
+    if let Err(error) = server(preview).await {
+        tracing::error!(error=%format!("{error:#}"), "EMX server stopped");
+        std::process::exit(1);
+    }
 }
 
-async fn server(preview: Option<origin::postgres::Database>) {
+async fn server(preview: Option<origin::postgres::Database>) -> anyhow::Result<()> {
     let development_preview = preview.is_some();
     if !development_preview && let Err(error) = updates::validate_startup() {
         eprintln!("MX updater configuration: {error}");
         std::process::exit(1);
     }
-    let host = &CONFIG.server.host;
-
-    let ip = host.parse::<IpAddr>().unwrap_or_else(|error| {
-        crate::fatal_error!(
-            format!("invalid host IP address '{}': {}", host, error),
-            "function",
-            "server()"
-        )
-    });
+    let ip: IpAddr = CONFIG
+        .server
+        .host
+        .parse()
+        .context("invalid EMX bind address")?;
+    let ports = Ports {
+        http: CONFIG.server.http_port,
+        https: CONFIG.server.https_port,
+    };
+    let certificate =
+        RustlsConfig::from_pem_file(&CONFIG.server.cert_path, &CONFIG.server.key_path)
+            .await
+            .context("failed to load the EMX TLS certificate or key")?;
+    // Own both listeners before we start workers or announce readiness.
+    let https = bind_listener(ip, ports.https, "HTTPS")?;
+    let http = tokio::net::TcpListener::from_std(bind_listener(ip, ports.http, "HTTP redirect")?)?;
 
     let database_settings = std::env::var_os("MX_ORIGIN_DATABASE_CONFIG")
         .map(std::path::PathBuf::from)
@@ -336,36 +345,6 @@ async fn server(preview: Option<origin::postgres::Database>) {
         database.clone(),
     ));
 
-    let current_time = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-
-    tracing::info!("╔════════════════════════════════════╗");
-    tracing::info!("║       L I T I A I N A  E M X       ║");
-    tracing::info!("╚════════════════════════════════════╝");
-    tracing::info!("{} - Status: ONLINE", current_time);
-    tracing::info!("Press CTRL+C to terminate");
-    tracing::info!("══════════════ ACTIVE CONNECTIONS ══════════════");
-
-    let ports = Ports {
-        http: CONFIG.server.http_port,
-        https: CONFIG.server.https_port,
-    };
-
-    let certificate =
-        RustlsConfig::from_pem_file(&CONFIG.server.cert_path, &CONFIG.server.key_path)
-            .await
-            .unwrap_or_else(|error| {
-                crate::fatal_error!(
-                    format!(
-                        "failed to load TLS certificate '{}' or key '{}': {}",
-                        CONFIG.server.cert_path, CONFIG.server.key_path, error
-                    ),
-                    "function",
-                    "server()"
-                )
-            });
-
-    let api_socket = SocketAddr::from((ip, ports.https));
-
     let application = Router::new()
         .merge(api_route())
         .layer(axum::Extension(database))
@@ -375,22 +354,7 @@ async fn server(preview: Option<origin::postgres::Database>) {
         ))
         .layer(axum::middleware::from_fn(updates::api::maintenance_gate));
 
-    let api_task = tokio::spawn(serve(
-        ip,
-        api_socket,
-        application,
-        Arc::new("api".to_string()),
-        ports,
-        certificate,
-    ));
-
-    if let Err(error) = api_task.await {
-        crate::report_error!(
-            format!("API server task failed: {}", error),
-            "function",
-            "server()"
-        );
-    }
+    let result = serve(http, https, application, ports.https, certificate).await;
     let _ = cleanup_stop.send(());
     let _ = native_cleanup.await;
     storage_health.abort();
@@ -399,48 +363,63 @@ async fn server(preview: Option<origin::postgres::Database>) {
     let _ = storage_health.await;
     notifications.abort();
     let _ = notifications.await;
+    result
+}
+
+fn bind_listener(ip: IpAddr, port: u16, name: &str) -> anyhow::Result<std::net::TcpListener> {
+    let address = SocketAddr::from((ip, port));
+    let listener = std::net::TcpListener::bind(address)
+        .with_context(|| format!("cannot bind the EMX {name} listener at {address}"))?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
 }
 
 async fn serve(
-    ip: IpAddr,
-    socket: SocketAddr,
+    http: tokio::net::TcpListener,
+    https: std::net::TcpListener,
     app: Router,
-    name: Arc<String>,
-    ports: Ports,
+    https_port: u16,
     certificate: RustlsConfig,
-) {
-    tracing::info!("{} on port => {} type: https", name, socket);
+) -> anyhow::Result<()> {
+    tracing::info!(http=?http.local_addr(), https=?https.local_addr(), "EMX listening");
 
     let handle = axum_server::Handle::new();
-
-    let redirect_server_name = Arc::clone(&name);
-
-    let shutdown_future = shutdown_signal(Arc::clone(&redirect_server_name), handle.clone());
-
-    tokio::spawn(redirect_http_to_https(
-        ip,
-        redirect_server_name,
-        ports,
-        shutdown_future,
-    ));
-
-    let mut server = axum_server::bind_rustls(socket, certificate).handle(handle);
-
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let mut server = axum_server::from_tcp_rustls(https, certificate).handle(handle.clone());
     server.http_builder().http2().enable_connect_protocol();
+    let https = server.serve(app.into_make_service());
+    let http = redirect_http_to_https(http, https_port, async {
+        let _ = stopped.await;
+    });
+    tokio::pin!(http, https);
 
-    if let Err(error) = server.serve(app.into_make_service()).await {
-        crate::report_error!(
-            format!("HTTPS server failed: {}", error),
-            "function",
-            "serve()"
-        );
+    tokio::select! {
+        result = &mut https => {
+            result.context("EMX HTTPS listener failed")?;
+            anyhow::bail!("EMX HTTPS listener stopped unexpectedly")
+        }
+        result = &mut http => {
+            result.context("EMX HTTP redirect listener failed")?;
+            anyhow::bail!("EMX HTTP redirect listener stopped unexpectedly")
+        }
+        signal = shutdown_signal() => {
+            signal.context("could not monitor EMX shutdown signals")?;
+            tracing::info!("EMX shutdown received");
+            handle.graceful_shutdown(Some(Duration::from_secs(10)));
+            let _ = stop.send(());
+            tokio::time::timeout(Duration::from_secs(12), async {
+                tokio::try_join!(&mut https, &mut http)
+            }).await.context("EMX listener shutdown timed out")??;
+            Ok(())
+        }
     }
 }
 
-async fn redirect_http_to_https<F>(ip: IpAddr, name: Arc<String>, ports: Ports, signal: F)
-where
-    F: Future<Output = ()> + Send + 'static,
-{
+async fn redirect_http_to_https(
+    listener: tokio::net::TcpListener,
+    https_port: u16,
+    signal: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
     fn make_https(host: &str, uri: Uri, https_port: u16) -> Result<Uri, BoxError> {
         let mut parts = uri.into_parts();
 
@@ -467,9 +446,6 @@ where
         Ok(Uri::from_parts(parts)?)
     }
 
-    let http_port = ports.http;
-    let https_port = ports.https;
-
     let redirect = move |Host(host): Host, uri: Uri| async move {
         match make_https(&host, uri, https_port) {
             Ok(uri) => Ok(Redirect::permanent(&uri.to_string())),
@@ -486,69 +462,25 @@ where
         }
     };
 
-    let address = SocketAddr::from((ip, http_port));
-
-    let listener = tokio::net::TcpListener::bind(address)
-        .await
-        .unwrap_or_else(|error| {
-            crate::fatal_error!(
-                format!(
-                    "failed to bind HTTP redirect listener to '{}': {}",
-                    address, error
-                ),
-                "function",
-                "redirect_http_to_https()"
-            )
-        });
-
-    tracing::info!("{} on port => {} type: http", name, address);
-
-    if let Err(error) = axum::serve(listener, redirect.into_make_service())
+    axum::serve(listener, redirect.into_make_service())
         .with_graceful_shutdown(signal)
         .await
-    {
-        crate::report_error!(
-            format!("HTTP redirect server failed: {}", error),
-            "function",
-            "redirect_http_to_https()"
-        );
-    }
 }
 
-async fn shutdown_signal(name: Arc<String>, handle: axum_server::Handle) {
-    let ctrl_c = async {
-        signal::ctrl_c().await.unwrap_or_else(|error| {
-            crate::fatal_error!(
-                format!("failed to install Ctrl+C signal handler: {}", error),
-                "function",
-                "shutdown_signal()"
-            )
-        });
-    };
-
+async fn shutdown_signal() -> std::io::Result<()> {
     #[cfg(unix)]
     let terminate = async {
-        signal::unix::signal(signal::unix::SignalKind::terminate())
-            .unwrap_or_else(|error| {
-                crate::fatal_error!(
-                    format!("failed to install termination signal handler: {}", error),
-                    "function",
-                    "shutdown_signal()"
-                )
-            })
+        signal::unix::signal(signal::unix::SignalKind::terminate())?
             .recv()
             .await;
+        Ok(())
     };
 
     #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
+    let terminate = std::future::pending::<std::io::Result<()>>();
 
     tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+        result = signal::ctrl_c() => result,
+        result = terminate => result,
     }
-
-    tracing::info!("{} => shutdown received", name);
-
-    handle.graceful_shutdown(Some(Duration::from_secs(10)));
 }

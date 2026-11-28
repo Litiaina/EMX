@@ -28,6 +28,11 @@ use sqlx_postgres::Postgres;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub(super) enum CreateSource<'a> {
+    Interactive,
+    Import(&'a [FieldDefinition]),
+}
+
 pub(crate) enum SaveRecord {
     Saved {
         uid: String,
@@ -454,6 +459,28 @@ async fn conflicts(
     }
     Ok(conflicts)
 }
+pub(super) async fn prepare_create(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    fields: &[FieldDefinition],
+    mut raw: BTreeMap<String, Value>,
+    pin_sources: bool,
+) -> Result<(BTreeMap<String, Value>, BTreeMap<String, NormalizedValue>)> {
+    check_fields(fields, claims, &claims.uid, &raw)?;
+    selected_changes(tx, claims, fields, &mut raw, pin_sources).await?;
+    let prepared =
+        form_rules::prepare(fields, &raw, &BTreeMap::new(), false).map_err(Error::Validation)?;
+    check_fields(fields, claims, &claims.uid, &prepared)?;
+    let mut effective = form_rules::effective_fields(fields, &prepared);
+    for field in &mut effective {
+        if !privacy::field_allowed(field, true, claims.access_level) {
+            field.required = false;
+        }
+    }
+    let values = validate_payload(&effective, &prepared).map_err(Error::Validation)?;
+    Ok((prepared, values))
+}
+
 impl Database {
     pub(crate) async fn create_workspace_record(
         &self,
@@ -462,10 +489,29 @@ impl Database {
         request: DynamicRecordRequest,
     ) -> Result<SaveRecord> {
         self.require_ready()?;
-        let operation = ClientOperation::parse(request.operation_uid, &json!(request.values))
-            .map_err(Error::Validation)?;
         let mut tx = self.pool.begin().await?;
         admission(&mut tx, claims, module, "create").await?;
+        let result = Self::create_admitted_record(
+            &mut tx,
+            claims,
+            module,
+            request,
+            CreateSource::Interactive,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub(super) async fn create_admitted_record(
+        tx: &mut Transaction<'_, Postgres>,
+        claims: &Claims,
+        module: &str,
+        request: DynamicRecordRequest,
+        source: CreateSource<'_>,
+    ) -> Result<SaveRecord> {
+        let operation = ClientOperation::parse(request.operation_uid, &json!(request.values))
+            .map_err(Error::Validation)?;
         let scope = format!("record:create:{module}");
         if let Some(op) = &operation {
             // Exact operation scope only, never a global record writer. A hash
@@ -474,57 +520,58 @@ impl Database {
                 .map_err(|_| Error::Configuration("invalid operation identity"))?;
             query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
                 .bind(format!("{}:{scope}:{operation_key}", claims.uid))
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             if let Some(r)=query("SELECT fingerprint,resource_uid FROM mx_workspace.client_operations WHERE actor_uid=$1 AND scope=$2 AND operation_uid=$3")
-                .bind(&claims.uid).bind(&scope).bind(Uuid::parse_str(&op.key).map_err(|_|Error::Configuration("invalid operation identity"))?).fetch_optional(&mut *tx).await?{
+                .bind(&claims.uid).bind(&scope).bind(Uuid::parse_str(&op.key).map_err(|_|Error::Configuration("invalid operation identity"))?).fetch_optional(&mut **tx).await?{
                 if r.try_get::<String,_>("fingerprint")?!=op.fingerprint{return Err(Error::Validation("This operation was already submitted with different entries. Reconcile the previous save before starting a new one.".into()));}
                 return Ok(SaveRecord::Saved{uid:r.try_get("resource_uid")?,created:false,changed:false});
             }
         }
-        let fields = schema::fields(&mut tx, module, false).await?;
-        let mut raw = request.values;
-        check_fields(&fields, claims, &claims.uid, &raw)?;
-        linked_changes(&mut tx, claims, &fields, &mut raw).await?;
-        raw = form_rules::prepare(&fields, &raw, &BTreeMap::new(), false)
-            .map_err(Error::Validation)?;
-        check_fields(&fields, claims, &claims.uid, &raw)?;
-        let mut effective = form_rules::effective_fields(&fields, &raw);
-        for f in &mut effective {
-            if !privacy::field_allowed(f, true, claims.access_level) {
-                f.required = false;
+        let loaded;
+        let fields = match source {
+            CreateSource::Import(fields) => fields,
+            CreateSource::Interactive => {
+                loaded = schema::fields(tx, module, false).await?;
+                &loaded
             }
-        }
-        let normalized = validate_payload(&effective, &raw).map_err(Error::Validation)?;
+        };
+        let normalized = prepare_create(tx, claims, fields, request.values, true)
+            .await?
+            .1;
         let mut entries = BTreeMap::new();
-        for f in &fields {
+        for f in fields {
             if let Some(v) = normalized.get(&f.key) {
                 entries.insert(f.key.clone(), canonical(f, v));
             }
         }
-        auto_numbers(&mut tx, &fields, &mut entries).await?;
-        calculated::evaluate(&fields, &mut entries, false).map_err(Error::Validation)?;
+        auto_numbers(tx, fields, &mut entries).await?;
+        calculated::evaluate(fields, &mut entries, false).map_err(Error::Validation)?;
         let uid = Uuid::new_v4().to_string();
         let now = chrono::Utc::now().timestamp_millis();
-        query("INSERT INTO mx_workspace.records(uid,module_uid,creator_uid,created_at,updated_at) VALUES($1,$2,$3,$4,$4)").bind(&uid).bind(module).bind(&claims.uid).bind(now).execute(&mut *tx).await?;
-        for f in &fields {
-            write_cell(
-                &mut tx,
-                &uid,
-                module,
-                f,
-                entries.get(&f.key),
-                1,
-                &claims.uid,
-            )
-            .await?;
+        query("INSERT INTO mx_workspace.records(uid,module_uid,creator_uid,created_at,updated_at) VALUES($1,$2,$3,$4,$4)").bind(&uid).bind(module).bind(&claims.uid).bind(now).execute(&mut **tx).await?;
+        for f in fields {
+            write_cell(tx, &uid, module, f, entries.get(&f.key), 1, &claims.uid).await?;
         }
-        activity(&mut tx, claims, module, &uid, "record.created").await?;
+        match source {
+            CreateSource::Import(_) => {
+                let version_uid = version(tx, &uid, claims, "created").await?;
+                query("INSERT INTO mx_workspace.audit_log(event_uid,actor_uid,actor_name,actor_email,
+                        access_level,action,method,path,target_type,target_uid,status_code,success,user_agent,created_at)
+                    SELECT $1,uid,name,email,access_level,'record.create','POST',$2,'record',$3,201,true,'EMX spreadsheet import',$4
+                    FROM mx_workspace.users WHERE uid=$5")
+                    .bind(format!("record-version:{version_uid}"))
+                    .bind(format!("/mx/v1/modules/{module}/records"))
+                    .bind(&uid).bind(now).bind(&claims.uid).execute(&mut **tx).await?;
+            }
+            CreateSource::Interactive => {
+                activity(tx, claims, module, &uid, "record.created").await?
+            }
+        }
         if let Some(op) = operation {
             query("INSERT INTO mx_workspace.client_operations(actor_uid,scope,operation_uid,fingerprint,resource_uid,created_at) VALUES($1,$2,$3,$4,$5,$6)")
-            .bind(&claims.uid).bind(scope).bind(Uuid::parse_str(&op.key).map_err(|_|Error::Configuration("invalid operation identity"))?).bind(op.fingerprint).bind(&uid).bind(now).execute(&mut *tx).await?;
+            .bind(&claims.uid).bind(scope).bind(Uuid::parse_str(&op.key).map_err(|_|Error::Configuration("invalid operation identity"))?).bind(op.fingerprint).bind(&uid).bind(now).execute(&mut **tx).await?;
         }
-        tx.commit().await?;
         Ok(SaveRecord::Saved {
             uid,
             created: true,

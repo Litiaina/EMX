@@ -5,7 +5,9 @@ pub mod field_archive;
 pub(crate) mod form_rules;
 pub mod formula;
 pub mod handler;
-mod import_parser;
+pub(crate) mod import_mapping;
+pub(crate) mod import_parser;
+#[cfg(test)]
 pub mod imports;
 pub mod model;
 pub(crate) mod n1;

@@ -1,11 +1,15 @@
 //! Server-enforced opt-in record/field isolation. UI visibility is not security.
 use super::schema::FieldDefinition;
+#[cfg(test)]
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
+#[cfg(test)]
 pub(crate) fn ensure(c: &Connection) -> rusqlite::Result<()> {
     if crate::db::schema::initialized(c) {
         return Ok(());
@@ -40,9 +44,11 @@ pub(crate) fn ensure(c: &Connection) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 fn literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
+#[cfg(test)]
 pub(crate) fn record_sql(alias: &str, actor: &str, level: i64) -> String {
     if level == 0 {
         return "1".into();
@@ -85,6 +91,7 @@ pub(crate) fn attachment_sql(alias: &str, record_alias: &str, actor: &str, level
         field_sql("paf", record_alias, actor, level)
     )
 }
+#[cfg(test)]
 pub(crate) fn creator(c: &Connection, record: &str) -> rusqlite::Result<Option<String>> {
     ensure(c)?;
     c.query_row(
@@ -94,6 +101,7 @@ pub(crate) fn creator(c: &Connection, record: &str) -> rusqlite::Result<Option<S
     )
     .optional()
 }
+#[cfg(test)]
 pub(crate) fn record_allowed(
     c: &Connection,
     record: &str,
@@ -110,6 +118,7 @@ pub(crate) fn record_allowed(
         |r| r.get(0),
     )
 }
+#[cfg(test)]
 pub(crate) fn level(c: &Connection, actor: &str) -> rusqlite::Result<i64> {
     c.query_row(
         "SELECT access_level FROM users WHERE uid=?1",
@@ -224,6 +233,7 @@ pub(crate) fn restricted(
         }
     }
 }
+#[cfg(test)]
 pub(crate) fn check_values(
     c: &Connection,
     record: Option<&str>,
@@ -276,6 +286,7 @@ pub(crate) fn field_record_allowed(
         || config["access_scope"].as_str().unwrap_or("module") == "module"
         || (config["access_scope"] == "creator" && creator(c, record)?.as_deref() == Some(actor)))
 }
+#[cfg(test)]
 pub(crate) fn claim(c: &Connection, record: &str, actor: &str) -> rusqlite::Result<()> {
     ensure(c)?;
     c.execute(
@@ -284,6 +295,7 @@ pub(crate) fn claim(c: &Connection, record: &str, actor: &str) -> rusqlite::Resu
     )?;
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn waive_hidden_requirements(
     c: &Connection,
     fields: &mut [FieldDefinition],
