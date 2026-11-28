@@ -26,7 +26,7 @@ pub(crate) async fn global_search(
         .workspace_search(&claims, &search.q, search.limit.unwrap_or(30))
         .await
     {
-        Ok(results) => reply(StatusCode::OK, json!({ "results": results })),
+        Ok(results) => reply(StatusCode::OK, results),
         Err(Error::Database(code)) if code == "57014" => reply(
             StatusCode::SERVICE_UNAVAILABLE,
             json!({ "response": "Workspace search timed out. Try a more specific search or search within a module." }),

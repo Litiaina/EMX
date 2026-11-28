@@ -6,6 +6,7 @@ use super::{
     modules::can,
     record_read::{present, scope},
     schema,
+    search::{SearchScope, pattern},
 };
 use crate::{
     api::mx::{calculated, records::DynamicListQuery, schema::FieldDefinition},
@@ -24,14 +25,6 @@ struct Cursor {
     scope: String,
     id: i64,
     value: Value,
-}
-pub(super) fn pattern(s: &str, mode: &str) -> String {
-    let v = s.replace('!', "!!").replace('%', "!%").replace('_', "!_");
-    match mode {
-        "exact" => v,
-        "prefix" => format!("{v}%"),
-        _ => format!("%{v}%"),
-    }
 }
 fn searchable<'a>(fields: &'a [FieldDefinition], key: &str) -> Result<&'a FieldDefinition> {
     let f = fields
@@ -90,24 +83,12 @@ fn predicate(
         .unwrap_or("contains")
         .trim()
         .to_ascii_lowercase();
-    if let Some(search) = options
+    if options
         .q
         .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .is_some_and(|term| !term.trim().is_empty())
     {
-        q.push(" AND (EXISTS(SELECT 1 FROM mx_workspace.record_values v JOIN mx_workspace.fields f ON f.uid=v.field_uid WHERE v.record_uid=r.uid AND f.active AND f.searchable AND ");
-        if claims.access_level == 0 {
-            q.push("true");
-        } else {
-            q.push("(coalesce(f.config->>'access_scope','module')='module' OR (f.config->>'access_scope'='creator' AND r.creator_uid=").push_bind(claims.uid.clone()).push("))");
-        }
-        q.push(" AND lower(CASE WHEN jsonb_typeof(v.value)='boolean' THEN CASE WHEN v.value='true'::jsonb THEN 'true' ELSE 'false' END ELSE v.value#>>'{}' END) LIKE lower(").push_bind(pattern(search,&mode)).push(") ESCAPE '!')");
-        if files {
-            q.push(" OR ");
-            file_predicate(q, claims, None, Some((search, &mode)));
-        }
-        q.push(")");
+        q.push(" AND r.uid IN (SELECT uid FROM record_hits)");
     }
     if let Some(raw) = options
         .filters
@@ -226,6 +207,29 @@ impl Database {
         }
         let files = can(&mut tx, claims, module, "attachments").await?;
         let fields = schema::fields(&mut tx, module, false).await?;
+        let search = if let Some(term) = options.q.as_deref().filter(|q| !q.trim().is_empty()) {
+            super::query("SET LOCAL statement_timeout = '5s'")
+                .execute(&mut *tx)
+                .await?;
+            let mode = options
+                .match_mode
+                .as_deref()
+                .unwrap_or("contains")
+                .trim()
+                .to_ascii_lowercase();
+            Some(SearchScope::load(&mut tx, claims, Some(module), term, &mode).await?)
+        } else {
+            None
+        };
+        let select = |sql: &str| {
+            let mut builder = match &search {
+                Some(scope) => scope.query(claims, Some(module)),
+                None => QueryBuilder::<Postgres>::new(String::new()),
+            };
+            builder.push(" ").push(sql);
+            builder
+        };
+
         let field = options.sort_by.as_deref().and_then(|key| {
             fields
                 .iter()
@@ -300,7 +304,7 @@ impl Database {
         }
         if direction == Some("anchor") {
             if let Some(uid) = options.anchor_uid.as_deref() {
-                let mut q = QueryBuilder::<Postgres>::new("SELECT r.id,");
+                let mut q = select("SELECT r.id,");
                 sort_expression(&mut q, claims, field);
                 q.push(" AS sort_value");
                 predicate(&mut q, claims, module, &options, &fields, files)?;
@@ -322,7 +326,7 @@ impl Database {
         let mut total = 0i64;
         let mut summaries = json!({});
         if metadata {
-            let mut q = QueryBuilder::<Postgres>::new("SELECT count(*) AS n");
+            let mut q = select("SELECT count(*) AS n");
             predicate(&mut q, claims, module, &options, &fields, files)?;
             total = q.build().fetch_one(&mut *tx).await?.try_get("n")?;
             for f in fields.iter().filter(|f| {
@@ -332,7 +336,7 @@ impl Database {
                         Some("sum" | "average" | "min" | "max" | "count")
                     )
             }) {
-                let mut q = QueryBuilder::<Postgres>::new(
+                let mut q = select(
                     "SELECT count(v) AS n,sum(v) AS sum,avg(v) AS average,min(v) AS min,max(v) AS max FROM (SELECT (SELECT CASE WHEN jsonb_typeof(value)='number' THEN (value#>>'{}')::float8 END FROM mx_workspace.record_values WHERE record_uid=r.uid AND field_uid=",
                 );
                 q.push_bind(f.uid.clone()).push(") AS v");
@@ -362,8 +366,7 @@ impl Database {
             }
         }
         let before = direction == Some("before");
-        let mut q =
-            QueryBuilder::<Postgres>::new("SELECT uid,id,sort_value FROM (SELECT r.uid,r.id,");
+        let mut q = select("SELECT uid,id,sort_value FROM (SELECT r.uid,r.id,");
         sort_expression(&mut q, claims, field);
         q.push(" AS sort_value");
         predicate(&mut q, claims, module, &options, &fields, files)?;

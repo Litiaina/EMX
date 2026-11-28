@@ -68,6 +68,11 @@ The runtime role verifies the EMX product marker and the entire ordered
 migration/checksum registry read-only. It cannot run migrations or adopt another
 application database. The installer/migrator applies upgrades explicitly.
 
+Workspace search uses PostgreSQL's bundled `pg_trgm` extension to index
+partial matches in record values and attachment names. Install the matching
+PostgreSQL package that provides `pg_trgm` on the database host before schema
+preparation. The migration role creates the extension and indexes.
+
 `src/origin/postgres` accepts an explicit private PostgreSQL URL, transport policy,
 minimum/maximum pool size and acquisition deadline. It does not discover a URL
 from original MX, create a database, run migrations or connect as a side effect of

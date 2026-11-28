@@ -8,7 +8,7 @@ import type {
   DeploymentConfig, DeploymentResponse, FieldDefinition, JsonValue, MxRecord, PresenceResponse,
   PreferencesResponse, RecordPage, SchemaResponse, StorageLayout, UserPerformanceRow, UserPreferences, UserSummary,
   ActiveCallSummary, CallMode, CallParticipant, CallSignalKind, CallState, ChannelFile, ChannelMember, ChannelReadState, ChatMessage, CollaborationChannel, CollaborationPerson, MxNotification, ModuleDefinition, NotificationSoundInfo, RecordVersionDetail,
-  RecordVersionSummary, TrashRecord, TrashRecordDetail, GlobalSearchResult,
+  RecordVersionSummary, TrashRecord, TrashRecordDetail, GlobalSearchModule, GlobalSearchResult,
   AccountModuleAccessResponse, AccountModuleGrant
 } from './domain';
 
@@ -158,7 +158,7 @@ export const markNotificationRead = (uid: string) =>
 export const markAllNotificationsRead = () =>
   apiJson<{ response: string; updated: number }>('/mx/v1/notifications/read-all', { method: 'POST' });
 export const globalSearch = (q: string, limit = 30, signal?: AbortSignal) =>
-  apiJson<{ results: GlobalSearchResult[] }>(`/mx/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
+  apiJson<{ modules: GlobalSearchModule[]; results: GlobalSearchResult[] }>(`/mx/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
     signal, maxAttempts: 1, timeoutMs: 8_000,
   });
 export const listChannels = () => apiJson<{ channels: CollaborationChannel[]; file_max_size_bytes?: number }>('/mx/v1/collaboration/channels');

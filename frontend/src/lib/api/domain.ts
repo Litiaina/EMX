@@ -348,6 +348,8 @@ export interface ActiveCallSummary {
   participants: CallParticipant[];
 }
 
+export type GlobalSearchModule = Pick<ModuleDefinition, 'uid' | 'name' | 'icon' | 'color'>;
+
 export interface GlobalSearchResult {
   uid: string; module_uid: string; module_name: string; singular_name: string;
   icon: string; color: string; label: string; context: string;

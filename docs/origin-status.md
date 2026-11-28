@@ -121,8 +121,12 @@ This is a partial business API port, not the complete database/storage swap.
 Native conversations, shared-file transfers and Drive now use PostgreSQL and
 N1 LINK, including resumable uploads, batches, Office versions, metadata copies,
 range reads and scoped sharing. See [Drive verification](origin-drive-verification.md).
-Workspace search uses PostgreSQL and checks module, record, field and attachment
-access before returning matches. SQLite remains a compiled dependency because
+Workspace search finds modules by name and ranks matching records. The workspace
+and record-list searches use PostgreSQL indexes for partial matches, including
+select labels and linked display fields marked searchable in the target module.
+Words in a Contains query can match across fields in the same record. Searches
+check module, record, field and attachment access before returning matches.
+SQLite remains a compiled dependency because
 imports and other inherited components still need porting, alongside exercised
 regression oracles.
 The existing named

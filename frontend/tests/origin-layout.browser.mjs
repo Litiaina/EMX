@@ -68,6 +68,12 @@ try {
   await field(people,'name','Full name','text');
   const reference=await field(people,'note','Reference','text');
   await field(people,'status','Entry status','select',{options:['Pending','Closed','Active']});
+  await json(`/mx/v1/admin/modules/${people.uid}/fields`, {
+    actor:'admin',method:'POST',status:201,data:{
+      key:'review_state',label:'Review state',field_type:'select',searchable:true,
+      config:{options:['READY'],option_details:[{value:'READY',label:'Ready for review'}]},
+    },
+  });
   const attachment=await field(people,'files','Supporting documents','attachments');
   await field(people,'secret','Private note','text',{access_scope:'administrators'});
   await field(people,'combined','Combined note','formula',{result_type:'text',parts:['name','secret'],separator:' ',access_scope:'administrators'});
@@ -83,7 +89,7 @@ try {
   }
   const first=await record(site,'admin',{code:'B-14',internal:'RESTRICTED%_519'});
   const second=await record(site,'admin',{code:'C-02'});
-  const visible=await record(people,'staff',{name:'Elena Sample',note:'REFERENCE-778',location:first.uid,status:'Active'});
+  const visible=await record(people,'staff',{name:'Elena Sample',note:'REFERENCE-778',location:first.uid,status:'Active',review_state:'READY'});
   const privateRecord=await record(people,'admin',{name:'Private Sample',secret:'CONFIDENTIAL-339',location:first.uid,status:'Pending'});
   await record(people,'admin',{name:'Elena Sample',note:'Different matched area',location:second.uid});
 
@@ -104,12 +110,40 @@ try {
   assert.equal((await search('elena','admin',1)).length,1);
   assert.deepEqual((await search('ElEnA','staff')).map(result=>result.uid),[visible.uid]);
   assert.deepEqual(await search('elena','map-only'),[]);
+  const lookupModules = async (q, actor) => (await json(
+    '/mx/v1/search?' + new URLSearchParams({q}), {actor}
+  )).modules;
+  assert.deepEqual((await lookupModules('people register','staff')).map(module=>module.uid),[people.uid]);
+  assert.deepEqual(await lookupModules('people register','map-only'),[]);
+  assert.deepEqual((await search('b-14 elena','staff')).map(result=>result.uid),[visible.uid]);
+  assert.deepEqual((await search('ready for review','staff')).map(result=>result.uid),[visible.uid]);
+  const records = async (actor, q, match='contains') => (await json(
+    base(people) + '/records?' + new URLSearchParams({q,match}), {actor}
+  )).data.map(record=>record.uid);
+  assert.deepEqual(await records('staff','b-14 elena'),[visible.uid]);
+  assert.deepEqual(await records('staff','ready for review','exact'),[visible.uid]);
+  assert.deepEqual(await records('staff','b-1','prefix'),[visible.uid]);
+  assert.deepEqual(await records('staff','b-1','exact'),[]);
   assert.deepEqual(await search('Private Sample','staff'),[]);
   assert.deepEqual((await search('rEsTrIcTeD%_519','admin')).map(result=>result.uid),[first.uid]);
   assert.deepEqual(await search('restricted%_519','map-only'),[]);
   assert.deepEqual(await search('%_','staff'),[]);
   assert.equal((await search('example PERMIT','admin'))[0]?.context,'File: Example permit.pdf');
   assert.deepEqual(await search('Example permit','staff'),[]);
+  // Being able to open a source record cannot reveal the label of a link into
+  // a module that the viewer can no longer read.
+  const staffGrants = `/mx/v1/admin/accounts/${accounts.staff.uid}/modules`;
+  const access = await json(staffGrants,{actor:'admin'});
+  const grants = access.modules.map(module=>module.grant);
+  const revoke = grants.map(grant=>grant.module_uid === site.uid
+    ? {...grant,can_read:false,can_create:false,can_update:false,can_delete:false,
+        can_configure:false,can_report:false,can_attachments:false}
+    : grant);
+  await run(staffGrants,{actor:'admin',method:'PUT',data:{revision:access.revision,grants:revoke}});
+  assert.deepEqual(await search('b-14','staff'),[]);
+  assert.deepEqual(await records('staff','b-14'),[]);
+  const revoked = await json(staffGrants,{actor:'admin'});
+  await run(staffGrants,{actor:'admin',method:'PUT',data:{revision:revoked.revision,grants}});
   assert.equal((await api.get('/mx/v1/search?q=Elena')).ok(),false);
   const profilePath=base(people)+'/workspace';
   const existing=await json(profilePath,{actor:'admin'});
