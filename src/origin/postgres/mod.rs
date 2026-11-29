@@ -58,6 +58,7 @@ mod record_read;
 mod record_tests;
 pub(crate) mod records;
 mod relationship_reads;
+pub(crate) mod recovery;
 mod retirement;
 pub(crate) mod runtime;
 pub(crate) mod schema;

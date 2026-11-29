@@ -69,7 +69,7 @@ async fn main() {
             env!("CARGO_PKG_VERSION")
         );
         println!(
-            "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
+            "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n  litiaina-mx-origin --origin-recovery-verify PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
         );
         println!(
             "\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server."
@@ -100,6 +100,23 @@ async fn main() {
             Ok(report) => println!("{report}"),
             Err(error) => {
                 eprintln!("Origin storage configuration failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-recovery-verify")
+    {
+        if arguments.len() != 2 {
+            eprintln!("Use --origin-recovery-verify PRIVATE_RUNTIME_SETTINGS_JSON");
+            std::process::exit(2);
+        }
+        match origin::postgres::recovery::verify_recovery(Path::new(&arguments[1])).await {
+            Ok(report) => println!("{report}"),
+            Err(error) => {
+                eprintln!("EMX recovery verification failed: {error}");
                 std::process::exit(1);
             }
         }

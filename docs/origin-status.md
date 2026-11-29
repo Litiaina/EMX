@@ -145,7 +145,8 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Porting backups and updater recovery to PostgreSQL and N1 LINK.
+- Integrating the [offline PostgreSQL and N1 recovery procedure](origin-recovery.md)
+  with the administrator backup page, scheduling and signed updater rollback.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.
 - Atomic registration/removal of every business/history/shared-file reference.
