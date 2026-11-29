@@ -27,6 +27,7 @@ pub struct UpdateConfig {
     // Explicit local fixture/LAN feed, never an API-controlled arbitrary URL.
     pub feed_url: Option<String>,
     pub allow_loopback_http: bool,
+    pub recovery: Option<super::recovery::RecoveryConfig>,
 }
 impl Default for UpdateConfig {
     fn default() -> Self {
@@ -50,6 +51,7 @@ impl Default for UpdateConfig {
             maintenance_end_utc_hour: None,
             feed_url: None,
             allow_loopback_http: false,
+            recovery: None,
         }
     }
 }
@@ -91,14 +93,7 @@ impl UpdateConfig {
                 "Update state must be separate from the frontend and deployment directory.".into(),
             );
         }
-        if !matches!(self.scope.as_str(), "user" | "system")
-            || !self.service.ends_with(".service")
-            || self.service.starts_with('-')
-            || !self
-                .service
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.@".contains(c))
-        {
+        if !matches!(self.scope.as_str(), "user" | "system") || !valid_unit(&self.service) {
             return Err("Invalid exact systemd service or scope.".into());
         }
         let components: Vec<_> = self.repository.split('/').collect();
@@ -199,10 +194,6 @@ impl UpdateConfig {
                 self.deployment_dir.join(path)
             }
         };
-        let db = resolve(
-            ini.get_from(Some("database"), "db_path")
-                .ok_or("Missing deployment database path.")?,
-        );
         let frontend = resolve(
             ini.get_from(Some("static_site_hosting"), "static_site_path")
                 .ok_or("Missing frontend path.")?,
@@ -231,7 +222,6 @@ impl UpdateConfig {
         let _local = std::net::UdpSocket::bind(std::net::SocketAddr::new(host, 0))
             .map_err(|_| "The configured MX bind address is not local to this server.")?;
         Ok(LiveConfig {
-            database: db,
             frontend,
             health_url: format!(
                 "https://{}/mx/v1/system/update-health",
@@ -240,8 +230,14 @@ impl UpdateConfig {
         })
     }
 }
+pub(super) fn valid_unit(name: &str) -> bool {
+    name.ends_with(".service")
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.@".contains(c))
+}
 pub struct LiveConfig {
-    pub database: PathBuf,
     pub frontend: PathBuf,
     pub health_url: String,
 }

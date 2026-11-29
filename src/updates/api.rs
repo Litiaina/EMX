@@ -46,7 +46,12 @@ fn managed(config: &UpdateConfig) -> bool {
     let expected = fs::canonicalize(config.root.join("current/frontend/dist"));
     matches!((current,running,frontend,expected),(Ok(a),Ok(b),Ok(c),Ok(d)) if a==b && c==d)
 }
-pub async fn health(Extension(db): Extension<crate::origin::postgres::Database>) -> Response {
+#[derive(Clone)]
+pub(crate) struct ManagedPreview(pub String);
+pub async fn health(
+    Extension(db): Extension<crate::origin::postgres::Database>,
+    preview: Option<Extension<ManagedPreview>>,
+) -> Response {
     let participants =
         tokio::time::timeout(Duration::from_secs(3), db.active_call_participant_count())
             .await
@@ -55,12 +60,12 @@ pub async fn health(Extension(db): Extension<crate::origin::postgres::Database>)
     let ready = participants.is_some();
     let frontend = PathBuf::from(&CONFIG.static_hosting.static_web_path).join("mx-release.json");
     let marker = store::read::<package::FrontendIdentity>(&frontend).ok();
-    let value = json!({
+    let version = marker.map(|m| m.version);
+    let mut value = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
         "ready": ready,
-        "frontend_version": marker.map(|m| m.version),
-        // This probe cannot authorize a worker that still snapshots SQLite.
+        "frontend_version": version,
         "configured": false,
         "managed": false,
         "production_qualified": false,
@@ -69,6 +74,35 @@ pub async fn health(Extension(db): Extension<crate::origin::postgres::Database>)
         "inflight": INFLIGHT.load(Ordering::SeqCst),
         "active_call_participants": participants,
     });
+    if let (Some(Extension(preview)), Ok(Some(config))) = (preview, configuration()) {
+        let maintenance =
+            store::read::<serde_json::Value>(&config.root.join("maintenance.json")).ok();
+        let identity = super::health::Identity {
+            version: env!("CARGO_PKG_VERSION").into(),
+            pid: std::process::id(),
+            database_id: preview.0,
+            frontend_version: version,
+            update_id: maintenance
+                .as_ref()
+                .and_then(|state| state["uid"].as_str())
+                .map(str::to_owned),
+            ready,
+            managed: managed(config),
+        };
+        let proof = maintenance
+            .as_ref()
+            .and_then(|state| state["health_secret"].as_str())
+            .and_then(|secret| super::health::proof(secret, &identity).ok());
+        let identity = serde_json::to_value(identity).expect("managed readiness is serializable");
+        value.as_object_mut().expect("readiness object").extend(
+            identity
+                .as_object()
+                .expect("managed readiness object")
+                .clone(),
+        );
+        value["maintenance"] = json!(in_maintenance());
+        value["proof"] = json!(proof);
+    }
     (
         if ready {
             StatusCode::OK

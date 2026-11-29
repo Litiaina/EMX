@@ -22,7 +22,7 @@ fn default_timeout() -> u64 {
     10
 }
 
-pub(super) fn read_private(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_private(path: &Path) -> Result<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

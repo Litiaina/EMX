@@ -1,15 +1,12 @@
 use super::{
     UpdateConfig,
     package::{self, SignedRelease},
+    recovery,
     store::{self, Activation, Offer, Request, Result, Staged},
 };
 use chrono::Timelike;
 use serde::Deserialize;
-use std::{
-    fs::{self, File},
-    path::Path,
-    time::Duration,
-};
+use std::{fs, path::Path, time::Duration};
 
 #[derive(Deserialize)]
 struct Release {
@@ -207,6 +204,13 @@ pub(super) async fn discover(config: &UpdateConfig) -> Result<Option<Offer>> {
     Ok(None)
 }
 async fn systemctl(config: &UpdateConfig, arguments: &[&str]) -> Result<String> {
+    systemctl_unit(config, &config.service, arguments).await
+}
+pub(super) async fn systemctl_unit(
+    config: &UpdateConfig,
+    unit: &str,
+    arguments: &[&str],
+) -> Result<String> {
     let mut command = tokio::process::Command::new("/usr/bin/systemctl");
     if config.scope == "user" {
         command.arg("--user");
@@ -216,7 +220,7 @@ async fn systemctl(config: &UpdateConfig, arguments: &[&str]) -> Result<String> 
         command
             .arg("--no-ask-password")
             .args(arguments)
-            .arg(&config.service)
+            .arg(unit)
             .kill_on_drop(true)
             .output(),
     )
@@ -243,6 +247,11 @@ async fn assert_service(config: &UpdateConfig) -> Result<()> {
         return Err(format!(
             "Service ExecStart must use {expected}. Follow the one-time managed deployment setup."
         ));
+    }
+    if !start.contains(&format!("argv[]={expected} --origin-managed-preview ;")) {
+        return Err(
+            "The service must explicitly use the protected managed preview entry point.".into(),
+        );
     }
     let directory = systemctl(config, &["show", "--value", "--property=WorkingDirectory"]).await?;
     if fs::canonicalize(directory).ok() != fs::canonicalize(&config.deployment_dir).ok() {
@@ -295,135 +304,46 @@ fn switch(config: &UpdateConfig, name: &str) -> Result<()> {
         Err("Activation requires Linux/systemd.".into())
     }
 }
-fn integrity(path: &Path) -> Result<()> {
-    let connection =
-        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-    connection
-        .busy_timeout(Duration::from_secs(30))
-        .map_err(|e| e.to_string())?;
-    let mut query = connection
-        .prepare("PRAGMA integrity_check")
-        .map_err(|e| e.to_string())?;
-    let rows = query
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| e.to_string())?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())?;
-    if rows != ["ok"] {
-        return Err(format!(
-            "SQLite integrity verification failed: {}",
-            rows.join("; ")
-        ));
+async fn n1_services(config: &UpdateConfig, restored: bool, action: &str) -> Result<()> {
+    let plan = config
+        .recovery
+        .as_ref()
+        .ok_or("Paired recovery rehearsal is not configured.")?;
+    let services = if restored {
+        &plan.restored_n1
+    } else {
+        &plan.primary_n1
+    };
+    for unit in services.values() {
+        systemctl_unit(config, unit, &[action]).await?;
+        if action == "stop"
+            && systemctl_unit(config, unit, &["show", "--value", "--property=MainPID"]).await?
+                != "0"
+        {
+            return Err("An N1 service did not stop completely.".into());
+        }
     }
     Ok(())
 }
-fn snapshot(config: &UpdateConfig, job: &mut Activation) -> Result<()> {
-    let live = config.live()?;
-    let length = fs::metadata(&live.database)
-        .map_err(|e| format!("Existing SQLite database is missing: {e}"))?
-        .len();
-    package::check_space(config, length.saturating_mul(3))?;
-    let destination = config
-        .root
-        .join("backups")
-        .join(format!("{}.sqlite3", job.uid));
-    if destination.exists() {
-        return Err("Rollback snapshot already exists but its journal is incomplete; preserve it for operator inspection.".into());
-    }
-    let connection = rusqlite::Connection::open_with_flags(
-        &live.database,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-    )
-    .map_err(|e| e.to_string())?;
-    connection
-        .busy_timeout(Duration::from_secs(30))
-        .map_err(|e| e.to_string())?;
-    let busy: i64 = connection
-        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
-    if busy != 0 {
-        return Err(
-            "SQLite still has another writer/reader holding its WAL. Activation is aborted.".into(),
-        );
-    }
-    connection
-        .execute_batch(&format!(
-            "VACUUM INTO '{}'",
-            destination.to_string_lossy().replace('\'', "''")
-        ))
-        .map_err(|e| format!("Final rollback snapshot failed: {e}"))?;
-    drop(connection);
-    integrity(&destination)?;
-    File::open(&destination)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| e.to_string())?;
-    store::sync_dir(destination.parent().ok_or("Missing backup parent.")?)?;
-    job.snapshot = Some(
-        destination
-            .file_name()
-            .ok_or("No snapshot name.")?
-            .to_string_lossy()
-            .into(),
-    );
-    job.snapshot_sha256 = Some(package::hash_file(&destination)?);
+
+async fn snapshot(config: &UpdateConfig, job: &mut Activation) -> Result<()> {
+    let plan = config
+        .recovery
+        .as_ref()
+        .ok_or("Paired recovery rehearsal is not configured.")?;
+    n1_services(config, false, "stop").await?;
+    let bundle = recovery::bundle(config, job)?;
+    plan.apply(config, "capture", &bundle).await?;
+    recovery::verified_bundle(config, job)?;
+    job.snapshot = bundle
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned);
+    job.snapshot_sha256 = Some(package::hash_file(&bundle.join("recovery.json"))?);
     job.phase = "backed_up".into();
     store::atomic(&config.root.join("activation.json"), job)
 }
-fn restore(config: &UpdateConfig, job: &Activation) -> Result<()> {
-    let name = job
-        .snapshot
-        .as_deref()
-        .ok_or("No verified rollback snapshot.")?;
-    if name != format!("{}.sqlite3", job.uid) {
-        return Err("Rollback snapshot path does not match its journal.".into());
-    }
-    let source = config.root.join("backups").join(name);
-    if package::hash_file(&source)? != job.snapshot_sha256.as_deref().unwrap_or("") {
-        return Err("Rollback snapshot checksum changed. Maintenance stays enabled; operator recovery is required.".into());
-    }
-    integrity(&source)?;
-    let database = config.live()?.database;
-    let recovery = config.root.join("recovery").join(&job.uid);
-    fs::create_dir_all(&recovery).map_err(|e| e.to_string())?;
-    // Copy a diagnostic set instead of moving across possibly different disks.
-    // All MX processes are stopped before this method is called.
-    for (i, suffix) in ["", "-wal", "-shm"].iter().enumerate() {
-        let path = std::path::PathBuf::from(format!("{}{suffix}", database.to_string_lossy()));
-        if path.exists() {
-            let saved = recovery.join(format!("failed-{i}.sqlite"));
-            if !saved.exists() {
-                fs::copy(&path, &saved).map_err(|e| e.to_string())?;
-                File::open(saved)
-                    .and_then(|f| f.sync_all())
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-    }
-    store::sync_dir(&recovery)?;
-    let temporary =
-        database.with_extension(format!("restore-{}-{}.tmp", job.uid, uuid::Uuid::new_v4()));
-    fs::copy(&source, &temporary).map_err(|e| e.to_string())?;
-    let permissions = fs::metadata(&database)
-        .or_else(|_| fs::metadata(&source))
-        .map_err(|e| e.to_string())?
-        .permissions();
-    fs::set_permissions(&temporary, permissions).map_err(|e| e.to_string())?;
-    File::open(&temporary)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| e.to_string())?;
-    integrity(&temporary)?;
-    // Never combine a standalone restored database with candidate WAL/SHM.
-    for suffix in ["-wal", "-shm"] {
-        store::remove(&std::path::PathBuf::from(format!(
-            "{}{suffix}",
-            database.to_string_lossy()
-        )))?;
-    }
-    fs::rename(&temporary, &database).map_err(|e| e.to_string())?;
-    store::sync_dir(database.parent().ok_or("No database parent.")?)?;
-    Ok(())
-}
+
 fn health_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
@@ -451,7 +371,7 @@ async fn wait_healthy(
     managed: bool,
 ) -> Result<()> {
     let end = tokio::time::Instant::now() + Duration::from_secs(config.health_timeout_seconds);
-    let expected_database = super::health::database_id(&config.live()?.database)?;
+    let expected_database = super::health::database_id(&recovery::runtime_path(config)?)?;
     let mut last_response = "No ready response was received.".to_string();
     while tokio::time::Instant::now() < end {
         if let Ok(value) = health(config).await {
@@ -490,7 +410,7 @@ async fn wait_healthy(
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
     Err(format!(
-        "MX {version} did not pass the version, SQLite, frontend and authenticated maintenance health checks within {} seconds. {last_response}",
+        "MX {version} did not pass the version, PostgreSQL, frontend and authenticated maintenance health checks within {} seconds. {last_response}",
         config.health_timeout_seconds
     ))
 }
@@ -532,34 +452,88 @@ async fn finish_commit(config: &UpdateConfig, job: &Activation) -> Result<()> {
     Ok(())
 }
 async fn rollback(config: &UpdateConfig, job: &mut Activation, reason: &str) -> Result<()> {
+    let plan = config
+        .recovery
+        .as_ref()
+        .ok_or("Paired recovery rehearsal is not configured.")?;
+    plan.check_identity(job)?;
     // Persist intent before stopping or touching files. Repeating this path
     // after worker/power interruption can only restore the same verified backup.
     store::atomic(
         &config.root.join("maintenance.json"),
         &serde_json::json!({"uid":job.uid,"version":job.version,"started_at":job.started_at,"health_secret":job.health_secret}),
     )?;
-    job.phase = "rolling_back".into();
-    store::atomic(&config.root.join("activation.json"), job)?;
+    if job.phase == "draining" {
+        // No process was stopped and no data was changed before the drain.
+        store::terminal(
+            config,
+            "failed",
+            "The update stopped before activation.",
+            Some(reason.into()),
+        )?;
+        store::remove(&config.root.join("request.json"))?;
+        store::remove(&config.root.join("announcement.json"))?;
+        store::remove(&config.root.join("maintenance.json"))?;
+        job.phase = "rolled_back".into();
+        return store::atomic(&config.root.join("activation.json"), job);
+    }
+    let data_restored = job.phase == "restored";
+    if !data_restored {
+        job.phase = "rolling_back".into();
+        store::atomic(&config.root.join("activation.json"), job)?;
+    }
     store::progress(
         config,
         "rolling_back",
-        "Activation failed. Restoring the previous application and verified SQLite snapshot.",
+        "Activation failed. Recovering the previous application and paired PostgreSQL/N1 data.",
         0,
         0,
     )?;
     stopped(config).await?;
     if job.snapshot.is_some() {
-        restore(config, job)?;
+        let bundle = recovery::verified_bundle(config, job)?;
+        n1_services(config, false, "stop").await?;
+        if !data_restored {
+            n1_services(config, true, "stop").await?;
+            plan.apply(config, "restore", &bundle).await?;
+            job.phase = "restored".into();
+            store::atomic(&config.root.join("activation.json"), job)?;
+        }
+        let previous = store::slot(config, &job.previous_slot)?.join("litiaina-mx-origin");
+        recovery::database_command(
+            config,
+            &previous,
+            "--origin-database-prepare",
+            &plan.restored_setup,
+        )
+        .await?;
+        n1_services(config, true, "start").await?;
+        plan.wait_native_listeners(true).await?;
+        recovery::database_command(
+            config,
+            &previous,
+            "--origin-recovery-verify",
+            &plan.restored_runtime,
+        )
+        .await?;
+        recovery::switch_runtime(config, &plan.restored_runtime)?;
+    } else {
+        // Capture failed before switching or migrating anything.
+        n1_services(config, false, "start").await?;
     }
     switch(config, &job.previous_slot)?;
     start_previous(config).await?;
-    wait_healthy(config, &job.previous_version, job, false).await?;
+    wait_healthy(config, &job.previous_version, job, true).await?;
     job.phase = "rolled_back".into();
     store::atomic(&config.root.join("activation.json"), job)?;
     store::terminal(
         config,
         "rolled_back",
-        "The previous MX release and database are restored. New writes may resume.",
+        if job.snapshot.is_some() {
+            "The previous EMX release and paired PostgreSQL/N1 data were restored and verified."
+        } else {
+            "The previous EMX release resumed after capture failed before activation."
+        },
         Some(reason.into()),
     )?;
     store::remove(&config.root.join("request.json"))?;
@@ -572,12 +546,24 @@ pub(super) async fn install(
     request: &Request,
     staged: &Staged,
 ) -> Result<()> {
+    let plan = config
+        .recovery
+        .as_ref()
+        .ok_or("Paired recovery rehearsal is not configured.")?;
+    if recovery::runtime_path(config)? != plan.primary_runtime {
+        return Err(
+            "Provision a new recovery plan before updating the restored deployment.".into(),
+        );
+    }
     assert_service(config).await?;
+    plan.assert_n1_services(config).await?;
     let before = health(config).await?;
     if before["database_id"].as_str()
-        != Some(super::health::database_id(&config.live()?.database)?.as_str())
+        != Some(super::health::database_id(&recovery::runtime_path(config)?)?.as_str())
     {
-        return Err("The running MX database path differs from mx-origin.config. Reconcile deployment configuration and restart MX before updating.".into());
+        return Err(
+            "The running EMX process uses a different PostgreSQL runtime configuration.".into(),
+        );
     }
     let manifest = package::verify_tree(config, staged)?;
     let current = installed_version(config).await?;
@@ -646,6 +632,7 @@ pub(super) async fn install(
         previous_version: current,
         snapshot: None,
         snapshot_sha256: None,
+        recovery_sha256: Some(plan.identity()?),
         started_at: store::now(),
         health_secret: format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
     };
@@ -683,11 +670,12 @@ pub(super) async fn install(
         store::progress(
             config,
             "backing_up",
-            "MX is stopped. Creating and verifying the final local SQLite rollback snapshot.",
+            "EMX is stopped. Capturing the paired PostgreSQL and N1 recovery point.",
             0,
             0,
         )?;
-        snapshot(config, &mut job)?;
+        snapshot(config, &mut job).await?;
+        plan.check_identity(&job)?;
         job.phase = "switching".into();
         store::atomic(&config.root.join("activation.json"), &job)?;
         store::progress(
@@ -698,6 +686,23 @@ pub(super) async fn install(
             0,
         )?;
         switch(config, &job.candidate_slot)?;
+        let candidate = store::slot(config, &job.candidate_slot)?.join("litiaina-mx-origin");
+        recovery::database_command(
+            config,
+            &candidate,
+            "--origin-database-prepare",
+            &plan.primary_setup,
+        )
+        .await?;
+        n1_services(config, false, "start").await?;
+        plan.wait_native_listeners(false).await?;
+        recovery::database_command(
+            config,
+            &candidate,
+            "--origin-recovery-verify",
+            &plan.primary_runtime,
+        )
+        .await?;
         job.phase = "validating".into();
         store::atomic(&config.root.join("activation.json"), &job)?;
         systemctl(config, &["start"]).await?;
@@ -709,7 +714,6 @@ pub(super) async fn install(
             0,
         )?;
         wait_healthy(config, &job.version, &job, true).await?;
-        integrity(&config.live()?.database)?;
         let expected = manifest
             .files
             .iter()
@@ -747,8 +751,13 @@ pub(super) async fn install(
         Ok(())
     }
     .await;
-    match activation {
+    let activation = match activation {
         Ok(()) => finish_commit(config, &job).await,
+        Err(error) => Err(error),
+    };
+    match activation {
+        Ok(()) => Ok(()),
+        Err(error) if !config.root.join("maintenance.json").exists() => Err(error),
         Err(error) => match rollback(config, &mut job, &error).await {
             Ok(()) => Ok(()),
             Err(recovery) => Err(format!(
@@ -799,6 +808,11 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
     if unsafe { libc::geteuid() } == 0 {
         return Err("Run the update worker as the dedicated MX service user, never root. Grant only start/stop authority for its exact systemd unit.".into());
     }
+    config
+        .recovery
+        .as_ref()
+        .ok_or("Paired recovery rehearsal is not configured.")?
+        .validate(config)?;
     store::initialize(config)?;
     let _worker = store::Lock::acquire(&config.root.join("worker.lock"), false)?;
     store::atomic(
@@ -808,9 +822,27 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
     let journal = config.root.join("activation.json");
     if journal.exists() {
         let mut job: Activation = store::read(&journal)?;
+        recovery::bundle(config, &job)?;
+        assert_service(config).await?;
+        config
+            .recovery
+            .as_ref()
+            .ok_or("Paired recovery rehearsal is not configured.")?
+            .assert_n1_services(config)
+            .await?;
         match job.phase.as_str() {
             "committed" if config.root.join("maintenance.json").exists() => {
-                finish_commit(config, &job).await?;
+                config
+                    .recovery
+                    .as_ref()
+                    .ok_or("Paired recovery rehearsal is not configured.")?
+                    .check_identity(&job)?;
+                if let Err(error) = finish_commit(config, &job).await {
+                    if !config.root.join("maintenance.json").exists() {
+                        return Err(error);
+                    }
+                    rollback(config, &mut job, &error).await?;
+                }
                 return Ok(());
             }
             "rolled_back" if config.root.join("maintenance.json").exists() => {

@@ -3,6 +3,7 @@ pub mod api;
 mod config;
 mod health;
 mod package;
+mod recovery;
 mod store;
 mod worker;
 
@@ -21,6 +22,44 @@ pub fn in_maintenance() -> bool {
         Ok(Some(config)) => config.root.join("maintenance.json").exists(),
         Ok(None) => false,
         Err(_) => true,
+    }
+}
+
+pub(crate) async fn rehearsal(config_path: &std::path::Path) -> Result<(), String> {
+    let bytes = crate::origin::postgres::runtime::read_private(config_path)
+        .map_err(|error| error.to_string())?;
+    let config: UpdateConfig = serde_json::from_slice(&bytes)
+        .map_err(|_| "Invalid private rehearsal configuration.".to_string())?;
+    config.validate()?;
+    if std::fs::canonicalize(&config.root).ok().as_ref() != Some(&config.root)
+        || std::fs::canonicalize(&config.deployment_dir).ok().as_ref()
+            != Some(&config.deployment_dir)
+    {
+        return Err("Use existing, physical managed preview directories.".into());
+    }
+    dotenv::from_path(config.deployment_dir.join(crate::ENV_FILE))
+        .map_err(|_| "Cannot load the private managed preview environment.")?;
+    worker::run(&config).await
+}
+
+pub(crate) fn managed_runtime() -> Result<std::path::PathBuf, String> {
+    let config =
+        configuration()?.ok_or("Managed preview requires an explicit updater configuration.")?;
+    config
+        .recovery
+        .as_ref()
+        .ok_or("Managed preview requires a paired recovery configuration.")?
+        .validate(config)?;
+    recovery::runtime_path(config)
+}
+
+pub(crate) fn runtime_identity(path: &std::path::Path) -> Result<String, String> {
+    health::database_id(path)
+}
+
+pub(crate) async fn wait_for_activation(managed: bool) {
+    while managed && in_maintenance() {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 }
 

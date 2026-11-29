@@ -15,12 +15,11 @@ pub struct Identity {
 pub fn database_id(path: &std::path::Path) -> Result<String> {
     use sha2::Digest;
     let path = std::fs::canonicalize(path)
-        .map_err(|e| format!("Cannot identify configured SQLite file: {e}"))?;
+        .map_err(|e| format!("Cannot identify configured PostgreSQL runtime file: {e}"))?;
     Ok(package::hex(&sha2::Sha256::digest(
         path.to_string_lossy().as_bytes(),
     )))
 }
-#[cfg(test)]
 pub fn proof(secret: &str, identity: &Identity) -> Result<String> {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
     Ok(package::hex(

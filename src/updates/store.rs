@@ -74,6 +74,8 @@ pub struct Activation {
     pub previous_version: String,
     pub snapshot: Option<String>,
     pub snapshot_sha256: Option<String>,
+    #[serde(default)]
+    pub recovery_sha256: Option<String>,
     pub started_at: i64,
     pub health_secret: String,
 }

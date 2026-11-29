@@ -75,7 +75,7 @@ async fn main() {
             "\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server."
         );
         println!(
-            "\nExplicit isolated development preview:\n  litiaina-mx-origin --origin-preview PRIVATE_RUNTIME_JSON\n\nRequires a prepared local origin_preview_<UUID hex> database and unprivileged runtime role. Unported APIs and ordinary production startup remain held."
+            "\nExplicit isolated development preview:\n  litiaina-mx-origin --origin-preview PRIVATE_RUNTIME_JSON\n\nRequires a prepared local origin_preview_<UUID hex> database and unprivileged runtime role. Unported APIs and ordinary production startup remain held.\n\nManaged update rehearsal:\n  litiaina-mx-origin --origin-update-rehearsal PRIVATE_UPDATE_CONFIG\n  litiaina-mx-origin --origin-managed-preview\nSee docs/updates.md for the isolated systemd recovery configuration."
         );
         return;
     }
@@ -187,7 +187,39 @@ async fn main() {
         }
         return;
     }
-    let preview = if arguments.first().is_some_and(|a| a == "--origin-preview") {
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "--origin-update-rehearsal")
+    {
+        if arguments.len() != 2 {
+            eprintln!("Use --origin-update-rehearsal PRIVATE_UPDATE_CONFIG");
+            std::process::exit(2);
+        }
+        if let Err(error) = updates::rehearsal(Path::new(&arguments[1])).await {
+            eprintln!("EMX managed update rehearsal failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let mut managed_identity = None;
+    let preview = if arguments.as_slice() == ["--origin-managed-preview"] {
+        let runtime = updates::managed_runtime().unwrap_or_else(|error| {
+            eprintln!("EMX managed preview refused: {error}");
+            std::process::exit(1);
+        });
+        managed_identity = Some(updates::runtime_identity(&runtime).unwrap_or_else(|error| {
+            eprintln!("EMX managed preview refused: {error}");
+            std::process::exit(1);
+        }));
+        Some(
+            origin::postgres::runtime::open_preview(&runtime)
+                .await
+                .unwrap_or_else(|error| {
+                    eprintln!("EMX managed preview refused: {error}");
+                    std::process::exit(1);
+                }),
+        )
+    } else if arguments.first().is_some_and(|a| a == "--origin-preview") {
         if arguments.len() != 2 {
             eprintln!("Use --origin-preview PRIVATE_RUNTIME_JSON");
             std::process::exit(2);
@@ -300,13 +332,16 @@ async fn main() {
         tracing::info!("Configuration file '{}' exists.", CONFIG_FILE);
     }
 
-    if let Err(error) = server(preview).await {
+    if let Err(error) = server(preview, managed_identity).await {
         tracing::error!(error=%format!("{error:#}"), "EMX server stopped");
         std::process::exit(1);
     }
 }
 
-async fn server(preview: Option<origin::postgres::Database>) -> anyhow::Result<()> {
+async fn server(
+    preview: Option<origin::postgres::Database>,
+    managed_identity: Option<String>,
+) -> anyhow::Result<()> {
     let development_preview = preview.is_some();
     if !development_preview && let Err(error) = updates::validate_startup() {
         eprintln!("MX updater configuration: {error}");
@@ -349,18 +384,39 @@ async fn server(preview: Option<origin::postgres::Database>) -> anyhow::Result<(
     // Legacy SQLite checkpoint/outbox/Drive cleanup workers MUST NOT be started.
     // Their PostgreSQL/durable-worker ports remain required release gates.
     tracing::info!("Origin PostgreSQL schema verified; legacy workers remain disabled");
-    let notifications = tokio::spawn(origin::workspace::notifications::delivery_worker(
-        database.clone(),
-    ));
-    let storage_health = tokio::spawn(origin::storage::health_worker(database.clone()));
-    let (cleanup_stop, cleanup_stopped) = tokio::sync::oneshot::channel();
-    let native_cleanup = tokio::spawn(origin::reclamation::worker(
-        database.clone(),
-        cleanup_stopped,
-    ));
-    let live_publication = tokio::spawn(origin::workspace::live::publication_worker(
-        database.clone(),
-    ));
+    let managed = managed_identity.is_some();
+    let notifications = tokio::spawn({
+        let db = database.clone();
+        async move {
+            updates::wait_for_activation(managed).await;
+            origin::workspace::notifications::delivery_worker(db).await
+        }
+    });
+    let storage_health = tokio::spawn({
+        let db = database.clone();
+        async move {
+            updates::wait_for_activation(managed).await;
+            origin::storage::health_worker(db).await
+        }
+    });
+    let (cleanup_stop, mut cleanup_stopped) = tokio::sync::oneshot::channel();
+    let native_cleanup = tokio::spawn({
+        let db = database.clone();
+        async move {
+            tokio::select! {
+                _ = &mut cleanup_stopped => return,
+                _ = updates::wait_for_activation(managed) => {}
+            }
+            origin::reclamation::worker(db, cleanup_stopped).await
+        }
+    });
+    let live_publication = tokio::spawn({
+        let db = database.clone();
+        async move {
+            updates::wait_for_activation(managed).await;
+            origin::workspace::live::publication_worker(db).await
+        }
+    });
 
     let application = Router::new()
         .merge(api_route())
@@ -371,6 +427,11 @@ async fn server(preview: Option<origin::postgres::Database>) -> anyhow::Result<(
         ))
         .layer(axum::middleware::from_fn(updates::api::maintenance_gate));
 
+    let application = if let Some(identity) = managed_identity {
+        application.layer(axum::Extension(updates::api::ManagedPreview(identity)))
+    } else {
+        application
+    };
     let result = serve(http, https, application, ports.https, certificate).await;
     let _ = cleanup_stop.send(());
     let _ = native_cleanup.await;

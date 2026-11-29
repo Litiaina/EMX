@@ -145,8 +145,10 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Integrating the [offline PostgreSQL and N1 recovery procedure](origin-recovery.md)
-  with the administrator backup page, scheduling and signed updater rollback.
+- Connecting the [offline recovery workflow](origin-recovery.md) to the
+  administrator backup page and production scheduler. The [signed updater
+  rehearsal](updates.md) exercises paired rollback with isolated preview
+  databases and user systemd services. Production activation remains held.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.
 - Atomic registration/removal of every business/history/shared-file reference.
