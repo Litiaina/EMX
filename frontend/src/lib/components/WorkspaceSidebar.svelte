@@ -82,14 +82,14 @@
 
   <div class="sidebar-links">
   <nav class="main-nav tab-track" use:tabIndicator aria-label="Main navigation">
-    <button class:active={view === 'search'} aria-current={view === 'search' ? 'page' : undefined} type="button" title="Search workspace" aria-label="Search workspace" onclick={() => onNavigate('search')}>
-      <span><Search size={18}/></span><b>Search</b>
-    </button>
     {#if deployment.navigation.show_dashboard}
       <button class:active={view === 'dashboard'} aria-current={view === 'dashboard' ? 'page' : undefined} title={deployment.terminology.dashboard_label} onclick={() => onNavigate('dashboard')}>
         <span><LayoutDashboard size={18} /></span><b>{deployment.terminology.dashboard_label}</b>
       </button>
     {/if}
+    <button class:active={view === 'search'} aria-current={view === 'search' ? 'page' : undefined} type="button" title="Search workspace" aria-label="Search workspace" onclick={() => onNavigate('search')}>
+      <span><Search size={18}/></span><b>Search</b>
+    </button>
     {#if availableModules.length || deployment.navigation.show_records}
       <button class:active={view === 'records'} class:expanded-trigger={open} title="Modules" aria-label="Modules" aria-current={view==='records'?'location':undefined} aria-expanded={open ? modulesExpanded : undefined} aria-haspopup={!open ? 'dialog' : undefined} aria-controls={open && modulesExpanded ? 'workspace-module-shortcuts' : undefined} onclick={() => { if (open) modulesExpanded = !modulesExpanded; else moduleBrowserOpen = true; }}>
         <span><Blocks size={18} /></span><b>Modules</b>{#if open}{#if modulesExpanded}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}{/if}

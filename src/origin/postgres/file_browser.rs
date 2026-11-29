@@ -237,7 +237,7 @@ async fn selected(
         return Err(Error::NotFound);
     }
     query(&format!(
-        "SELECT b.* FROM mx_workspace.browser_files b WHERE b.id=$4 AND {SCOPE}"
+        "SELECT b.*, {RENAME_REVISION} AS rename_revision FROM mx_workspace.browser_files b WHERE b.id=$4 AND {SCOPE}"
     ))
     .bind(&claims.uid)
     .bind(claims.access_level)

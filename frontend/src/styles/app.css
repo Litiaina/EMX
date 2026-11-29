@@ -334,8 +334,6 @@ legend { padding: 0 .35rem; color: var(--text-2); font-size: calc(.83rem * var(-
 .preview-content img, .preview-content video { max-width: 100%; max-height: 100%; object-fit: contain; }
 .preview-content audio { width: min(36rem, calc(100% - 2rem)); }
 .preview-content pre { align-self: stretch; justify-self: stretch; min-width: 100%; margin: 0; padding: 1rem; overflow: auto; background: var(--surface); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(.76rem * var(--font-scale)); line-height: 1.55; }
-.preview-fallback { max-width: 34rem; padding: 2rem; text-align: center; }
-.preview-fallback h3 { margin-top: 0; }
 .preview-meta, .record-dialog-context { margin: .25rem 0 0; font-size: calc(.7rem * var(--font-scale)); }
 .dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .report-card.metric-card { min-height: 13rem; }

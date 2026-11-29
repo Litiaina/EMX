@@ -74,6 +74,9 @@
   }
 
   async function authenticated() {
+    if (/^#\/?search(?:\?|$)/.test(location.hash)) {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
     await reloadSession();
     authMessage = '';
   }

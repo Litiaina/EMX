@@ -197,10 +197,29 @@ try {
   await pdfDialog.waitFor({state:'hidden'});
   previewDenied=true;
   await pdfButton.press('Enter');
-  await pdfDialog.getByText('The selected file is no longer available.').waitFor();
+  const failureMessage = pdfDialog.getByRole('alert').filter({hasText:'The selected file is no longer available.'});
+  await failureMessage.waitFor();
   assert.equal(await pdfDialog.locator('iframe').count(),0);
-  await pdfDialog.getByRole('button',{name:'Close preview',exact:true}).click();
+  const fallback = pdfDialog.locator('.preview-fallback');
+  for (const width of [1440, 375]) {
+   await page.setViewportSize({width,height:850});
+   const aligned = await fallback.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const actions = node.querySelector('.preview-fallback-actions');
+    const container = node.closest('.preview-content').getBoundingClientRect();
+    const buttons = [...actions.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+    const rows = Map.groupBy(buttons, button => Math.round(button.top));
+    return Math.abs(box.left + box.width/2 - (container.left + container.width/2)) < 2 &&
+      [...rows.values()].every(row => Math.abs((row[0].left+row.at(-1).right)/2 - (box.left+box.width/2)) < 2) &&
+      actions.scrollWidth <= actions.clientWidth + 1;
+   });
+   assert.ok(aligned, `Preview message and actions are centered at ${width}px`);
+  }
+  await page.setViewportSize({width:1440,height:1000});
   previewDenied=false;
+  await pdfDialog.getByRole('button',{name:'Retry preview',exact:true}).click();
+  await pdfDialog.getByTitle('Preview of Report.pdf').waitFor();
+  await pdfDialog.getByRole('button',{name:'Close preview',exact:true}).click();
   await page.getByRole('button',{name:'Up one folder'}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back',exact:true}).click();await fileButton.waitFor();
   await page.getByRole('button',{name:'Forward',exact:true}).click();await table.getByRole('button',{name:'Operations',exact:true}).waitFor();
@@ -223,6 +242,9 @@ try {
    const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
    const navigation=sidebar.getByRole('navigation',{name:'Main navigation'});
    const topbar=page.locator('.workspace-topbar');
+   await sidebar.getByRole('button',{name:'My account',exact:true}).waitFor();
+   assert.equal(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')),false);
+   await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
    await sidebar.getByText('Alex Chen').waitFor();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
    assert.ok(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')));
@@ -233,10 +255,11 @@ try {
    const stage = await page.locator('.main-stage').boundingBox();
    assert.ok(rail && stage && Math.abs(rail.x)<1 && Math.abs(rail.x+rail.width-stage.x)<1,
     'the collapsed desktop rail occupies the space reserved by the content');
-   const searchRegion = await sidebar.locator('.sidebar-search-region').boundingBox();
-   const nav = await navigation.boundingBox();
-   assert.ok(searchRegion && nav && nav.y-searchRegion.y-searchRegion.height<12,
-    'the icon rail uses consistent spacing above the main navigation');
+   const dashboardButton = await navigation.getByRole('button',{name:'Dashboard',exact:true}).boundingBox();
+   const searchButton = await navigation.getByRole('button',{name:'Search workspace',exact:true}).boundingBox();
+   assert.ok(dashboardButton && searchButton && Math.abs(dashboardButton.x-searchButton.x)<1 &&
+    searchButton.y-dashboardButton.y-dashboardButton.height<12,
+    'Search sits directly below Dashboard and aligns with it in the icon rail');
    await navigation.getByRole('button',{name:'Files',exact:true}).click();
    await page.screenshot({path:join(artifacts,`${engine}-origin-collapsed.png`),fullPage:true});
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();

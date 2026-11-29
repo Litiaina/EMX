@@ -45,7 +45,7 @@
   let { session, deployment, onSessionChanged, onSessionEnded, onDeploymentChanged }:
     { session: Session; deployment: DeploymentConfig; onSessionChanged: () => Promise<unknown>; onSessionEnded: (message: string) => void; onDeploymentChanged: () => Promise<void> } = $props();
   type View = 'search' | 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
-  const viewOrder: View[] = ['search', 'dashboard', 'records', 'collaboration', 'files', 'drive', 'admin', 'account'];
+  const viewOrder: View[] = ['dashboard', 'search', 'records', 'collaboration', 'files', 'drive', 'admin', 'account'];
   let filesAvailable=$state(false), filesRevision=$state(0);
   async function refreshFilesAccess(){try{const a=await fileBrowserAccess();if(!disposed)filesAvailable=a.can_browse;}catch{if(!disposed)filesAvailable=false;}}
   const readingPreferences = writable<ModuleReadingMap>({});

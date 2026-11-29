@@ -108,7 +108,16 @@
     };
   });
   let ownsPreviewUrl = false;
-  onDestroy(() => { disposed=true;previewController.abort();if (previewUrl && ownsPreviewUrl) URL.revokeObjectURL(previewUrl); });
+  function clearPreviewUrl() {
+    if (previewUrl && ownsPreviewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = '';
+    ownsPreviewUrl = false;
+  }
+  onDestroy(() => {
+    disposed = true;
+    previewController.abort();
+    clearPreviewUrl();
+  });
 
   function previewType(mimeType: string, name: string): typeof previewKind {
     const type = mimeType.toLowerCase(); const lowerName = name.toLowerCase();
@@ -120,6 +129,10 @@
     return 'unknown';
   }
   async function loadPreview() {
+    stage = 'loading';
+    error = '';
+    textTruncated = false;
+    clearPreviewUrl();
     try {
       const result = await load(previewController.signal);
       if(disposed)return;
@@ -151,6 +164,8 @@
       if(disposed)return;
       stage = 'ready';
     } catch (reason) {
+      if (disposed) return;
+      clearPreviewUrl();
       error = reason instanceof Error ? reason.message : 'Preview failed.';
       stage = 'error';
     }
@@ -284,16 +299,27 @@
       <div class:media-preview={stage === 'ready' && ['image', 'pdf', 'video'].includes(previewKind)} class:image-preview={previewKind === 'image'} class="preview-content">
       {#if stage === 'loading'}<div class="ghost-document" aria-live="polite"><aside><i></i><i></i><i></i><i></i></aside><main><div class="ghost-page"><b></b><span></span><span></span><span></span><em></em><span></span><span></span></div><p><strong>{status}</strong><small>You can close this preview while the file is opening.</small></p></main></div>
       {:else if stage === 'office' && officeActions}
-        <div class="preview-fallback preview-office-prompt">
+        <div class="preview-fallback">
           <FileText size={38}/>
           <h3>{officeActions.open?'Open in EMX Office':'Download this Office document'}</h3>
           <p class="muted">{officeActions.description || (officeActions.open?'View or edit this document in a new tab.':'Download this document to open it in your Office application.')}</p>
-          <div class="preview-prompt-actions">
+          <div class="preview-fallback-actions">
             {#if officeActions.open}<button class="button primary" onclick={officeActions.open}>Open in EMX Office</button>{/if}
             <button class="button" onclick={officeActions.download}>Download original</button>
           </div>
         </div>
-      {:else if stage === 'error'}<div class="preview-fallback"><h3>Preview unavailable</h3><p class="muted">{error}</p><div class="inline-actions">{#if onDownloadOriginal}<button class="button" disabled={downloadingOriginal} onclick={()=>void downloadOriginal()}>{downloadingOriginal?'Preparing download…':'Download original'}</button>{/if}<button class="button" type="button" onclick={onClose}>Close</button></div></div>
+      {:else if stage === 'error'}
+        <div class="preview-fallback">
+          <h3>Preview unavailable</h3>
+          <p class="muted" role="alert">{error}</p>
+          <div class="preview-fallback-actions">
+            <button class="button primary" type="button" onclick={() => void loadPreview()}>Retry preview</button>
+            {#if onDownloadOriginal}
+              <button class="button" type="button" disabled={downloadingOriginal} onclick={() => void downloadOriginal()}>{downloadingOriginal ? 'Preparing download…' : 'Download original'}</button>
+            {/if}
+            <button class="button" type="button" onclick={onClose}>Close</button>
+          </div>
+        </div>
       {:else if previewKind === 'image'}
         <div class="preview-image-viewer">
           <div class:panning={imagePanning} class="preview-image-viewport" bind:this={imageViewport} role="region" aria-label="Zoomable image preview" onwheel={imageWheel} onpointerdown={startImagePan} onpointermove={moveImagePan} onpointerup={stopImagePan} onpointercancel={stopImagePan}>
@@ -314,11 +340,27 @@
 </div>
 
 <style>
-  .preview-office-prompt{display:grid;justify-items:center;gap:.75rem;box-sizing:border-box;width:min(100%,34rem);padding:clamp(1rem,4vw,2rem);}
-  .preview-office-prompt h3,.preview-office-prompt p{margin:0;}
-  .preview-office-prompt p{max-width:40ch;line-height:1.6;overflow-wrap:anywhere;}
-  .preview-prompt-actions{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:.5rem;width:100%;margin-top:.25rem;}
-  .preview-prompt-actions .button{max-width:100%;white-space:normal;text-align:center;}
+  .preview-fallback {
+    display: grid;
+    justify-items: center;
+    gap: .75rem;
+    box-sizing: border-box;
+    width: min(100%, 34rem);
+    padding: clamp(1rem, 4vw, 2rem);
+    text-align: center;
+  }
+  .preview-fallback h3, .preview-fallback p { margin: 0; }
+  .preview-fallback p { max-width: 42ch; line-height: 1.55; overflow-wrap: anywhere; }
+  .preview-fallback-actions {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    width: 100%;
+    margin-top: .25rem;
+  }
+  .preview-fallback-actions .button { max-width: 100%; white-space: normal; text-align: center; }
   .preview-media-notice{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding:.6rem .75rem;border:1px solid var(--line);border-radius:.5rem;font-size:.85rem;}
   .preview-media-notice span{flex:1;min-width:12rem;overflow-wrap:anywhere;}
   .preview-media-notice button{flex:none;}
