@@ -215,7 +215,7 @@ try {
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
   await sidebar.waitFor();
-  assert.equal(await sidebar.locator('.sidebar-search-field input').isVisible(),false,'Desktop navigation starts minimized');
+  assert.equal(await sidebar.evaluate(node=>node.classList.contains('open')),false,'Desktop navigation starts minimized');
   const dashboard = page.getByRole('navigation',{name:'Dashboard sections',exact:true});
   const overviewTab = dashboard.getByRole('link',{name:'Overview',exact:true});
   const inboxTab = dashboard.getByRole('link',{name:/^My inbox/});
@@ -230,39 +230,32 @@ try {
   await overviewTab.click();
   await page.getByRole('combobox',{name:'Reporting period',exact:true}).waitFor();
   await page.keyboard.press('Control+k');
-  const globalSearch=page.getByRole('combobox',{name:'Search all modules',exact:true});
-  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Search all modules');
-  const staleRequest = '**/mx/v1/search?q=stale-response&limit=30';
+  const globalSearch=page.getByRole('searchbox',{name:'Search terms',exact:true});
+  await page.waitForFunction(()=>document.activeElement?.id==='workspace-search-input');
   const {promise:releaseStale,resolve:allowStale}=Promise.withResolvers();
   const {promise:staleSettled,resolve:markStaleSettled}=Promise.withResolvers();
-  await page.route(staleRequest,async route=>{
+  await page.route(url=>url.pathname==='/mx/v1/search'&&url.searchParams.get('q')==='stale-response',async route=>{
     await releaseStale;
     await route.fulfill({json:{results:[{uid:'old',label:'Superseded result'}]}}).catch(()=>{});
     markStaleSettled();
   });
-  const matches=page.getByRole('listbox',{name:'Workspace search results'});
-  const searchResult=matches.getByRole('option',{name:/Elena Sample.*REFERENCE-778/});
+  const searchResult=page.getByRole('link',{name:/Elena Sample.*REFERENCE-778/});
   try {
     const staleSeen=page.waitForRequest(request=>new URL(request.url()).searchParams.get('q')==='stale-response');
     await globalSearch.fill('stale-response');
+    await globalSearch.press('Enter');
     await staleSeen;
     await globalSearch.fill('reference-778');
+    await globalSearch.press('Enter');
     await searchResult.waitFor();
   } finally {
     allowStale();
   }
   await staleSettled;
-  assert.equal(await matches.getByRole('option').count(),1);
+  assert.equal(await page.getByText('Superseded result').count(),0);
   assert.equal(await searchResult.count(),1);
-  await globalSearch.press('ArrowDown');
-  assert.equal(await searchResult.getAttribute('aria-selected'),'true');
-  assert.equal(await globalSearch.getAttribute('aria-activedescendant'),await searchResult.getAttribute('id'));
-  await globalSearch.press('Escape');
-  await matches.waitFor({state:'hidden'});
-  await globalSearch.press('ArrowDown');
-  await searchResult.waitFor();
-  await globalSearch.press('ArrowDown');
-  await globalSearch.press('Enter');
+  await searchResult.focus();
+  await page.keyboard.press('Enter');
   await page.waitForURL(url=>url.hash.includes('record='+visible.uid));
   await page.getByRole('dialog',{name:'Elena Sample',exact:true}).waitFor();
   await page.getByRole('button',{name:'Edit people register',exact:true}).click();

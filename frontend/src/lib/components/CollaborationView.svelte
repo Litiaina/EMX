@@ -54,7 +54,7 @@
   import ProfileAvatar from './ProfileAvatar.svelte';
   import SharedImageThumbnail from './SharedImageThumbnail.svelte';
 
-  let { session, openChannelUid = '', revision = 0, connected = false, liveEvent = null, callEvents = [], activeCalls = [], activeCallChannelUid = '', onStartCall = (_channel: CollaborationChannel, _mode: CallMode) => undefined, onChannelChanged = (_uid: string, _newestVisible: boolean) => undefined }: { session: Session; openChannelUid?: string; revision?: number; connected?: boolean; liveEvent?: LiveMessage | null; callEvents?: LiveMessage[]; activeCalls?: ActiveCallSummary[]; activeCallChannelUid?: string; onStartCall?: (channel: CollaborationChannel, mode: CallMode) => void | Promise<void>; onChannelChanged?: (uid: string, newestVisible: boolean) => void } = $props();
+  let { session, openChannelUid = '', openMessageUid = '', revision = 0, connected = false, liveEvent = null, callEvents = [], activeCalls = [], activeCallChannelUid = '', onStartCall = (_channel: CollaborationChannel, _mode: CallMode) => undefined, onChannelChanged = (_uid: string, _newestVisible: boolean) => undefined }: { session: Session; openChannelUid?: string; openMessageUid?: string; revision?: number; connected?: boolean; liveEvent?: LiveMessage | null; callEvents?: LiveMessage[]; activeCalls?: ActiveCallSummary[]; activeCallChannelUid?: string; onStartCall?: (channel: CollaborationChannel, mode: CallMode) => void | Promise<void>; onChannelChanged?: (uid: string, newestVisible: boolean) => void } = $props();
   type ConversationFilter = 'all' | 'direct' | 'spaces';
   type DeliveryReceipt = { seen: boolean; label: string; detail: string };
   type MessageTextSegment = { text: string; mention?: { uid: string; name: string } };
@@ -178,6 +178,19 @@
     }
   });
   $effect(() => { if (!loading && openChannelUid && selected?.uid !== openChannelUid) { const channel = channels.find((item) => item.uid === openChannelUid); if (channel) void openConversation(channel); } });
+  $effect(() => {
+    if (loading || conversationLoading || !openMessageUid || selected?.uid !== openChannelUid) return;
+    const channelUid = openChannelUid;
+    const messageUid = openMessageUid;
+    const controller = new AbortController();
+    void searchChannel(channelUid, '', 1, messageUid, controller.signal).then(({messages}) => {
+      if (!controller.signal.aborted && selected?.uid === channelUid && openMessageUid === messageUid) {
+        if (messages[0]) void openSearchResult(messages[0]);
+        else error = 'This message is no longer available.';
+      }
+    }).catch((reason) => { if (!controller.signal.aborted) fail(reason); });
+    return () => controller.abort();
+  });
 
   async function initialize() {
     try {

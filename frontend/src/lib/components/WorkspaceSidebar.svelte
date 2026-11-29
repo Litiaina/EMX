@@ -16,13 +16,12 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { DeploymentConfig, ModuleDefinition } from '../api/domain';
   import type { Session } from '../api/types';
-  import GlobalSearch from './GlobalSearch.svelte';
   import ModuleIcon from './ModuleIcon.svelte';
   import ProfileAvatar from './ProfileAvatar.svelte';
   import ModuleBrowser from './ModuleBrowser.svelte';
   import { matchingModules, orderedModules } from '../util/moduleNavigation';
 
-  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
+  type View = 'search' | 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
 
   let {
     deployment,
@@ -58,18 +57,12 @@
     onExport: () => void;
   } = $props();
 
-  let searchRegion: HTMLDivElement;
   let moduleBrowserOpen = $state(false), modulesExpanded = $state(false), moduleQuery = $state('');
   const availableModules = $derived(orderedModules(modules));
   const shortcutMatches = $derived(matchingModules(availableModules, moduleQuery));
   const shortcuts = $derived(shortcutMatches.slice(0, 12));
 
   function chooseModule(uid: string) { moduleBrowserOpen = false; onNavigateModule(uid); }
-
-  function openSearch() {
-    if (!open) onToggle();
-    window.requestAnimationFrame(() => searchRegion?.querySelector('input')?.focus());
-  }
 
   function initials(name: string) {
     return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
@@ -87,13 +80,11 @@
     </button>
   </header>
 
-  <div class="sidebar-search-region">
-    <button class="sidebar-search-trigger" type="button" title="Search all modules" aria-label="Expand navigation to search" onclick={openSearch}><Search size={17} /></button>
-    <div class="sidebar-search-field" bind:this={searchRegion}><GlobalSearch onRequestOpen={openSearch} /></div>
-  </div>
-
   <div class="sidebar-links">
   <nav class="main-nav tab-track" use:tabIndicator aria-label="Main navigation">
+    <button class:active={view === 'search'} aria-current={view === 'search' ? 'page' : undefined} type="button" title="Search workspace" aria-label="Search workspace" onclick={() => onNavigate('search')}>
+      <span><Search size={18}/></span><b>Search</b>
+    </button>
     {#if deployment.navigation.show_dashboard}
       <button class:active={view === 'dashboard'} aria-current={view === 'dashboard' ? 'page' : undefined} title={deployment.terminology.dashboard_label} onclick={() => onNavigate('dashboard')}>
         <span><LayoutDashboard size={18} /></span><b>{deployment.terminology.dashboard_label}</b>

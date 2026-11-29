@@ -8,7 +8,7 @@ import type {
   DeploymentConfig, DeploymentResponse, FieldDefinition, JsonValue, MxRecord, PresenceResponse,
   PreferencesResponse, RecordPage, SchemaResponse, StorageLayout, UserPerformanceRow, UserPreferences, UserSummary,
   ActiveCallSummary, CallMode, CallParticipant, CallSignalKind, CallState, ChannelFile, ChannelMember, ChannelReadState, ChatMessage, CollaborationChannel, CollaborationPerson, MxNotification, ModuleDefinition, NotificationSoundInfo, RecordVersionDetail,
-  RecordVersionSummary, TrashRecord, TrashRecordDetail, GlobalSearchModule, GlobalSearchResult,
+  RecordVersionSummary, TrashRecord, TrashRecordDetail, WorkspaceSearchResponse, WorkspaceSearchScope,
   AccountModuleAccessResponse, AccountModuleGrant
 } from './domain';
 
@@ -163,10 +163,10 @@ export const markNotificationRead = (uid: string) =>
   apiJson<void>(`/mx/v1/notifications/${encodeURIComponent(uid)}/read`, { method: 'POST' });
 export const markAllNotificationsRead = () =>
   apiJson<{ response: string; updated: number }>('/mx/v1/notifications/read-all', { method: 'POST' });
-export const globalSearch = (q: string, limit = 30, signal?: AbortSignal) =>
-  apiJson<{ modules: GlobalSearchModule[]; results: GlobalSearchResult[] }>(`/mx/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
-    signal, maxAttempts: 1, timeoutMs: 8_000,
-  });
+export const searchWorkspace = (q: string, scope: WorkspaceSearchScope, limit: number, offset: number, signal?: AbortSignal) => {
+  const params = new URLSearchParams({q, scope, limit: String(limit), offset: String(offset)});
+  return apiJson<WorkspaceSearchResponse>(`/mx/v1/search?${params}`, { signal, maxAttempts: 1, timeoutMs: 18_000 });
+};
 export const listChannels = () => apiJson<{ channels: CollaborationChannel[]; file_max_size_bytes?: number }>('/mx/v1/collaboration/channels');
 export const listCollaborationPeople = (q?: string, limit?: number) => {
   const params = new URLSearchParams();
@@ -187,8 +187,11 @@ export const saveChannelMember = (channelUid: string, user_uid: string, role: 'o
 export const removeChannelMember = async (channelUid: string, userUid: string) => {
   await apiJson<void>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/members/${encodeURIComponent(userUid)}`, { method: 'DELETE' });
 };
-export const searchChannel = (channelUid: string, q: string, limit = 50) =>
-  apiJson<{ messages: ChatMessage[] }>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+export const searchChannel = (channelUid: string, q: string, limit = 50, messageUid?: string, signal?: AbortSignal) => {
+  const params = new URLSearchParams({q, limit: String(limit)});
+  if (messageUid) params.set('message_uid', messageUid);
+  return apiJson<{ messages: ChatMessage[] }>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/search?${params}`, { signal });
+};
 export const listChannelFiles = (channelUid: string, q = '', limit = 50, offset = 0) =>
   apiJson<{ files: ChannelFile[]; total: number }>(`/mx/v1/collaboration/channels/${encodeURIComponent(channelUid)}/files?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`);
 export const listMessages = (channelUid: string, before?: number) => {

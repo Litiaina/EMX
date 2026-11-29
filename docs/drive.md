@@ -240,8 +240,7 @@ online; this is not instant Drive-specific live synchronization. Native
 video/audio previews use range-capable streaming. The existing Office PDF preview
 uses optional server-side conversion. **Edit in EMX Office** is a separate bundled
 browser editor: see [Standalone Office editing](office.md#standalone-office-editing).
-This is not Google Docs-style real-time co-editing, desktop sync, OCR/full-text
-indexing, or Google Drive feature parity.
+Use [Workspace Search](search.md) to find Drive files by name or indexed content, including text recognized in supported images and scanned PDFs.
 
 ---
 

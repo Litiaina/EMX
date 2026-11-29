@@ -34,7 +34,7 @@
   .profile-button strong { font-size: .87rem; font-weight: 670; color: var(--text); }
   .profile-button small { font-size: .74rem; color: var(--muted); }
   .sidebar-toggle { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; padding: 0; }
-  .sidebar-toggle, .profile-button, .main-nav button, .utility-nav button, .sidebar-search-trigger, .quick-actions button {
+  .sidebar-toggle, .profile-button, .main-nav button, .utility-nav button, .quick-actions button {
     border: 0;
     border-radius: var(--control-radius);
     color: inherit;
@@ -44,28 +44,6 @@
   .sidebar button:hover, .sidebar button.active { background: var(--surface-2); color: var(--text); }
   .sidebar button.active { background: color-mix(in srgb, var(--primary) 9%, var(--surface)); }
   .sidebar button.active > span:first-child { color: var(--primary-text); }
-  .sidebar-search-region { position: relative; height: 2.35rem; flex: none; }
-  .sidebar-search-trigger { display: none; width: 100%; min-height: 2.35rem; justify-content: center; align-items: center; }
-  .sidebar-search-field .global-search { width: 100%; max-width: none; }
-  .sidebar-search-field .global-search > span { left: .65rem; }
-  .sidebar-search-field .global-search > input {
-    width: 100%;
-    min-height: 2.35rem;
-    padding: .4rem .45rem .4rem 2.05rem;
-    border-color: var(--line);
-    border-radius: var(--control-radius);
-    background: var(--surface);
-    color: var(--text);
-  }
-  .sidebar-search-field .global-search > input::placeholder { color: var(--muted); }
-  .sidebar-search-field .global-search-results {
-    top: calc(100% + .4rem);
-    left: 0;
-    right: auto;
-    width: min(26rem, calc(100vw - 1.5rem));
-    max-height: min(28rem, calc(100dvh - 9rem));
-  }
-
   .sidebar-links { min-height: 0; overflow: auto; scrollbar-width: thin; }
   .main-nav, .utility-nav, .quick-actions { display: grid; gap: .18rem; align-content: start; min-width: 0; }
   .main-nav button, .utility-nav button, .quick-actions button {
@@ -96,9 +74,8 @@
   .sidebar-status.online { background: var(--success); }
 
   .sidebar:not(.open) { gap: .42rem; padding: .6rem .43rem; }
-  .sidebar:not(.open) :is(.sidebar-toggle, .profile-button div, .sidebar-search-field, .main-nav b, .utility-nav b, .quick-actions, .sidebar-brand strong, .sidebar-status) { display: none; }
+  .sidebar:not(.open) :is(.sidebar-toggle, .profile-button div, .main-nav b, .utility-nav b, .quick-actions, .sidebar-brand strong, .sidebar-status) { display: none; }
   .sidebar:not(.open) .profile-button { min-height: 2.35rem; }
-  .sidebar:not(.open) .sidebar-search-trigger { display: flex; }
   .sidebar:not(.open) :is(.main-nav button, .utility-nav button) { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
   .sidebar:not(.open) .profile-button, .sidebar:not(.open) .sidebar-brand { justify-content: center; padding-inline: 0; }
   .sidebar:not(.open) .sidebar-links { scrollbar-width: none; }

@@ -44,8 +44,8 @@
 
   let { session, deployment, onSessionChanged, onSessionEnded, onDeploymentChanged }:
     { session: Session; deployment: DeploymentConfig; onSessionChanged: () => Promise<unknown>; onSessionEnded: (message: string) => void; onDeploymentChanged: () => Promise<void> } = $props();
-  type View = 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
-  const viewOrder: View[] = ['dashboard', 'records', 'collaboration', 'files', 'drive', 'admin', 'account'];
+  type View = 'search' | 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
+  const viewOrder: View[] = ['search', 'dashboard', 'records', 'collaboration', 'files', 'drive', 'admin', 'account'];
   let filesAvailable=$state(false), filesRevision=$state(0);
   async function refreshFilesAccess(){try{const a=await fileBrowserAccess();if(!disposed)filesAvailable=a.can_browse;}catch{if(!disposed)filesAvailable=false;}}
   const readingPreferences = writable<ModuleReadingMap>({});
@@ -101,6 +101,7 @@
   let showInbox = $state(false);
   let linkedRecordRequestRevision = $state(0);
   let linkedChannelUid = $state('');
+  let linkedMessageUid = $state('');
   let linkedDriveItemUid = $state('');
   let lastRecordEvent = $state<LiveMessage | null>(null);
   let lastCollaborationEvent = $state<LiveMessage | null>(null);
@@ -126,7 +127,7 @@
   let stopDirectCallRingtone: (() => void) | null = null;
   const selectedModule = $derived(modules.find((module) => module.uid === selectedModuleUid) || null);
   const selectedModulePermission = $derived(selectedModule?.effective_permission || selectedModule?.permissions.find((permission) => permission.access_level === session.access_level) || null);
-  const viewTitle = $derived(view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'EMX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
+  const viewTitle = $derived(view === 'search' ? 'Search' : view === 'dashboard' ? deployment.terminology.dashboard_label : view === 'records' ? (selectedModule?.name || deployment.terminology.record_plural) : view === 'collaboration' ? 'Collaboration' : view === 'drive' ? 'EMX Drive' : view==='files'?'Files':view === 'admin' ? deployment.terminology.administration_label : 'My account');
   const incomingCall = $derived(ongoingCalls
     .filter((call) => call.channel_uid !== activeCall?.channelUid && !call.participants.some((participant) => participant.user_uid === session.uid) && !dismissedCallUids.includes(call.channel_uid))
     .sort((left, right) => right.started_at - left.started_at)[0] || null);
@@ -146,6 +147,13 @@
     const handleHash = () => { const next = hashView(); if (next) { selectModuleFromHash(); if(linkedRecordUid)linkedRecordRequestRevision++;view = next; mobileOpen = false; } };
     const handleResize = () => { if (autoScale) applyScale(); };
     const unlockAudio = () => void unlockNotificationAudio().catch(() => undefined);
+    const handleSearchShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
+        event.preventDefault();
+        go('search');
+      }
+    };
+    window.addEventListener('keydown', handleSearchShortcut);
     window.addEventListener('hashchange', handleHash);
     window.addEventListener('resize', handleResize);
     window.addEventListener('pointerdown', unlockAudio, { once: true });
@@ -170,7 +178,7 @@
     window.addEventListener('offline',offlineNotifications);window.addEventListener('online',resumeNotifications);window.addEventListener('focus',resumeNotifications);
     document.addEventListener('visibilitychange',resumeNotifications);
     const cleanupNotifications=()=>{notificationRequests.abort();clearInterval(notificationRefreshTimer);window.removeEventListener('beforeunload',pauseNotifications);window.removeEventListener('pagehide',pauseNotifications);window.removeEventListener('pageshow',restoreNotifications);window.removeEventListener('offline',offlineNotifications);window.removeEventListener('online',resumeNotifications);window.removeEventListener('focus',resumeNotifications);document.removeEventListener('visibilitychange',resumeNotifications);window.removeEventListener('mx-test-desktop-notification',requestDesktopTest);window.removeEventListener('blur',runDesktopTest);document.removeEventListener('visibilitychange',runDesktopTest);};
-    return () => { cleanupNotifications();client.stop(); live = false; window.clearInterval(callRefreshTimer); window.clearTimeout(callSessionNoticeTimer); window.removeEventListener('hashchange', handleHash); window.removeEventListener('resize', handleResize); window.removeEventListener('pointerdown', unlockAudio); window.removeEventListener('keydown', unlockAudio); for (const timer of notificationToastTimers.values()) window.clearTimeout(timer); stopIncomingCallAlert(); for (const notification of callBrowserNotifications.values()) notification.close(); callBrowserNotifications.clear(); resetPersonalAppearance(); };
+    return () => { cleanupNotifications();client.stop(); live = false; window.clearInterval(callRefreshTimer); window.clearTimeout(callSessionNoticeTimer); window.removeEventListener('hashchange', handleHash); window.removeEventListener('keydown', handleSearchShortcut); window.removeEventListener('resize', handleResize); window.removeEventListener('pointerdown', unlockAudio); window.removeEventListener('keydown', unlockAudio); for (const timer of notificationToastTimers.values()) window.clearTimeout(timer); stopIncomingCallAlert(); for (const notification of callBrowserNotifications.values()) notification.close(); callBrowserNotifications.clear(); resetPersonalAppearance(); };
   });
 
   async function loadWorkspaceModules() {
@@ -196,10 +204,12 @@
       linkedReplyUid = '';
       const raw = location.hash.replace(/^#\/?/, '');
       linkedChannelUid = raw.split('?')[0] === 'collaboration' ? new URLSearchParams(raw.split('?')[1] || '').get('channel') || '' : '';
+      linkedMessageUid = linkedChannelUid ? new URLSearchParams(queryText || '').get('message') || '' : '';
       linkedDriveItemUid = raw.split('?')[0] === 'drive' ? new URLSearchParams(raw.split('?')[1] || '').get('item') || '' : '';
       return;
     }
     linkedChannelUid = '';
+    linkedMessageUid = '';
     linkedDriveItemUid = '';
     const uid = decodeURIComponent(match[1]);
     if (!modules.length || modules.some((module) => module.uid === uid)) selectedModuleUid = uid;
@@ -232,7 +242,7 @@
     if (next === 'admin') return session.access_level === 0;
     return true;
   }
-  function hashView(): View | null { if (/^#\/?module\//.test(location.hash)) return allowed('records') ? 'records' : null; const candidate = location.hash.replace(/^#\/?/, '').split('?')[0] as View; return ['dashboard', 'records', 'collaboration', 'drive', 'files', 'admin', 'account'].includes(candidate) && allowed(candidate) ? candidate : null; }
+  function hashView(): View | null { if (/^#\/?module\//.test(location.hash)) return allowed('records') ? 'records' : null; const candidate = location.hash.replace(/^#\/?/, '').split('?')[0] as View; return ['search', 'dashboard', 'records', 'collaboration', 'drive', 'files', 'admin', 'account'].includes(candidate) && allowed(candidate) ? candidate : null; }
   function handleLive(message: LiveMessage) {
     if(disposed||pageLeaving)return;
     if(message.type.startsWith('file.browser_')){void refreshFilesAccess();filesRevision++;return;}
@@ -533,6 +543,10 @@
   }
   function go(next: View, replace = false) {
     if (!allowed(next)) return;
+    if (next === 'search' && view === 'search') {
+      document.getElementById('workspace-search-input')?.focus();
+      return;
+    }
     const url = `#${next}`;
     if (location.hash !== url) history[replace ? 'replaceState' : 'pushState'](null, '', url);
     // pushState does not emit hashchange. Clear old route targets before the
@@ -728,7 +742,15 @@
   }}>
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
-    {#if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications}>
+    {#if view === 'search'}
+      {#await import('./WorkspaceSearch.svelte')}
+        <p class="muted" role="status">Opening Search…</p>
+      {:then {default: WorkspaceSearch}}
+        <WorkspaceSearch/>
+      {:catch}
+        <p class="muted" role="alert">Search could not load. Refresh EMX and try again.</p>
+      {/await}
+    {:else if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications}>
       {#snippet inbox()}<NotificationCenter embedded revision={notificationRevision} {modules} onOpen={openNotification} onUnread={count=>unreadNotifications=count}/>{/snippet}
     </DashboardView>
     {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} focusReplyUid={linkedReplyUid} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
@@ -741,7 +763,7 @@
         <button class="button" type="button" onclick={() => go('collaboration')}>Open collaboration</button>
       {/if}
     </section>
-    {:else if view === 'collaboration'}<CollaborationView {session} openChannelUid={linkedChannelUid} revision={collaborationRevision} connected={live} liveEvent={lastCollaborationEvent} {callEvents} activeCalls={ongoingCalls} activeCallChannelUid={activeCall?.channelUid || ''} onStartCall={startCollaborationCall} onChannelChanged={setActiveCollaborationChannel} />
+    {:else if view === 'collaboration'}<CollaborationView {session} openChannelUid={linkedChannelUid} openMessageUid={linkedMessageUid} revision={collaborationRevision} connected={live} liveEvent={lastCollaborationEvent} {callEvents} activeCalls={ongoingCalls} activeCallChannelUid={activeCall?.channelUid || ''} onStartCall={startCollaborationCall} onChannelChanged={setActiveCollaborationChannel} />
     {:else if view === 'drive'}<DriveView accountUid={session.uid} revision={dashboardRevision} uploads={driveUploads} itemUid={linkedDriveItemUid} onDismissLinkedItem={dismissLinkedDriveItem} />
     {:else if view === 'files'}<WorkspaceFiles isAdmin={session.access_level===0} revision={filesRevision}/>
     {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} onFilesAccessChanged={() => { filesRevision++; void refreshFilesAccess(); }} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />

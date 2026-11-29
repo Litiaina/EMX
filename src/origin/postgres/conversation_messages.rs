@@ -216,6 +216,7 @@ impl Database {
         channel: &str,
         needle: &str,
         limit: usize,
+        exact_message: Option<&str>,
     ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
@@ -225,7 +226,13 @@ impl Database {
         access(&mut tx, claims, channel, false).await?;
         let needle = conversations::clean(needle, 200);
         let mut messages = Vec::new();
-        if !needle.is_empty() {
+        if let Some(uid) = exact_message {
+            let exists = query("SELECT 1 FROM mx_workspace.messages WHERE uid=$1 AND channel_uid=$2 AND deleted_at IS NULL")
+                .bind(uid).bind(channel).fetch_optional(&mut *tx).await?.is_some();
+            if exists {
+                messages.push(present(&mut tx, claims, uid).await?);
+            }
+        } else if !needle.is_empty() {
             let ids=query("SELECT uid FROM mx_workspace.messages m WHERE channel_uid=$1 AND deleted_at IS NULL AND (strpos(lower(body COLLATE \"C\"),lower($2 COLLATE \"C\"))>0 OR EXISTS(SELECT FROM mx_workspace.message_files f WHERE f.message_uid=m.uid AND f.deleted_at IS NULL AND strpos(lower(f.file_name COLLATE \"C\"),lower($2 COLLATE \"C\"))>0)) ORDER BY sequence DESC LIMIT $3")
                 .bind(channel).bind(needle).bind(limit.clamp(1,100) as i64).fetch_all(&mut *tx).await?;
             for r in ids {

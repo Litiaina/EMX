@@ -289,7 +289,14 @@ POST /mx/v1/admin/modules/{module_uid}/fields
 PUT  /mx/v1/admin/modules/{module_uid}/schema/order
 
 GET /mx/v1/search?q={query}
+GET /mx/v1/search?q={query}&scope={all|modules|records|files|messages}&limit=21&offset=0
 ```
+
+Without `scope`, search returns the existing `modules` and `results` fields.
+With a scope, it adds `files`, `messages`, and the server's PDF/OCR helper
+availability. Limits are per category. `offset` applies to a single category.
+File matches can include the indexed section label and a permission-checked text
+excerpt. See [Workspace Search](search.md).
 
 ### Schema
 

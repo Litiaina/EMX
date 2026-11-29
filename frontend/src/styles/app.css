@@ -459,21 +459,6 @@ legend { padding: 0 .35rem; color: var(--text-2); font-size: calc(.83rem * var(-
 .workspace-topbar small { color: var(--muted); font-size: calc(.66rem * var(--font-scale)); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .workspace-topbar strong { font-size: calc(.95rem * var(--font-scale)); }
 .notification-anchor { position: relative; }
-.global-search { position: relative; width: clamp(10rem, 17vw, 17rem); flex: 0 1 17rem; }
-.global-search > span { position: absolute; z-index: 1; left: .6rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-.global-search > input { width: 100%; min-height: 2.05rem; padding: .35rem .6rem .35rem 1.8rem; border-radius: .55rem; background: var(--surface-2); font-size: calc(.72rem * var(--font-scale)); }
-.global-search.open > input { border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); background: var(--surface); }
-.global-search-results { position: absolute; z-index: 45; top: calc(100% + .45rem); right: 0; width: min(25rem, calc(100vw - 2rem)); max-height: min(30rem, calc(100vh - 6rem)); padding: .35rem; overflow: auto; border: 1px solid var(--line); border-radius: .7rem; background: var(--surface); box-shadow: 0 18px 50px rgba(15,23,42,.22); color: var(--text); }
-.global-search-results > header { display: grid; gap: .1rem; padding: .45rem .55rem .6rem; border-bottom: 1px solid var(--line); }
-.global-search-results > header strong { font-size: calc(.85rem * var(--font-scale)); }
-.global-search-results [role="option"] { width: 100%; display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; gap: .6rem; min-height: 2.75rem; padding: .52rem .55rem; border: 0; border-radius: .5rem; background: transparent; color: var(--text); text-align: left; }
-.global-search-results [role="option"]:hover, .global-search-results [role="option"][aria-selected="true"] { background: var(--surface-2); }
-.global-search-results [role="option"] > span { font-size: calc(.9rem * var(--font-scale)); text-align: center; }
-.global-search-results [role="option"] > div { min-width: 0; display: grid; gap: .08rem; }
-.global-search-results [role="option"] strong, .global-search-results [role="option"] small { overflow-wrap: anywhere; line-height: 1.35; }
-.global-search-results [role="option"] strong { font-size: calc(.88rem * var(--font-scale)); }
-.global-search-results [role="option"] small { color: var(--muted); font-size: calc(.75rem * var(--font-scale)); letter-spacing: 0; text-transform: none; }
-.global-search-results > p { margin: 0; padding: .7rem; font-size: calc(.82rem * var(--font-scale)); }
 .notification-button { position: relative; }
 .notification-button > span { min-width: 1.15rem; height: 1.15rem; display: inline-grid; place-items: center; margin-left: .25rem; padding: 0 .25rem; border-radius: 999px; background: var(--danger); color: white; font-size: calc(.55rem * var(--font-scale)); font-weight: 900; }
 .notification-popover { position: absolute; z-index: 40; top: calc(100% + .7rem); right: 0; width: min(25rem, calc(100vw - 2rem)); max-height: min(36rem, calc(100vh - 6rem)); overflow: hidden; border: 1px solid var(--line); border-radius: var(--corner-radius); background: var(--surface); box-shadow: 0 18px 50px rgba(15,23,42,.2); color: var(--text); }
@@ -802,7 +787,6 @@ button.message-reply-quote:hover { background: color-mix(in srgb, var(--primary)
 }
 .desktop-actions { position: static; display: flex; align-items: center; gap: .7rem; }
 .desktop-actions > * { flex: none; }
-.desktop-actions .global-search { flex: 0 1 17rem; }
 .desktop-actions .link-button, .desktop-actions .button { white-space: nowrap; }
 .topbar-live { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: calc(.69rem * var(--font-scale)); font-weight: 800; }
 .topbar-live::before { content: ''; width: .45rem; height: .45rem; border-radius: 50%; background: #98a2b3; }
@@ -1487,11 +1471,9 @@ input[type="checkbox"], input[type="radio"] {
 }
 
 @media (max-width: 900px) and (min-width: 761px) {
-  .desktop-actions .global-search { display: none; }
 }
 
 @container (max-width: 62rem) {
-  .desktop-actions .global-search { display: none; }
 }
 
 @container (max-width: 52rem) {

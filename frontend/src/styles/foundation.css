@@ -246,7 +246,7 @@
   .accent-custom input[type='color']::-moz-color-swatch { border: 0; border-radius: 50%; }
 
   details > summary { user-select: none; }
-  .toolbar-popover, .global-search-results, .notification-popover, .message-action-menu, .collaboration-new-menu { box-shadow: var(--shadow-popover); }
+  .toolbar-popover, .notification-popover, .message-action-menu, .collaboration-new-menu { box-shadow: var(--shadow-popover); }
 
   .segments { display: inline-flex; width: fit-content; max-width: 100%; min-width: 0; gap: .15rem; padding: .2rem; border-radius: .6rem; background: var(--surface-2); overflow: auto; scrollbar-width: thin; }
   .segments > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .38rem; min-height: 2.05rem; padding: .35rem .65rem; border: 1px solid transparent; border-radius: .44rem; background: transparent; color: var(--muted); font: inherit; font-size: .84rem; white-space: nowrap; }

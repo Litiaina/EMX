@@ -62,7 +62,7 @@ try {
         const sidebar = rect(node), nav = node.querySelector('.main-nav');
         const icons = [...nav.querySelectorAll('button > span > svg')];
         return {sidebar, expectedCenter: sidebar.x + (sidebar.width - parseFloat(getComputedStyle(node).borderRightWidth)) / 2,
-          logo: rect(node.querySelector('.sidebar-brand > img')), search: rect(node.querySelector('.sidebar-search-trigger > svg')),
+          logo: rect(node.querySelector('.sidebar-brand > img')), search: rect(node.querySelector('[aria-label="Search workspace"] svg')),
           icons: icons.map(rect), profile: rect(node.querySelector('.profile-button > span')), live: rect(node.querySelector('.live-state i')),
           navWidth: nav.clientWidth, navScrollWidth: nav.scrollWidth,
           footer: rect(node.querySelector('.sidebar-foot'))};
@@ -75,20 +75,17 @@ try {
       assert.ok(geometry.navScrollWidth <= geometry.navWidth + 1, 'Collapsed navigation has no clipped expanded-width rows');
       assert.ok(geometry.footer.bottom <= 901, 'Footer remains available with many modules');
       assert.ok(await sidebar.locator('.sidebar-brand img').evaluate(img => img.complete && img.naturalWidth > 0), 'Existing branding image is intact');
-      assert.equal(await sidebar.locator('.sidebar-search-field input').isVisible(), false, 'Collapsed search is hidden');
-      assert.equal(await sidebar.locator('.sidebar-search-field input').evaluate(input => {
-        input.focus();
-        return document.activeElement === input;
-      }), false, 'Hidden search field cannot receive focus');
-      await page.getByRole('button', {name: 'Expand navigation to search', exact: true}).click();
+      await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).click();
+      const field = page.getByRole('searchbox', {name: 'Search terms', exact: true});
+      await field.waitFor({state: 'visible'});
+      assert.ok(await field.evaluate(input => document.activeElement === input), 'Opening Search focuses its input');
+      await page.getByRole('button', {name: 'Open navigation', exact: true}).click();
       await settle();
-      await sidebar.locator('.sidebar-search-field input').waitFor({state: 'visible'});
-      assert.ok(await sidebar.locator('.sidebar-search-field input').evaluate(input => document.activeElement === input), 'Opening search focuses its input');
       const expanded = await sidebar.evaluate(node => {
         const nav = node.querySelector('.main-nav');
         const r = node.getBoundingClientRect();
         return {right: r.right, navWidth: nav.clientWidth, navScrollWidth: nav.scrollWidth,
-          children: [...node.querySelectorAll('.sidebar-brand > img,.sidebar-toggle,.sidebar-search-field,.main-nav button,.profile-button')].map(element => ({right: element.getBoundingClientRect().right}))};
+          children: [...node.querySelectorAll('.sidebar-brand > img,.sidebar-toggle,.main-nav button,.profile-button')].map(element => ({right: element.getBoundingClientRect().right}))};
       });
       assert.ok(expanded.navScrollWidth <= expanded.navWidth + 1, 'Expanded navigation has no horizontal clipping');
       assert.ok(expanded.children.every(child => child.right <= expanded.right - 1), 'Expanded controls fit inside the drawer');
@@ -111,7 +108,7 @@ try {
       await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).waitFor();
       assert.ok((await sidebar.boundingBox()).width <= width, 'Mobile drawer fits');
       const right = (await sidebar.boundingBox()).x + (await sidebar.boundingBox()).width;
-      assert.ok((await sidebar.locator('.sidebar-search-field').boundingBox()).x + (await sidebar.locator('.sidebar-search-field').boundingBox()).width <= right - 1, 'Mobile search fits');
+      assert.ok((await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).boundingBox()).x + (await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).boundingBox()).width <= right - 1, 'Mobile search fits');
       await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
       await settle();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No mobile page overflow');

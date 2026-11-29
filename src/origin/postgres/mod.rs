@@ -64,7 +64,8 @@ pub(crate) mod runtime;
 pub(crate) mod schema;
 #[cfg(test)]
 mod schema_tests;
-mod search;
+pub(crate) mod search;
+pub(crate) mod file_index;
 #[cfg(test)]
 mod seminar_tests;
 pub(crate) mod settings;
@@ -285,6 +286,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (29, include_str!("migrations/0029_record_search.sql")),
     (30, include_str!("migrations/0030_attachment_names.sql")),
     (31, include_str!("migrations/0031_record_imports.sql")),
+    (32, include_str!("migrations/0032_universal_search.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

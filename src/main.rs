@@ -418,6 +418,14 @@ async fn server(
         }
     });
 
+    let file_index = tokio::spawn({
+        let db = database.clone();
+        async move {
+            updates::wait_for_activation(managed).await;
+            origin::postgres::file_index::worker(db).await
+        }
+    });
+
     let application = Router::new()
         .merge(api_route())
         .layer(axum::Extension(database))
@@ -437,6 +445,8 @@ async fn server(
     let _ = native_cleanup.await;
     storage_health.abort();
     live_publication.abort();
+    file_index.abort();
+    let _ = file_index.await;
     let _ = live_publication.await;
     let _ = storage_health.await;
     notifications.abort();

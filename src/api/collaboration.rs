@@ -212,6 +212,7 @@ pub struct MessageQuery {
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ChannelSearchQuery {
+    pub message_uid: Option<String>,
     #[serde(default)]
     pub q: String,
     pub limit: Option<usize>,

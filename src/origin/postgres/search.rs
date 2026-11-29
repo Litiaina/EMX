@@ -318,12 +318,26 @@ impl Database {
         term: &str,
         limit: usize,
     ) -> Result<Value> {
-        self.require_ready()?;
         let term: String = term.trim().chars().take(200).collect();
+        self.require_ready()?;
         if term.chars().count() < 2 {
             return Ok(json!({"modules": [], "results": []}));
         }
+        let mut tx = self.search_transaction(claims).await?;
+        let (modules, results) = search_records_and_modules(
+            &mut tx,
+            claims,
+            &term,
+            [limit.min(8), limit.min(50)],
+            0,
+            WorkspaceSearchScope::All,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(json!({"modules": modules, "results": results}))
+    }
 
+    async fn search_transaction(&self, claims: &Claims) -> Result<Transaction<'static, Postgres>> {
         let mut tx = self.pool.begin().await?;
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
@@ -332,38 +346,193 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         read_actor(&mut tx, claims).await?;
+        Ok(tx)
+    }
+}
 
+async fn search_records_and_modules(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &Claims,
+    term: &str,
+    [module_limit, record_limit]: [usize; 2],
+    offset: usize,
+    scope: WorkspaceSearchScope,
+) -> Result<(Vec<Value>, Vec<Value>)> {
+    let modules = if !matches!(scope, WorkspaceSearchScope::Records) {
         let mut modules_query = actor_query(claims, None);
         modules_query
-            .push_bind(term.clone())
+            .push_bind(term.to_owned())
             .push("::text AS phrase)")
             .push(PERMITTED_MODULES)
             .push("SELECT jsonb_build_object('uid', m.uid, 'name', m.name, 'icon', m.icon, 'color', m.color) AS result FROM permitted_modules m CROSS JOIN search_actor actor WHERE m.name ILIKE ")
-            .push_bind(pattern(&term, "contains"))
+            .push_bind(pattern(term, "contains"))
             .push(" ESCAPE '!' ORDER BY (lower(m.name) = lower(actor.phrase)) DESC, starts_with(lower(m.name), lower(actor.phrase)) DESC, lower(m.name), m.uid LIMIT ")
-            .push_bind(limit.clamp(1, 8) as i64);
-        let modules = modules_query
-            .build()
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .map(|row| Ok(row.try_get::<Json<Value>, _>("result")?.0))
-            .collect::<Result<Vec<_>>>()?;
-
-        let scope = SearchScope::load(&mut tx, claims, None, &term, "contains").await?;
+            .push_bind(module_limit.clamp(1, 51) as i64)
+                .push(" OFFSET ")
+                .push_bind(offset as i64);
+        search_values(modules_query.build().fetch_all(&mut **tx).await?)?
+    } else {
+        vec![]
+    };
+    let results = if !matches!(scope, WorkspaceSearchScope::Modules) {
+        let scope = SearchScope::load(tx, claims, None, term, "contains").await?;
         let mut records_query = scope.query(claims, None);
         records_query
             .push(GLOBAL_RECORDS)
-            .push_bind(limit.clamp(1, 50) as i64)
+            .push_bind(record_limit.clamp(1, 51) as i64)
+            .push(" OFFSET ")
+            .push_bind(offset as i64)
             .push(GLOBAL_DETAILS);
-        let results = records_query
-            .build()
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .map(|row| Ok(row.try_get::<Json<Value>, _>("result")?.0))
-            .collect::<Result<Vec<_>>>()?;
+        search_values(records_query.build().fetch_all(&mut **tx).await?)?
+    } else {
+        vec![]
+    };
+    Ok((modules, results))
+}
+
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum WorkspaceSearchScope {
+    #[default]
+    All,
+    Modules,
+    Records,
+    Files,
+    Messages,
+}
+
+impl Database {
+    pub(crate) async fn search_workspace(
+        &self,
+        claims: &Claims,
+        term: &str,
+        limit: usize,
+        offset: usize,
+        scope: WorkspaceSearchScope,
+    ) -> Result<Value> {
+        use WorkspaceSearchScope::{All, Files, Messages, Modules, Records};
+        self.require_ready()?;
+        let term: String = term.trim().chars().take(200).collect();
+        let offset = if matches!(scope, All) {
+            0
+        } else {
+            offset.min(100_000)
+        };
+        let mut result = json!({
+            "modules": [], "results": [], "files": [], "messages": [],
+            "content_search": super::file_index::capabilities(),
+        });
+        if term.chars().count() < 2 {
+            return Ok(result);
+        }
+        let mut tx = self.search_transaction(claims).await?;
+        if matches!(scope, All | Modules | Records) {
+            let (modules, records) =
+                search_records_and_modules(&mut tx, claims, &term, [limit; 2], offset, scope)
+                    .await?;
+            result["modules"] = json!(modules);
+            result["results"] = json!(records);
+        }
+        let name_pattern = pattern(&term, "contains");
+        let limit = limit.clamp(1, 51) as i64;
+
+        if matches!(scope, All | Files) {
+            let sql = format!(
+                r#"
+                WITH request AS (SELECT plainto_tsquery('simple', $4) AS terms),
+                matching_sections AS (
+                    SELECT DISTINCT ON (s.object_uid) s.object_uid,s.position,s.label,
+                        ts_rank_cd(s.tokens,request.terms) AS relevance
+                    FROM mx_workspace.file_search_sections s CROSS JOIN request
+                    WHERE s.tokens @@ request.terms
+                    ORDER BY s.object_uid,relevance DESC,s.position
+                ), candidates AS (
+                    SELECT b.*, NULL::integer AS position,NULL::text AS label,NULL::real AS relevance
+                    FROM mx_workspace.browser_files b
+                    WHERE b.current_version AND b.source IN ('records','collaboration')
+                      AND b.file_name ILIKE $5 ESCAPE '!'
+                    UNION ALL
+                    SELECT b.*,NULL::integer,NULL::text,NULL::real
+                    FROM mx_workspace.drive_items item
+                    JOIN mx_workspace.browser_files b ON b.drive_uid=item.uid AND b.current_version
+                    WHERE item.name ILIKE $5 ESCAPE '!' AND item.trashed_at IS NULL
+                    UNION ALL
+                    SELECT b.*,hit.position,hit.label,hit.relevance
+                    FROM matching_sections hit JOIN mx_workspace.browser_files b ON b.object_uid=hit.object_uid
+                    WHERE b.current_version AND b.source IN ('records','drive','collaboration')
+                ), visible AS (
+                    SELECT DISTINCT ON (b.id) b.id,b.source,b.resource_uid,coalesce(item.name,b.file_name) AS file_name,b.created_at,b.object_uid,
+                        b.module_uid,b.record_uid,b.channel_uid,b.drive_uid,b.position,b.label,b.relevance,
+                        CASE WHEN lower(coalesce(item.name,b.file_name))=lower($4) THEN 0
+                             WHEN coalesce(item.name,b.file_name) ILIKE $5 ESCAPE '!' THEN 1 ELSE 2 END AS rank
+                    FROM candidates b
+                    LEFT JOIN mx_workspace.drive_items item ON item.uid=b.drive_uid
+                    WHERE {} AND (b.source<>'collaboration' OR EXISTS(
+                        SELECT FROM mx_workspace.channels channel WHERE channel.uid=b.channel_uid AND channel.archived_at IS NULL
+                    ))
+                    ORDER BY b.id,b.relevance DESC NULLS LAST
+                ), authorized AS MATERIALIZED (
+                    SELECT * FROM visible
+                    ORDER BY rank,relevance DESC NULLS LAST,created_at DESC,id LIMIT $6 OFFSET $7
+                )
+                SELECT jsonb_build_object(
+                    'uid', a.id, 'source', a.source, 'file_name',a.file_name,
+                    'module_uid',a.module_uid,'record_uid',a.record_uid,'channel_uid',a.channel_uid,
+                    'drive_uid',a.drive_uid,'message_uid',f.message_uid,
+                    'location',coalesce(m.name,c.name,'EMX Drive'),'section',a.label,
+                    'context',left(ts_headline('simple',s.body,request.terms,
+                        'StartSel=“, StopSel=”, MaxFragments=1, MinWords=10, MaxWords=24'),280)
+                ) AS result
+                FROM authorized a CROSS JOIN request
+                LEFT JOIN mx_workspace.file_search_sections s ON s.object_uid=a.object_uid AND s.position=a.position
+                LEFT JOIN mx_workspace.modules m ON m.uid=a.module_uid
+                LEFT JOIN mx_workspace.channels c ON c.uid=a.channel_uid
+                LEFT JOIN mx_workspace.message_files f ON a.source='collaboration' AND f.uid=a.resource_uid
+                ORDER BY a.rank,a.relevance DESC NULLS LAST,a.created_at DESC,a.id
+            "#,
+                super::file_browser::SCOPE
+            );
+            let rows = query(&sql)
+                .bind(&claims.uid)
+                .bind(claims.access_level)
+                .bind("accessible")
+                .bind(&term)
+                .bind(&name_pattern)
+                .bind(limit)
+                .bind(offset as i64)
+                .fetch_all(&mut *tx)
+                .await?;
+            result["files"] = json!(search_values(rows)?);
+        }
+        if matches!(scope, All | Messages) {
+            let rows = query(r#"
+                SELECT jsonb_build_object(
+                    'uid',m.uid,'channel_uid',c.uid,'channel_name',c.name,'sender_name',u.name,
+                    'context',substring(m.body FROM greatest(strpos(lower(m.body),lower($2))-60,1) FOR 240)
+                ) AS result
+                FROM mx_workspace.messages m
+                JOIN mx_workspace.channel_members member ON member.channel_uid=m.channel_uid AND member.user_uid=$1
+                JOIN mx_workspace.channels c ON c.uid=m.channel_uid
+                JOIN mx_workspace.users u ON u.uid=m.sender_uid
+                WHERE c.archived_at IS NULL AND m.deleted_at IS NULL AND m.event_kind IS NULL AND m.body ILIKE $3 ESCAPE '!'
+                ORDER BY (lower(m.body)=lower($2)) DESC,m.created_at DESC,m.uid LIMIT $4 OFFSET $5
+            "#)
+                .bind(&claims.uid)
+                .bind(&term)
+                .bind(&name_pattern)
+                .bind(limit)
+                .bind(offset as i64)
+                .fetch_all(&mut *tx)
+                .await?;
+            result["messages"] = json!(search_values(rows)?);
+        }
         tx.commit().await?;
-        Ok(json!({"modules": modules, "results": results}))
+        Ok(result)
     }
+}
+
+fn search_values(rows: Vec<sqlx_postgres::PgRow>) -> Result<Vec<Value>> {
+    rows.into_iter()
+        .map(|row| Ok(row.try_get::<Json<Value>, _>("result")?.0))
+        .collect()
 }

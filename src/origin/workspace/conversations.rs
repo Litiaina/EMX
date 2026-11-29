@@ -135,7 +135,7 @@ pub async fn search_channel(
     Query(q): Query<ChannelSearchQuery>,
 ) -> Response {
     response(
-        db.search_conversation(&claims, &uid, &q.q, q.limit.unwrap_or(50))
+        db.search_conversation(&claims, &uid, &q.q, q.limit.unwrap_or(50), q.message_uid.as_deref())
             .await,
     )
 }

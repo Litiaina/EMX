@@ -116,7 +116,7 @@ async fn access(
     Ok(a)
 }
 // No stored sender label or configured storage path is a permission grant.
-const SCOPE: &str = r#"
+pub(super) const SCOPE: &str = r#"
  ($3='accessible' OR b.owner_uid=$1)
  AND CASE b.source
  WHEN 'records' THEN EXISTS(

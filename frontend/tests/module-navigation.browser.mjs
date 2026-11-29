@@ -91,7 +91,7 @@ try {
     await dialog.getByRole('button',{name:'Open Department 099',exact:true}).click();await dialog.waitFor({state:'hidden'});
     await until(async()=>page.url().includes(`#module/${modules[99].uid}`),'A library card opens the intended module');
 
-    await page.getByRole('button',{name:'Expand navigation to search',exact:true}).click();
+    await page.getByRole('button',{name:'Open navigation',exact:true}).click();
     await trigger.click();const shortcuts=sidebar.getByRole('region',{name:'Module shortcuts',exact:true});await shortcuts.waitFor();
     assert.equal(await shortcuts.locator('.module-shortcut-list button').count(),12,'Expanded shortcuts stay bounded');
     await shortcuts.getByRole('searchbox',{name:'Filter module shortcuts',exact:true}).fill('Department 042');

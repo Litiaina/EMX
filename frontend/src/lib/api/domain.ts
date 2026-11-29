@@ -355,6 +355,29 @@ export interface GlobalSearchResult {
   icon: string; color: string; label: string; context: string;
 }
 
+export type WorkspaceSearchScope = 'all' | 'modules' | 'records' | 'files' | 'messages';
+
+export interface WorkspaceSearchFile {
+  uid: string;
+  source: 'records' | 'drive' | 'collaboration';
+  file_name: string;
+  module_uid: string | null; record_uid: string | null; drive_uid: string | null;
+  channel_uid: string | null; message_uid: string | null;
+  location: string; section: string | null; context: string | null;
+}
+
+export interface WorkspaceSearchMessage {
+  uid: string; channel_uid: string; channel_name: string; sender_name: string; context: string;
+}
+
+export interface WorkspaceSearchResponse {
+  modules: GlobalSearchModule[];
+  results: GlobalSearchResult[];
+  files: WorkspaceSearchFile[];
+  messages: WorkspaceSearchMessage[];
+  content_search: { pdf: boolean; pdf_ocr: boolean; image_ocr: boolean };
+}
+
 export interface MessageFile {
   uid: string; file_name: string; mime_type: string; size: number; created_at: number;
 }
