@@ -14,7 +14,7 @@ export function openRecordOffice(recordUid: string, attachmentUid: string, modul
 }
 export const canOpenOffice = (item: DriveItem) => item.kind === 'file' && !item.trashed_at && !!officeExtension(item.original_file_name || item.name);
 export const canEditOffice = (item: DriveItem) => canOpenOffice(item) && !['viewer','guest'].includes(item.permission) && !officePresentation(officeExtension(item.original_file_name || item.name));
-export function openOffice(item: DriveItem): boolean {
+export function openOffice(item: Pick<DriveItem, 'uid'>): boolean {
   rememberOfficeAppearance();
   // No bearer tokens or file contents in URLs. Same-origin sessionStorage is
   // copied to the new tab by the browser; COOP isolates it from the workspace.

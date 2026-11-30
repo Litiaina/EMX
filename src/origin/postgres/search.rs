@@ -461,7 +461,8 @@ impl Database {
                     FROM matching_sections hit JOIN mx_workspace.browser_files b ON b.object_uid=hit.object_uid
                     WHERE b.current_version AND b.source IN ('records','drive','collaboration')
                 ), visible AS (
-                    SELECT DISTINCT ON (b.id) b.id,b.source,b.resource_uid,coalesce(item.name,b.file_name) AS file_name,b.created_at,b.object_uid,
+                    SELECT DISTINCT ON (b.id) b.id,b.source,b.resource_uid,coalesce(item.name,b.file_name) AS file_name,
+                        b.file_name AS original_file_name,b.mime_type,b.created_at,b.object_uid,
                         b.module_uid,b.record_uid,b.channel_uid,b.drive_uid,b.position,b.label,b.relevance,
                         CASE WHEN lower(coalesce(item.name,b.file_name))=lower($4) THEN 0
                              WHEN coalesce(item.name,b.file_name) ILIKE $5 ESCAPE '!' THEN 1 ELSE 2 END AS rank
@@ -476,7 +477,8 @@ impl Database {
                     ORDER BY rank,relevance DESC NULLS LAST,created_at DESC,id LIMIT $6 OFFSET $7
                 )
                 SELECT jsonb_build_object(
-                    'uid', a.id, 'source', a.source, 'file_name',a.file_name,
+                    'uid', a.id, 'file_uid', a.resource_uid, 'source', a.source,
+                    'file_name', a.file_name, 'original_file_name', a.original_file_name, 'mime_type', a.mime_type,
                     'module_uid',a.module_uid,'record_uid',a.record_uid,'channel_uid',a.channel_uid,
                     'drive_uid',a.drive_uid,'message_uid',f.message_uid,
                     'location',coalesce(m.name,c.name,'EMX Drive'),'section',a.label,

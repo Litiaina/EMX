@@ -4,13 +4,14 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import FileText from '@lucide/svelte/icons/file-text';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
+  import MapPin from '@lucide/svelte/icons/map-pin';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import {focusDialog} from '../util/focusDialog';
   import {MediaRecovery, type MediaRecoveryState} from '../util/mediaRecovery';
 
-  let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal }: {
+  let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal, locationHref }: {
     fileName: string;
     load: (signal?: AbortSignal) => Promise<{ blob?: Blob; url?: string; fileName: string; mimeType: string }>;
     navigationItems?: { key: string; name: string; detail?: string }[];
@@ -22,6 +23,7 @@
     onClose: () => void;
     officeActions?: {open?:()=>void;download:()=>void;description?:string};
     onDownloadOriginal?:()=>void|Promise<void>;
+    locationHref?: string;
   } = $props();
 
   let stage = $state<'loading' | 'ready' | 'error' | 'office'>('loading');
@@ -246,6 +248,7 @@
       <div class="preview-heading">
         <h2 id="collaboration-preview-title">{fileName}</h2>
         <p class="muted preview-meta">{stage === 'office'?'Office document':stage === 'loading' ? status : previewMime}{stage === 'ready' && previewName !== fileName ? ` · generated preview: ${previewName}` : ''}</p>
+        {#if locationHref}<a class="preview-location" href={locationHref}><MapPin size={15}/> Go to location</a>{/if}
       </div>
       {#if hasNavigation}
         <div class="preview-navigation" role="toolbar" aria-label="Attachment navigation">
@@ -361,6 +364,7 @@
     margin-top: .25rem;
   }
   .preview-fallback-actions .button { max-width: 100%; white-space: normal; text-align: center; }
+  .preview-location { display: inline-flex; align-items: center; gap: .3rem; margin-top: .3rem; color: var(--primary-text); font-size: .85em; }
   .preview-media-notice{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding:.6rem .75rem;border:1px solid var(--line);border-radius:.5rem;font-size:.85rem;}
   .preview-media-notice span{flex:1;min-width:12rem;overflow-wrap:anywhere;}
   .preview-media-notice button{flex:none;}

@@ -8,16 +8,18 @@
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import MapPin from '@lucide/svelte/icons/map-pin';
+  import SearchFilePreview from './SearchFilePreview.svelte';
   import X from '@lucide/svelte/icons/x';
   import ModuleIcon from './ModuleIcon.svelte';
   import { searchWorkspace } from '../api/workspace';
-  import type { WorkspaceSearchResponse, WorkspaceSearchScope } from '../api/domain';
+  import type { WorkspaceSearchFile, WorkspaceSearchResponse, WorkspaceSearchScope } from '../api/domain';
   import type { Component } from 'svelte';
 
   type Category = Exclude<WorkspaceSearchScope, 'all'>;
   type Hit = {
     uid: string; title: string; location: string; href: string;
-    context?: string | null; moduleIcon?: string; color?: string;
+    context?: string | null; moduleIcon?: string; color?: string; file?: WorkspaceSearchFile;
   };
 
   const categories: {id: Category; label: string; icon: Component<{size?: number}>}[] = [
@@ -38,6 +40,7 @@
   let response = $state<WorkspaceSearchResponse>();
   let loading = $state(false);
   let error = $state('');
+  let preview = $state<{file: WorkspaceSearchFile; href: string}>();
 
   const limit = $derived(scope === 'all' ? previewSize : pageSize);
   const groups = $derived(makeGroups(response));
@@ -66,11 +69,11 @@
         context: r.context, moduleIcon: r.icon, color: r.color,
       })) ?? [],
       files: data?.files.map((f) => ({
-        uid: f.uid, title: f.file_name,
+        uid: f.uid, title: f.file_name, file: f,
         location: f.section ? `${f.location} / ${f.section}` : f.location,
         href: f.module_uid && f.record_uid
           ? recordLink(f.module_uid, f.record_uid, true)
-          : f.drive_uid ? `#drive?item=${encodeURIComponent(f.drive_uid)}`
+          : f.drive_uid ? `#drive?item=${encodeURIComponent(f.drive_uid)}&locate=1`
           : messageLink(f.channel_uid ?? '', f.message_uid),
         context: f.context,
       })) ?? [],
@@ -92,6 +95,7 @@
   }
 
   async function run() {
+    preview = undefined;
     controller?.abort();
     controller = undefined;
     error = '';
@@ -198,8 +202,8 @@
             <h2 id={`search-group-${group.id}`}>{group.label}</h2>
             <ul>
               {#each group.items.slice(0, limit) as item (item.uid)}
-                <li>
-                  <a class="hit" href={item.href}>
+                <li class:file-hit={!!item.file}>
+                  {#snippet hitContent()}
                     <span class="hit-icon" style:--result-accent={item.color ?? 'var(--primary-text)'} aria-hidden="true">
                       {#if item.moduleIcon}<ModuleIcon name={item.moduleIcon} size={20}/>{:else}<group.icon size={20}/>{/if}
                     </span>
@@ -208,8 +212,19 @@
                       <strong>{item.title}</strong>
                       {#if item.context}<span class="snippet">{item.context}</span>{/if}
                     </span>
-                    <span class="hit-arrow" aria-hidden="true"><ArrowUpRight size={16}/></span>
-                  </a>
+                  {/snippet}
+                  {#if item.file}
+                    {@const file = item.file}
+                    <button class="hit file-open" type="button" aria-label={`Open ${item.title}`} onclick={() => preview = {file, href: item.href}}>
+                      {@render hitContent()}
+                    </button>
+                    <a class="file-location" href={item.href} aria-label={`Go to location of ${item.title}`}><MapPin size={15}/> Go to location</a>
+                  {:else}
+                    <a class="hit" href={item.href}>
+                      {@render hitContent()}
+                      <span class="hit-arrow" aria-hidden="true"><ArrowUpRight size={16}/></span>
+                    </a>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -229,6 +244,8 @@
     </div>
   {/if}
 </section>
+
+{#if preview}<SearchFilePreview file={preview.file} locationHref={preview.href} onClose={() => preview = undefined}/>{/if}
 
 <style>
   .search-page { width: min(100%, 58rem); margin: 0 auto; padding: clamp(1.1rem, 4vh, 2.5rem) clamp(.2rem, 2vw, 1rem) 3rem; color: var(--text); }
@@ -262,6 +279,10 @@
   ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--control-radius, .6rem); overflow: hidden; }
   li + li { border-top: 1px solid var(--line); }
   .hit { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .8rem; padding: .85rem; color: var(--text); background: var(--surface); transition: background-color 140ms ease; }
+  .file-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; background: var(--surface); }
+  .file-open { border: 0; text-align: left; cursor: pointer; grid-template-columns: auto minmax(0, 1fr); }
+  .file-location { display: inline-flex; align-items: center; gap: .3rem; margin: .7rem .85rem .5rem .25rem; padding: .35rem .45rem; color: var(--primary-text); }
+  .file-location:hover { text-decoration: underline; background: var(--surface-2); }
   .hit:hover, .hit:focus-visible { background: var(--surface-2); }
   .hit:focus-visible { outline-offset: -3px; }
   .hit-icon { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: .55rem; color: var(--result-accent); background: color-mix(in srgb, var(--result-accent) 10%, var(--surface)); }
@@ -279,6 +300,8 @@
     nav a :global(svg) { display: none; }
     .search-field { gap: .4rem; padding-inline: .5rem; }
     .hit { gap: .55rem; padding: .65rem; }
+    .file-hit { grid-template-columns: minmax(0, 1fr); }
+    .file-location { justify-self: start; margin: 0 .65rem .45rem; }
   }
   @media (prefers-reduced-motion: reduce) { .hit { transition: none; } }
 </style>

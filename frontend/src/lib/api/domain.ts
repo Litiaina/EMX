@@ -358,9 +358,9 @@ export interface GlobalSearchResult {
 export type WorkspaceSearchScope = 'all' | 'modules' | 'records' | 'files' | 'messages';
 
 export interface WorkspaceSearchFile {
-  uid: string;
+  uid: string; file_uid: string;
   source: 'records' | 'drive' | 'collaboration';
-  file_name: string;
+  file_name: string; original_file_name: string; mime_type: string;
   module_uid: string | null; record_uid: string | null; drive_uid: string | null;
   channel_uid: string | null; message_uid: string | null;
   location: string; section: string | null; context: string | null;

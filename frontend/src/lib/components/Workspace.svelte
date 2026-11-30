@@ -103,6 +103,7 @@
   let linkedChannelUid = $state('');
   let linkedMessageUid = $state('');
   let linkedDriveItemUid = $state('');
+  let linkedDriveLocate = $state(false);
   let lastRecordEvent = $state<LiveMessage | null>(null);
   let lastCollaborationEvent = $state<LiveMessage | null>(null);
   let callEvents = $state<LiveMessage[]>([]);
@@ -205,12 +206,15 @@
       const raw = location.hash.replace(/^#\/?/, '');
       linkedChannelUid = raw.split('?')[0] === 'collaboration' ? new URLSearchParams(raw.split('?')[1] || '').get('channel') || '' : '';
       linkedMessageUid = linkedChannelUid ? new URLSearchParams(queryText || '').get('message') || '' : '';
-      linkedDriveItemUid = raw.split('?')[0] === 'drive' ? new URLSearchParams(raw.split('?')[1] || '').get('item') || '' : '';
+      const params = new URLSearchParams(queryText);
+      linkedDriveItemUid = page === 'drive' ? params.get('item') || '' : '';
+      linkedDriveLocate = !!linkedDriveItemUid && params.get('locate') === '1';
       return;
     }
     linkedChannelUid = '';
     linkedMessageUid = '';
     linkedDriveItemUid = '';
+    linkedDriveLocate = false;
     const uid = decodeURIComponent(match[1]);
     if (!modules.length || modules.some((module) => module.uid === uid)) selectedModuleUid = uid;
     const query = location.hash.split('?')[1] || '';
@@ -564,11 +568,13 @@
   }
   function dismissLinkedDriveItem() {
     linkedDriveItemUid = '';
+    linkedDriveLocate = false;
     const [route, query = ''] = location.hash.split('?');
     if (route.replace(/^#\/?/, '') !== 'drive') return;
     const parameters = new URLSearchParams(query);
     if (!parameters.has('item')) return;
     parameters.delete('item');
+    parameters.delete('locate');
     const remaining = parameters.toString();
     // Dismissing a preview must also dismiss its URL intent, so refresh/live
     // reconnect/back-forward cannot resurrect an explicitly closed video.
@@ -764,7 +770,7 @@
       {/if}
     </section>
     {:else if view === 'collaboration'}<CollaborationView {session} openChannelUid={linkedChannelUid} openMessageUid={linkedMessageUid} revision={collaborationRevision} connected={live} liveEvent={lastCollaborationEvent} {callEvents} activeCalls={ongoingCalls} activeCallChannelUid={activeCall?.channelUid || ''} onStartCall={startCollaborationCall} onChannelChanged={setActiveCollaborationChannel} />
-    {:else if view === 'drive'}<DriveView accountUid={session.uid} revision={dashboardRevision} uploads={driveUploads} itemUid={linkedDriveItemUid} onDismissLinkedItem={dismissLinkedDriveItem} />
+    {:else if view === 'drive'}<DriveView accountUid={session.uid} revision={dashboardRevision} uploads={driveUploads} itemUid={linkedDriveItemUid} locateItem={linkedDriveLocate} onDismissLinkedItem={dismissLinkedDriveItem} />
     {:else if view === 'files'}<WorkspaceFiles isAdmin={session.access_level===0} revision={filesRevision}/>
     {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} onFilesAccessChanged={() => { filesRevision++; void refreshFilesAccess(); }} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
     {:else}<AccountSecurity {session} {onSessionChanged} {onSessionEnded} />{/if}

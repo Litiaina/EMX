@@ -2,7 +2,7 @@
 
 Open **Search** from the EMX sidebar, or press **Ctrl+K** (**Command+K** on Mac). Enter a name, record reference, or words you remember from a message or document. **All** shows the best matches in each category. Open **Modules**, **Records**, **Files**, or **Messages** to browse more results in that category.
 
-For example, searching for `data 201` can find those words in an attached scan even when its filename is `scan.pdf`. File results include a text excerpt and, where available, the PDF page, spreadsheet sheet and row, or slide number. Select a result to go to the source in EMX.
+For example, searching for `data 201` can find those words in an attached scan even when its filename is `scan.pdf`. File results include a text excerpt and, where available, the PDF page, spreadsheet sheet and row, or slide number. Select a filename to open it over Search. Closing the preview keeps your query and results in place. Office documents can open in their own tab. Choose **Go to location** to reach the attachment in its record or conversation, or to find the file in Drive.
 
 EMX applies current module, field, record, Drive sharing, and conversation permissions before showing results or excerpts. Search covers active records, current Drive versions, and accessible conversation messages and files.
 

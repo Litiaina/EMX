@@ -62,10 +62,10 @@ function pdf(jpeg) {
   return Buffer.concat([bytes, Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offsets.map(offset =>
     `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${bytes.length}\n%%EOF\n`)]);
 }
-async function putInDrive(fileName, mime, bytes) {
+async function putInDrive(fileName, mime, bytes, parent_uid) {
   const uid = randomUUID();
   const root = '/mx/v1/drive/uploads';
-  await post(root, 'admin', {operation_uid: uid, file_name: fileName, mime_type: mime, size: bytes.length, last_modified: 1}, 200);
+  await post(root, 'admin', {operation_uid: uid, file_name: fileName, mime_type: mime, size: bytes.length, last_modified: 1, parent_uid}, 200);
   const part = await api.put(`${root}/${uid}/parts/0`, {
     headers: {Authorization: 'Bearer ' + accounts.admin.access_token, 'Content-Type': 'application/octet-stream'}, data: bytes,
   });
@@ -120,8 +120,11 @@ try {
   }, 201);
   assert.equal(uploaded.attachments.length, 1);
 
-  const image = await putInDrive('snap.png', 'image/png', Buffer.from(png, 'base64'));
-  await post(`/mx/v1/drive/items/${image.uid}/sharing`, 'admin', {user_uid: accounts.staff.uid, role: 'viewer'}, 200);
+  const folder = await post('/mx/v1/drive/folders', 'admin', {
+    name: 'Shared search fixtures', operation_uid: randomUUID(),
+  }, 200);
+  const image = await putInDrive('snap.png', 'image/png', Buffer.from(png, 'base64'), folder.uid);
+  await post(`/mx/v1/drive/items/${folder.uid}/sharing`, 'admin', {user_uid: accounts.staff.uid, role: 'viewer'}, 200);
   await putInDrive('analysis.pdf', 'application/pdf', pdf());
   await putInDrive('correspondence.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', officeFixture('.docx'));
   await putInDrive('worksheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', officeFixture('.xlsx'));
@@ -136,7 +139,9 @@ try {
     },
   }, 201);
 
-  assert.equal((await waitForFile('data 201', 'admin', 'audit.pdf')).section, 'Page 1');
+  const audit = await waitForFile('data 201', 'admin', 'audit.pdf');
+  assert.equal(audit.section, 'Page 1');
+  assert.equal(audit.file_uid, uploaded.attachments[0].uid);
   assert.equal((await waitForFile('data 201', 'staff', 'snap.png')).section, 'Image text');
   assert.equal((await waitForFile('typed forecast', 'admin', 'analysis.pdf')).section, 'Page 1');
   assert.equal((await waitForFile('original document', 'admin', 'correspondence.docx')).section, 'Document');
@@ -173,7 +178,7 @@ try {
       const input = page.getByRole('searchbox', {name: 'Search terms'});
       await input.fill('data 201');
       await input.press('Enter');
-      const scanResult = page.getByRole('link', {name: /snap\.png/});
+      const scanResult = page.getByRole('button', {name: 'Open snap.png', exact: true});
       await scanResult.waitFor();
       await page.reload();
       await scanResult.waitFor();
@@ -181,10 +186,34 @@ try {
       await page.screenshot({path: join(directory, `results-${engine}.png`)});
       await page.getByRole('navigation', {name: 'Search categories'}).getByRole('link', {name: 'Files', exact: true}).click();
       await scanResult.waitFor();
-      await scanResult.click();
-      await page.getByRole('dialog', {name: /snap\.png/}).waitFor();
+      const resultsUrl = page.url();
+      const imagePreview = page.getByRole('dialog', {name: 'snap.png', exact: true});
+      await scanResult.press('Enter');
+      await imagePreview.getByRole('img', {name: 'snap.png'}).waitFor();
+      await imagePreview.getByRole('img', {name: 'snap.png'}).evaluate(img => img.decode());
+      assert.equal(page.url(), resultsUrl);
+      await page.keyboard.press('Escape');
+      await imagePreview.waitFor({state: 'hidden'});
+      assert.equal(await scanResult.evaluate(el => el === document.activeElement), true);
+      assert.equal(page.url(), resultsUrl);
+      assert.equal(await input.inputValue(), 'data 201');
+
+      const chatPreview = page.getByRole('dialog', {name: 'notes.txt', exact: true});
+      await page.getByRole('button', {name: 'Open notes.txt', exact: true}).click();
+      await chatPreview.getByText('Reconcile data 201 ledger using the signed schedule.').waitFor();
+      assert.equal(page.url(), resultsUrl);
+      await chatPreview.getByRole('link', {name: 'Go to location', exact: true}).click();
+      await page.locator(`[data-message-uid="${message.uid}"]`).waitFor();
       await page.goBack();
       await scanResult.waitFor();
+
+      await page.getByRole('link', {name: 'Go to location of snap.png', exact: true}).click();
+      await page.getByRole('button', {name: 'Shared search fixtures', exact: true}).waitFor();
+      await page.locator(`[data-drive-uid="${image.uid}"][aria-selected="true"]`).waitFor();
+      assert.equal(await imagePreview.count(), 0);
+      await page.goBack();
+      await scanResult.waitFor();
+      assert.equal(page.url(), resultsUrl);
       await page.getByRole('navigation', {name: 'Search categories'}).getByRole('link', {name: 'Messages', exact: true}).click();
       const messageResult = page.getByRole('link', {name: /Please review Data 201 Ledger/});
       await messageResult.click();
@@ -195,6 +224,28 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       assert.deepEqual(errors, []);
       await page.close();
+
+      const adminPage = await instance.newPage({ignoreHTTPSErrors: true, viewport: {width: 1365, height: 900}});
+      await adminPage.goto(origin.href);
+      await adminPage.getByLabel('Email', {exact: true}).fill(email('admin'));
+      await adminPage.getByLabel('Password', {exact: true}).fill(password);
+      await adminPage.getByRole('button', {name: 'Sign in', exact: true}).click();
+      await adminPage.getByRole('button', {name: 'Search workspace'}).click();
+      const adminInput = adminPage.getByRole('searchbox', {name: 'Search terms'});
+      await adminInput.fill('audit.pdf');
+      await adminInput.press('Enter');
+      await adminPage.getByRole('button', {name: 'Open audit.pdf', exact: true}).click();
+      const pdfPreview = adminPage.getByRole('dialog', {name: 'audit.pdf', exact: true});
+      await pdfPreview.getByTitle('Preview of audit.pdf').waitFor();
+      assert.match(new URL(adminPage.url()).hash, /^#search\?/);
+      await pdfPreview.getByRole('button', {name: 'Close preview', exact: true}).click();
+      await adminInput.fill('correspondence.docx');
+      await adminInput.press('Enter');
+      await adminPage.getByRole('button', {name: 'Open correspondence.docx', exact: true}).click();
+      const officePreview = adminPage.getByRole('dialog', {name: 'correspondence.docx', exact: true});
+      await officePreview.getByRole('button', {name: 'Open in EMX Office', exact: true}).waitFor();
+      assert.match(new URL(adminPage.url()).hash, /^#search\?/);
+      await adminPage.close();
     } finally {
       if (engine !== 'chromium') await instance.close();
     }

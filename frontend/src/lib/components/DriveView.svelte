@@ -40,7 +40,7 @@
   import { droppedFiles, selection, intersects, isEditing, activityLabel, type UploadEntry } from '../drive/fileManager';
   import { driveMenu } from '../drive/contextMenu';
   import { canOpenOffice, canEditOffice, openOffice } from '../office/launch';
-  let { accountUid, revision = 0, uploads, itemUid = '', onDismissLinkedItem = () => {} }: { accountUid: string; revision?: number; uploads: DriveUploads; itemUid?: string; onDismissLinkedItem?: () => void } = $props();
+  let { accountUid, revision = 0, uploads, itemUid = '', locateItem = false, onDismissLinkedItem = () => {} }: { accountUid: string; revision?: number; uploads: DriveUploads; itemUid?: string; locateItem?: boolean; onDismissLinkedItem?: () => void } = $props();
   let sharingNotice = $state(''); let sharingChannel = $state(''); let linkedGeneration = 0; let linkedController: AbortController | undefined;
   const tabs: { id: DriveTab; label: string }[] = [{ id: 'mine', label: 'My Drive' }, { id: 'shared', label: 'Shared with me' }, { id: 'recent', label: 'Recent' }, { id: 'starred', label: 'Starred' }, { id: 'trash', label: 'Trash' }];
   let tab = $state<DriveTab>('mine'); let parent = $state<string | null>(null); let query = $state(''); let offset = $state(0); let grid = $state(false); let page = $state<DrivePage | null>(null); let busy = $state(false); let error = $state(''); let notice = $state(''); let loading = $state(false); let mounted = false; let generation = 0;
@@ -62,17 +62,36 @@
   onDestroy(() => { mounted = false; ++generation; ++linkedGeneration; linkedController?.abort(); endMarquee?.(); });
   $effect(() => { void revision; void uploads.revision; if (mounted) untrack(() => { void load(true); if (dialog === 'history' && selected) void uploaded(selected); }); });
   $effect(() => {
-    const uid = itemUid, request = ++linkedGeneration, controller = new AbortController();
+    const uid = itemUid, locate = locateItem, request = ++linkedGeneration, controller = new AbortController();
     linkedController = controller;
-    untrack(() => { if (uid) void openLinkedItem(uid, request, controller.signal); });
+    untrack(() => { if (uid) void openLinkedItem(uid, locate, request, controller.signal); });
     return () => { controller.abort(); if (linkedController === controller) linkedController = undefined; };
   });
-  async function openLinkedItem(uid:string, request:number, signal:AbortSignal) {
-    try { const item=await driveItem(uid,signal); if(!mounted || signal.aborted || request!==linkedGeneration || itemUid!==uid) return;
-      preview=null; previewVersion=undefined;
-      if(item.kind==='folder') navigate(item.uid,item.permission==='owner'?'mine':'shared',true);
-      else { navigate(item.permission==='owner'?item.parent_uid:null,item.permission==='owner'?'mine':'shared',true); preview=item; }
-    } catch(reason) { if(mounted && !signal.aborted && request===linkedGeneration && itemUid===uid) error=reason instanceof Error?reason.message:'This shared item is no longer available.'; }
+  async function openLinkedItem(uid: string, locate: boolean, request: number, signal: AbortSignal) {
+    const current = () => mounted && !signal.aborted && request === linkedGeneration && itemUid === uid;
+    try {
+      const item = await driveItem(uid, signal);
+      if (!current()) return;
+      const view = item.permission === 'owner' ? 'mine' : 'shared';
+      if (item.kind === 'folder') {
+        preview = null; previewVersion = undefined;
+        navigate(item.uid, view, true);
+        return;
+      }
+      let folder = item.permission === 'owner' ? item.parent_uid : null;
+      if (locate && view === 'shared' && item.parent_uid) {
+        try { folder = (await driveItem(item.parent_uid, signal)).uid; }
+        catch (reason) {
+          if (!(reason instanceof ApiError && [403, 404].includes(reason.status))) throw reason;
+        }
+      }
+      if (!current()) return;
+      preview = null; previewVersion = undefined;
+      navigate(folder, view, true, locate ? item : undefined);
+      if (!locate) preview = item;
+    } catch (reason) {
+      if (current()) error = reason instanceof Error ? reason.message : 'This shared item is no longer available.';
+    }
   }
   function dismissLinkedItem() {
     ++linkedGeneration; linkedController?.abort();
@@ -94,7 +113,12 @@
     catch (reason) { if(token===generation){if(parent&&reason instanceof ApiError&&[403,404].includes(reason.status)){parent=null;offset=0;query='';page=null;chosen=new Set();anchor=null;menu=null;notice='This folder is no longer available. Returned to '+(tab==='shared'?'Shared with me.':'My Drive.');void load();}else if(!quiet)error=reason instanceof Error?reason.message:'Could not load Drive.';} }
     finally { if (token === generation) loading = false; }
   }
-  function navigate(uid: string | null, next = tab, fromLink = false) { if (!fromLink) closePreview(); parent = uid; tab = next; query = ''; offset = 0; error = ''; chosen = new Set(); anchor = null; menu = null; void load(); }
+  function navigate(uid: string | null, next = tab, fromLink = false, locate?: DriveItem) {
+    if (!fromLink) closePreview();
+    parent = uid; tab = next; query = locate?.name || ''; offset = 0; error = '';
+    chosen = locate ? new Set([locate.uid]) : new Set(); anchor = locate?.uid || null;
+    menu = null; void load();
+  }
   function pageTo(next:number){closePreview();offset=next;chosen=new Set();anchor=null;menu=null;void load();fileArea?.scrollTo({top:0});}
   function open(item: DriveItem) { if (tab === 'trash') return; if (item.kind === 'folder') navigate(item.uid, item.permission === 'owner' ? 'mine' : 'shared'); else { closePreview(); if(canOpenOffice(item))launchOffice(item);else preview = item; } }
   function launchOffice(item: DriveItem) { sessionStorage.setItem('mx_office_theme',document.documentElement.dataset.theme || 'light'); if(!openOffice(item)) error='The browser blocked the editor tab. Allow popups for EMX and try again.'; }

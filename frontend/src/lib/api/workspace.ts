@@ -91,13 +91,13 @@ export async function download(path: string, fallbackName: string) {
   URL.revokeObjectURL(url);
 }
 
-export async function previewAttachment(recordUid: string, attachmentUid: string, fileName = '', mimeType = '') {
+export async function previewAttachment(recordUid: string, attachmentUid: string, fileName = '', mimeType = '', signal?: AbortSignal) {
   const path = `/mx/v1/records/${encodeURIComponent(recordUid)}/attachments/${encodeURIComponent(attachmentUid)}/preview`;
   if (!/\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(fileName)) {
-    const ticket = await issueRecordAttachmentPreviewTicket(recordUid, attachmentUid);
+    const ticket = await issueRecordAttachmentPreviewTicket(recordUid, attachmentUid, signal);
     return { url: ticket.url, fileName: ticket.file_name || fileName, mimeType: ticket.mime_type || mimeType || 'application/octet-stream' };
   }
-  const { blob, headers } = await apiFile(path);
+  const { blob, headers } = await apiFile(path, {signal});
   const disposition = headers.get('content-disposition') || '';
   return {
     blob,
@@ -229,8 +229,8 @@ export const uploadMessageFile = (messageUid: string, file: File, onProgress?: (
   const body = new FormData(); body.append('operation_uid', operation); body.append('file', file);
   return apiUpload<{ file: unknown }>(`/mx/v1/collaboration/messages/${encodeURIComponent(messageUid)}/files`, body, onProgress);
 };
-export async function previewMessageFile(fileUid: string) {
-  const { blob, headers } = await apiFile(`/mx/v1/collaboration/files/${encodeURIComponent(fileUid)}/preview`);
+export async function previewMessageFile(fileUid: string, signal?: AbortSignal) {
+  const { blob, headers } = await apiFile(`/mx/v1/collaboration/files/${encodeURIComponent(fileUid)}/preview`, {signal});
   const disposition = headers.get('content-disposition') || '';
   return {
     blob,
@@ -244,11 +244,11 @@ export const issueMessageFilePreviewTicket = (fileUid: string, signal?: AbortSig
     { method: 'POST', signal }
   );
 
-export async function prepareMessageFilePreview(fileUid: string, fileName: string) {
+export async function prepareMessageFilePreview(fileUid: string, fileName: string, signal?: AbortSignal) {
   if (/\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(fileName)) {
-    return previewMessageFile(fileUid);
+    return previewMessageFile(fileUid, signal);
   }
-  const ticket = await issueMessageFilePreviewTicket(fileUid);
+  const ticket = await issueMessageFilePreviewTicket(fileUid, signal);
   return {
     url: ticket.url,
     fileName: ticket.file_name || fileName,

@@ -41,8 +41,8 @@ export const driveLink = (uid: string, expires_at: number | null) => apiJson<{ u
 export const driveRevokeLink = (uid: string, link: string) => apiJson(`${root}/items/${uid}/links/${link}`, { method: 'DELETE', retrySafe: true });
 export const driveHistory = (uid: string) => apiJson<DriveHistory>(`${root}/items/${uid}/history`);
 export const driveRestoreVersion = (item: DriveItem, version_uid: string, operation_uid: string = crypto.randomUUID()) => apiJson<DriveItem>(`${root}/items/${item.uid}/restore-version`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_revision:item.revision,version_uid,operation_uid}),retrySafe:true});
-export async function drivePreview(item: DriveItem, version_uid?: string) {
-  const ticket = await apiJson<{ url: string; mime_type: string; original_file_name: string }>(`${root}/items/${item.uid}/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version_uid }) });
+export async function drivePreview(item: Pick<DriveItem, 'uid' | 'name'>, version_uid?: string, signal?: AbortSignal) {
+  const ticket = await apiJson<{ url: string; mime_type: string; original_file_name: string }>(`${root}/items/${encodeURIComponent(item.uid)}/ticket`, { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version_uid }) });
   const office = /\.(docx?|docm|rtf|xlsx?|xlsm|pptx?|pptm|odt|ods|odp)$/i.test(ticket.original_file_name);
   return { url: `${ticket.url}${office ? '?office=true' : ''}`, fileName: office ? `${item.name}.pdf` : item.name, mimeType: office ? 'application/pdf' : ticket.mime_type };
 }
@@ -50,9 +50,9 @@ export async function driveFile(item: DriveItem, version_uid?: string): Promise<
   const result = await apiFile(`${root}/items/${item.uid}/download${version_uid ? `?version_uid=${encodeURIComponent(version_uid)}` : ''}`);
   return new File([result.blob], item.name, { type: result.blob.type || item.mime_type });
 }
-export async function driveDownload(item: DriveItem, version_uid?: string) {
+export async function driveDownload(item: Pick<DriveItem, 'uid' | 'name'>, version_uid?: string) {
   // Use a short-lived ACL-checked ticket so native download can stream instead of buffering the entire file.
-  const ticket = await apiJson<{ url: string }>(`${root}/items/${item.uid}/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version_uid }) });
+  const ticket = await apiJson<{ url: string }>(`${root}/items/${encodeURIComponent(item.uid)}/ticket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version_uid }) });
   const link = document.createElement('a'); link.href = `${ticket.url}?download=true`; link.download = item.name; link.rel = 'noreferrer'; link.click();
 }
 
