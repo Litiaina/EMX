@@ -202,28 +202,24 @@
             <h2 id={`search-group-${group.id}`}>{group.label}</h2>
             <ul>
               {#each group.items.slice(0, limit) as item (item.uid)}
-                <li class:file-hit={!!item.file}>
-                  {#snippet hitContent()}
-                    <span class="hit-icon" style:--result-accent={item.color ?? 'var(--primary-text)'} aria-hidden="true">
-                      {#if item.moduleIcon}<ModuleIcon name={item.moduleIcon} size={20}/>{:else}<group.icon size={20}/>{/if}
-                    </span>
-                    <span class="hit-details">
-                      <small>{item.location}</small>
-                      <strong>{item.title}</strong>
-                      {#if item.context}<span class="snippet">{item.context}</span>{/if}
-                    </span>
-                  {/snippet}
+                <li class="result-row">
+                  <span class="result-icon" style:--result-accent={item.color ?? 'var(--muted)'} aria-hidden="true">
+                    {#if item.moduleIcon}<ModuleIcon name={item.moduleIcon} size={18}/>{:else}<group.icon size={18}/>{/if}
+                  </span>
+                  <div class="result-details">
+                    <small class="result-source">{item.location}</small>
+                    {#if item.file}
+                      {@const file = item.file}
+                      <button class="result-title" type="button" aria-label={`Open ${item.title}`} onclick={() => preview = {file, href: item.href}}>
+                        {item.title}
+                      </button>
+                    {:else}
+                      <a class="result-title" href={item.href}>{item.title}<ArrowUpRight size={14} aria-hidden="true"/></a>
+                    {/if}
+                    {#if item.context}<p class="snippet">{item.context}</p>{/if}
+                  </div>
                   {#if item.file}
-                    {@const file = item.file}
-                    <button class="hit file-open" type="button" aria-label={`Open ${item.title}`} onclick={() => preview = {file, href: item.href}}>
-                      {@render hitContent()}
-                    </button>
-                    <a class="file-location" href={item.href} aria-label={`Go to location of ${item.title}`}><MapPin size={15}/> Go to location</a>
-                  {:else}
-                    <a class="hit" href={item.href}>
-                      {@render hitContent()}
-                      <span class="hit-arrow" aria-hidden="true"><ArrowUpRight size={16}/></span>
-                    </a>
+                    <a class="file-location" href={item.href} aria-label={`Go to location of ${item.title}`}><MapPin size={14} aria-hidden="true"/> Go to location</a>
                   {/if}
                 </li>
               {/each}
@@ -248,7 +244,7 @@
 {#if preview}<SearchFilePreview file={preview.file} locationHref={preview.href} onClose={() => preview = undefined}/>{/if}
 
 <style>
-  .search-page { width: min(100%, 58rem); margin: 0 auto; padding: clamp(1.1rem, 4vh, 2.5rem) clamp(.2rem, 2vw, 1rem) 3rem; color: var(--text); }
+  .search-page { width: min(100%, 54rem); margin: 0 auto; padding: clamp(1.1rem, 4vh, 2.5rem) clamp(.2rem, 2vw, 1rem) 3rem; color: var(--text); }
   .search-page.landing { padding-top: clamp(2.5rem, 15vh, 9rem); }
   header { display: grid; gap: .7rem; }
   .landing header { text-align: center; }
@@ -258,7 +254,7 @@
   form { display: flex; gap: .55rem; align-items: stretch; margin-top: .35rem; }
   form > .button { min-height: 3.3rem; padding-inline: clamp(.75rem, 3vw, 1.25rem); }
   .search-field { display: flex; flex: 1; min-width: 0; gap: .65rem; align-items: center; padding: 0 .85rem; color: var(--muted); border: 1px solid var(--line); background: var(--surface); border-radius: var(--control-radius, .6rem); }
-  .search-field:focus-within { border-color: var(--primary-text); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-text) 23%, transparent); }
+  .search-field:focus-within { border-color: var(--primary-text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text) 28%, transparent); }
   .search-field > span, .clear { display: grid; place-items: center; flex: none; }
   .search-field input, .search-field input:focus { min-width: 0; width: 100%; padding: .65rem 0; border: 0; background: transparent; box-shadow: none; outline: none; font-size: calc(1rem * var(--font-scale, 1)); color: var(--text); }
   input::-webkit-search-cancel-button { appearance: none; }
@@ -275,22 +271,65 @@
   .feedback { display: grid; gap: .65rem; justify-items: start; padding: .95rem 0; overflow-wrap: anywhere; }
   .empty { padding-block: 1.6rem; }
   h2 { margin: 0; font-size: calc(1rem * var(--font-scale, 1)); }
-  .result-group { display: grid; gap: .45rem; }
-  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--control-radius, .6rem); overflow: hidden; }
-  li + li { border-top: 1px solid var(--line); }
-  .hit { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .8rem; padding: .85rem; color: var(--text); background: var(--surface); transition: background-color 140ms ease; }
-  .file-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; background: var(--surface); }
-  .file-open { border: 0; text-align: left; cursor: pointer; grid-template-columns: auto minmax(0, 1fr); }
-  .file-location { display: inline-flex; align-items: center; gap: .3rem; margin: .7rem .85rem .5rem .25rem; padding: .35rem .45rem; color: var(--primary-text); }
-  .file-location:hover { text-decoration: underline; background: var(--surface-2); }
-  .hit:hover, .hit:focus-visible { background: var(--surface-2); }
-  .hit:focus-visible { outline-offset: -3px; }
-  .hit-icon { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: .55rem; color: var(--result-accent); background: color-mix(in srgb, var(--result-accent) 10%, var(--surface)); }
-  .hit-details { display: grid; gap: .13rem; min-width: 0; overflow-wrap: anywhere; }
-  .hit-details small, .snippet, .hit-arrow { color: var(--muted); }
-  .hit-details strong { font-size: calc(1.04rem * var(--font-scale, 1)); }
-  .hit:hover strong { color: var(--primary-text); text-decoration: underline; }
-  .hit-arrow { padding-top: .25rem; }
+  .result-group { display: grid; gap: .2rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .result-row {
+    display: grid;
+    grid-template-columns: 1.3rem minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: .8rem;
+    padding: .9rem .15rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  }
+  .result-icon { display: grid; justify-items: center; padding-top: .12rem; color: var(--result-accent); }
+  .result-details { display: grid; gap: .16rem; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+  .result-source { color: var(--muted); font-size: .83em; }
+  .result-title {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: .2rem;
+    color: var(--text);
+    background: transparent;
+    font-size: calc(1.04rem * var(--font-scale, 1));
+    font-weight: 650;
+    text-align: start;
+    overflow-wrap: anywhere;
+    text-underline-offset: .17em;
+    transition: color var(--motion-fast, 140ms);
+  }
+  .result-title :global(svg) { flex: none; color: var(--muted); }
+  .result-title:is(:hover, :focus-visible) { color: var(--primary-text); text-decoration: underline; }
+  .result-title:focus-visible, .file-location:focus-visible {
+    outline: 2px solid transparent;
+    text-decoration-thickness: 2px;
+    text-underline-offset: .23em;
+  }
+  @media (forced-colors: active) {
+    .result-title:focus-visible, .file-location:focus-visible { outline-color: Highlight; outline-offset: 3px; }
+  }
+  .snippet { max-width: 66ch; color: var(--muted); line-height: 1.45; }
+  .file-location {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    justify-self: start;
+    align-self: center;
+    min-height: 2rem;
+    max-width: 100%;
+    padding: .2rem .5rem;
+    border-radius: .35rem;
+    color: var(--text-2);
+    font-size: .85em;
+    text-underline-offset: .17em;
+    transition: color var(--motion-fast, 140ms);
+  }
+  .file-location :global(svg) { flex: none; color: var(--muted); }
+  .file-location:is(:hover, :focus-visible) { color: var(--primary-text); text-decoration: underline; }
   .more, .pages, .pages a { display: inline-flex; gap: .35rem; align-items: center; }
   .more { width: fit-content; padding: .45rem .05rem; color: var(--primary-text); }
   .pages { gap: .75rem; }
@@ -299,9 +338,8 @@
     nav a { gap: .2rem; padding-inline: .42rem; }
     nav a :global(svg) { display: none; }
     .search-field { gap: .4rem; padding-inline: .5rem; }
-    .hit { gap: .55rem; padding: .65rem; }
-    .file-hit { grid-template-columns: minmax(0, 1fr); }
-    .file-location { justify-self: start; margin: 0 .65rem .45rem; }
+    .result-row { grid-template-columns: 1.2rem minmax(0, 1fr); column-gap: .6rem; }
+    .file-location { grid-column: 2; margin-top: .2rem; padding-inline: 0; }
   }
-  @media (prefers-reduced-motion: reduce) { .hit { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .result-title, .file-location { transition: none; } }
 </style>

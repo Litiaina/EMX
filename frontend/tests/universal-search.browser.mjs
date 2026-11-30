@@ -215,7 +215,9 @@ try {
       await scanResult.waitFor();
       assert.equal(page.url(), resultsUrl);
       await page.getByRole('navigation', {name: 'Search categories'}).getByRole('link', {name: 'Messages', exact: true}).click();
-      const messageResult = page.getByRole('link', {name: /Please review Data 201 Ledger/});
+      const messageResult = page.getByRole('region', {name: 'Messages', exact: true})
+        .getByRole('listitem').filter({hasText: 'Please review Data 201 Ledger'})
+        .getByRole('link', {name: 'admin', exact: true});
       await messageResult.click();
       await page.locator(`[data-message-uid="${message.uid}"]`).waitFor();
       await page.goBack();

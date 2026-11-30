@@ -239,7 +239,8 @@ try {
     await route.fulfill({json:{results:[{uid:'old',label:'Superseded result'}]}}).catch(()=>{});
     markStaleSettled();
   });
-  const searchResult=page.getByRole('link',{name:/Elena Sample.*REFERENCE-778/});
+  const searchResult=page.getByRole('listitem').filter({hasText:'REFERENCE-778'})
+    .getByRole('link',{name:'Elena Sample',exact:true});
   try {
     const staleSeen=page.waitForRequest(request=>new URL(request.url()).searchParams.get('q')==='stale-response');
     await globalSearch.fill('stale-response');
