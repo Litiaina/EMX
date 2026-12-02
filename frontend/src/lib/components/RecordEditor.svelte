@@ -6,6 +6,7 @@
   import type { ModuleReadingMap } from '../api/domain';
   import Send from '@lucide/svelte/icons/send';
   import SendRecordDialog from './SendRecordDialog.svelte';
+  import { fileLinkHash } from '../api/fileLinks';
   import RecordWorkflow from './RecordWorkflow.svelte';
   import RecordDiscussion from './RecordDiscussion.svelte';
   import RecordDetails from './RecordDetails.svelte';
@@ -55,6 +56,8 @@
   let values = $state<Record<string, JsonValue>>({});
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let sendOpen = $state(false);
+  let sendingFile = $state<FileAttachment | null>(null);
+  const sendDialogOpen = $derived(sendOpen || sendingFile !== null);
   let discussionOpen = $state(false);
   let destroyed=false;onDestroy(()=>destroyed=true);
   const relationshipRequests = new Map<string,AbortController>();
@@ -707,12 +710,12 @@
 <svelte:window onkeydown={handleDialogKeydown} />
 
 {#if formTitle}
-  <section bind:this={dialogElement} class="inline-record-form" aria-labelledby={titleId} inert={previewOpen || Boolean(driveAttachmentField) || !!renaming}>
+  <section bind:this={dialogElement} class="inline-record-form" aria-labelledby={titleId} inert={previewOpen || Boolean(driveAttachmentField) || !!renaming || sendDialogOpen}>
     {@render editorContent()}
   </section>
 {:else}
-  <div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendOpen || !!renaming} role="presentation" aria-hidden={historyOpen || previewOpen || sendOpen || !!renaming ? 'true' : undefined} inert={historyOpen || previewOpen || sendOpen || !!renaming} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
-    <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendOpen&&!driveAttachmentField&&!renaming){event.preventDefault();event.stopPropagation();attemptClose();}}}>
+  <div class="overlay record-editor-overlay" class:subdialog-open={historyOpen || previewOpen || sendDialogOpen || !!renaming} role="presentation" aria-hidden={historyOpen || previewOpen || sendDialogOpen || !!renaming ? 'true' : undefined} inert={historyOpen || previewOpen || sendDialogOpen || !!renaming} onclick={(event) => event.target === event.currentTarget && attemptClose()}>
+    <div bind:this={dialogElement} class="dialog record-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" use:focusDialog onkeydown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!historyOpen&&!previewOpen&&!sendDialogOpen&&!driveAttachmentField&&!renaming){event.preventDefault();event.stopPropagation();attemptClose();}}}>
       {@render editorContent()}
     </div>
   </div>
@@ -767,6 +770,7 @@
               <div class="file-row record-file-row"><RecordAttachmentThumbnail recordUid={current!.uid} {file} onOpen={() => showPreview(file.uid)} /><span class="record-file-copy"><strong>{file.file_name}</strong><small>{file.mime_type || 'application/octet-stream'} · {bytes(file.size)}</small></span><div class="inline-actions">
                 <button class="file-action-icon" type="button" onclick={() => showPreview(file.uid)} aria-label={`Preview ${file.file_name}`} title="Preview"><Eye size={15} /></button>
                 <button class="file-action-icon" type="button" onclick={() => download(`/mx/v1/records/${current?.uid}/attachments/${file.uid}/download`, file.file_name)} aria-label={`Download ${file.file_name}`} title="Download"><DownloadIcon size={15} /></button>
+                <button class="file-action-icon" type="button" onclick={() => sendingFile = file} aria-label={`Send file ${file.file_name}`} title="Send file"><Send size={15}/></button>
                 {#if canWrite && !previewOnly}
                   <button class="file-action-icon" type="button" disabled={busy || driveCopying} onclick={() => renaming = { file, revision: current!.revision }} aria-label={`Rename ${file.file_name}`} title="Rename"><Pencil size={15}/></button>
                 {/if}
@@ -817,7 +821,9 @@
   <RenameAttachmentDialog fileName={renaming.file.file_name} onRename={renameFile} onClose={() => renaming = null}/>
 {/if}
 {#if driveAttachmentField}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => driveAttachmentField = null} />{/if}
-{#if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
+{#if sendingFile}
+  <SendRecordDialog file={{name: sendingFile.file_name, href: fileLinkHash(`record:${sendingFile.uid}`)}} onClose={() => sendingFile = null}/>
+{:else if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
 {#if previewOpen && activePreview}
   {#key activePreview.key}<FilePreview fileName={activePreview.name} fileReference={activePreview.storedUid ? `record:${activePreview.storedUid}` : undefined} load={() => loadPreview(activePreview)} onDownloadOriginal={() => downloadPreviewOriginal(activePreview)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(activePreview.name) ? {open:activePreview.storedUid && officeExtension(activePreview.name)?()=>launchOfficePreview(activePreview):undefined,download:()=>void downloadPreviewOriginal(activePreview).catch(reason=>officePreviewNotice=reason instanceof Error?reason.message:String(reason)),description:officePreviewNotice || (activePreview.pendingFile?'This document is not uploaded yet. Save the record, then open its attachment in EMX Office. You can download the queued file now.':officeExtension(activePreview.name)?'View the original attachment read-only in a new tab. No changes are made to the record.':'This Office format cannot be opened safely in the browser. Download the original to open locally.')} : undefined} navigationItems={previewEntries} activeIndex={previewIndex} onNavigate={navigatePreview} onClose={closePreview} />{/key}
 {/if}

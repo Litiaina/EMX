@@ -28,14 +28,21 @@ export function fileLinkHref(id: string): string {
 
 export function sameWorkspaceFileLink(text: string): string | undefined {
   if (!text.includes('#file?')) return;
-  if (fileLinkId(text)) return text;
+  const relativeId = fileLinkId(text);
+  if (relativeId) return fileLinkHash(relativeId);
   try {
     const url = new URL(text, location.href);
+    const id = fileLinkId(url.hash);
     if (url.origin === location.origin && url.pathname === location.pathname
-        && !url.search && !url.username && !url.password && fileLinkId(url.hash)) {
-      return url.hash;
+        && !url.search && !url.username && !url.password && id) {
+      return fileLinkHash(id);
     }
   } catch { /* Leave malformed links as ordinary chat text. */ }
+}
+
+export function fileLinkSegments(body: string): {text: string; href?: string}[] {
+  if (!body.includes('#file?')) return [{text: body}];
+  return body.split(/(\s+)/).filter(Boolean).map(text => ({text, href: sameWorkspaceFileLink(text)}));
 }
 
 export function resolveFileLink(id: string, signal: AbortSignal) {

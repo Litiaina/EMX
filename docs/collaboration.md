@@ -78,10 +78,17 @@ send is retained only while the dialog remains open, not as a durable outbox.
 
 ### Send a link to a file
 
-Open a saved file's preview in Drive, a record, Collaboration, Files or
-workspace search. Use **Copy link** to paste its address, or **Send file** to
-select a person and add an optional message. They receive the usual direct
-message notification and can choose **Open file** in the conversation.
+Use **Send file** from the Files or Drive action menu, beside a saved
+record attachment, or in a file preview. In Collaboration, document attachments
+also offer **Send file** alongside Download. Choose a person and add an optional
+message. They receive the usual direct message notification and can choose
+**Open file** in the conversation.
+
+To send a file to an existing conversation or space, open a preview from
+Drive, a record, Collaboration, Files, or workspace search and choose **Copy link**.
+In the conversation, choose **Add context → Link a record or file**, paste the
+link, and choose **Add link**. Then send your message as usual.
+You can also paste the link on its own line in a record discussion reply.
 
 The link opens the original attachment or the selected Drive version.
 EMX checks the signed-in account's current access each time the link opens.

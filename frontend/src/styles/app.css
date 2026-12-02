@@ -662,7 +662,7 @@ button.message-reply-quote:hover { background: color-mix(in srgb, var(--primary)
 .shared-image-fallback { min-height: 10rem; display: grid; place-items: center; align-content: center; gap: .35rem; padding: 1rem; color: var(--muted); }
 .shared-image-fallback strong { max-width: 100%; overflow: hidden; color: var(--text-2); font-size: calc(.65rem * var(--font-scale)); text-overflow: ellipsis; white-space: nowrap; }
 .shared-image-fallback small { font-size: calc(.54rem * var(--font-scale)); }
-.shared-file-item { min-width: 12rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; overflow: hidden; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-2); }
+.shared-file-item { min-width: 12rem; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; overflow: hidden; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-2); }
 .shared-file-item:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); }
 .shared-file-item button { border: 0; background: transparent; color: var(--text); }
 .shared-file-preview { min-width: 0; display: flex; align-items: center; gap: .5rem; padding: .5rem; text-align: left; }
@@ -670,8 +670,8 @@ button.message-reply-quote:hover { background: color-mix(in srgb, var(--primary)
 .shared-file-preview div { min-width: 0; display: grid; }
 .shared-file-preview strong { max-width: 16rem; overflow: hidden; font-size: calc(.64rem * var(--font-scale)); text-overflow: ellipsis; white-space: nowrap; }
 .shared-file-preview small { color: var(--muted); font-size: calc(.54rem * var(--font-scale)); }
-.shared-file-download { width: 2rem; display: grid; place-items: center; border-left: 1px solid var(--line) !important; color: var(--muted) !important; }
-.shared-file-preview:hover, .shared-file-download:hover { background: var(--surface-3); color: var(--primary-text) !important; }
+.shared-file-action { width: 2rem; display: grid; place-items: center; border-left: 1px solid var(--line) !important; color: var(--muted) !important; }
+.shared-file-preview:hover, .shared-file-action:hover { background: var(--surface-3); color: var(--primary-text) !important; }
 .shared-records { display: grid; gap: .3rem; margin-top: .45rem; }
 .shared-records a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; width: min(25rem, 100%); padding: .5rem .6rem; border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--line)); border-left: 3px solid var(--primary); border-radius: .5rem; background: color-mix(in srgb, var(--primary) 5%, var(--surface-2)); color: var(--text); text-decoration: none; }
 .shared-records a:hover { background: color-mix(in srgb, var(--primary) 10%, var(--surface-2)); }

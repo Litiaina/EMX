@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, Send, SlidersHorizontal, X } from '@lucide/svelte';
   import { browseFiles, recentBrowserFiles, renameBrowserAttachment, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
   import RenameAttachmentDialog from './RenameAttachmentDialog.svelte';
+  import SendRecordDialog from './SendRecordDialog.svelte';
+  import { fileLinkHash } from '../api/fileLinks';
 
   let { isAdmin = false, revision = 0 }: {
     isAdmin?: boolean;
@@ -49,6 +51,7 @@
   let transferError = $state('');
   let notice = $state('');
   let renaming = $state<BrowserFile | null>(null);
+  let sendingFile = $state<BrowserFile | null>(null);
   let preview = $state<BrowserFile | null>(null);
   let menu = $state<HTMLDivElement>(null!);
   let context = $state<{ entry: BrowserEntry; x: number; y: number } | null>(null);
@@ -586,6 +589,7 @@
     <button class="tool" onclick={() => open(entry)}>{#if entry.kind === 'folder'}<Folder size={16}/> Open folder{:else}<Eye size={16}/> Preview{/if}</button>
     {#if entry.kind === 'file'}
       <button class="tool" disabled={transfer} onclick={() => void download([entry.file.id])}><ArrowDownToLine size={16}/> Download file</button>
+      <button class="tool" type="button" onclick={() => { sendingFile = entry.file; closeMenu(true); }}><Send size={16}/> Send file</button>
       {#if canArchive}<button class="tool" disabled={transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={16}/> Export selected ZIP</button>{/if}
       {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => renaming = entry.file}><Pencil size={16}/> Rename</button>{/if}
       {@const source = fileSourceLink(entry.file)}
@@ -596,6 +600,10 @@
 
 {#if renaming}
   <RenameAttachmentDialog fileName={renaming.file_name} onRename={renameFile} onClose={() => renaming = null}/>
+{/if}
+
+{#if sendingFile}
+  <SendRecordDialog file={{name: sendingFile.file_name, href: fileLinkHash(sendingFile.id)}} onClose={() => sendingFile = null}/>
 {/if}
 
 {#if preview}

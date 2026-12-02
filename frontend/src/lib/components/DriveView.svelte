@@ -22,7 +22,10 @@
   import Copy from '@lucide/svelte/icons/copy';
   import Scissors from '@lucide/svelte/icons/scissors';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
+  import Send from '@lucide/svelte/icons/send';
   import FilePreview from './FilePreview.svelte';
+  import SendRecordDialog from './SendRecordDialog.svelte';
+  import { fileLinkHash } from '../api/fileLinks';
   import DrivePreview from './DrivePreview.svelte';
   import DrivePagination from './DrivePagination.svelte';
   import Users from '@lucide/svelte/icons/users';
@@ -48,6 +51,7 @@
   let shareTarget=$state<'people'|'spaces'>('people');let spaces=$state<DriveSpace[]>([]);let finding=$state(false);let found=$state(false);let searchGeneration=0;
   let fileInput: HTMLInputElement; let folderInput: HTMLInputElement; let versionInput: HTMLInputElement;
   let versionTarget = $state<DriveItem | null>(null); let preview = $state<DriveItem | null>(null); let previewVersion = $state<string | undefined>(undefined);
+  let sendingFile = $state<{name: string; href: string} | null>(null);
   let dialog = $state<'folder' | 'rename' | 'share' | 'history' | null>(null); let selected = $state<DriveItem | null>(null); let label = $state(''); let moving = $state<DriveItem[] | null>(null);
   let chosen = $state(new Set<string>()); let anchor = $state<string | null>(null); let historyTab = $state<'versions'|'activity'>('versions');
   let root: HTMLElement; let fileArea: HTMLDivElement; let menu = $state<{x:number;y:number;anchor?:HTMLElement;items:DriveItem[]}|null>(null);
@@ -283,6 +287,10 @@
         <button role="menuitem" disabled={targets.some(i=>i.permission!=='owner')} onclick={()=>stage(targets,'move')}><Scissors size={16}/>Cut<kbd>Ctrl/Cmd+X</kbd></button>
         <button role="menuitem" disabled={targets.some(i=>i.permission!=='owner')} onclick={()=>{moving=targets;menu=null;}}><FolderInput size={16}/>Move to folder</button>
         {#if item}<hr/>{#if item.kind==='file'}<button role="menuitem" onclick={()=>{void action(()=>driveDownload(item));menu=null;}}><Download size={16}/>Download</button>{/if}
+          {#if item.kind === 'file' && item.current_version_uid}
+            {@const href = fileLinkHash(`drive:${item.current_version_uid}`)}
+            <button role="menuitem" type="button" onclick={() => { sendingFile = {name: item.name, href}; menu = null; }}><Send size={16}/>Send file</button>
+          {/if}
           {#if item.permission!=='viewer'}<button role="menuitem" onclick={()=>{edit(item);menu=null;}}><Pencil size={16}/>Rename</button>{/if}
           {#if item.permission==='owner'}<button role="menuitem" onclick={()=>{void share(item);menu=null;}}><Share2 size={16}/>Share</button>{/if}
           <button role="menuitem" onclick={()=>{void showHistory(item);menu=null;}}><History size={16}/>{item.kind==='file'?'Versions and activity':'Activity'}</button>
@@ -332,6 +340,10 @@
 {/if}
 {#if moving}<DrivePicker foldersOnly excludeUids={moving.map(i=>i.uid)} onChooseFolder={(uid) => { const items = moving!; moving = null; void action(() => driveTransfer(items, 'move', uid),`${items.length} items moved.`); }} onClose={() => moving = null} />{/if}
 {#if preview}{#key `${preview.uid}:${previewVersion || ''}`}{#if previewVersion}<FilePreview fileName={preview.name} fileReference={`drive:${previewVersion}`} load={()=>drivePreview(preview!,previewVersion)} onDownloadOriginal={()=>driveDownload(preview!,previewVersion)} onClose={closePreview}/>{:else}<DrivePreview item={preview} view={tab} {parent} {query} {sort} onNavigate={stepPreview} onClose={closePreview}/>{/if}{/key}{/if}
+
+{#if sendingFile}
+  <SendRecordDialog file={sendingFile} onClose={() => sendingFile = null}/>
+{/if}
 
 <style>
   .drive { position: relative; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset) var(--shell-gutter) 2rem; }

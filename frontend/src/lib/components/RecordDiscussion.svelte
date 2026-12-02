@@ -2,6 +2,7 @@
   import {onDestroy,tick,untrack} from 'svelte';
   import {ApiError} from '../api/client';
   import {operationUid} from '../api/operation';
+  import {fileLinkSegments} from '../api/fileLinks';
   import {
     loadRecordDiscussion,findRecordPeople,postRecordReply,saveRecordAssignment,
     type RecordDiscussionState,type RecordPerson,type RecordReply,type RecordReplyRequest
@@ -148,7 +149,7 @@
           <article tabindex="-1" data-focused-reply={selectedReply===reply.uid}>
             <header><strong>{reply.author_name||'Previous account'}</strong><time datetime={new Date(reply.created_at).toISOString()}>{dates.format(reply.created_at)}</time></header>
             {#if reply.parent_uid||reply.mention_name}<small>{reply.parent_uid?'Reply to '+(reply.parent_name||'a previous account'):''}{reply.mention_name?(reply.parent_uid?' · ':'')+'Mentioned '+reply.mention_name:''}</small>{/if}
-            <p>{reply.body}</p>
+            <p>{#each fileLinkSegments(reply.body) as segment}{#if segment.href}<a href={segment.href}>Open file</a>{:else}{segment.text}{/if}{/each}</p>
             {#if discussion.editable}<button class="button small" type="button" disabled={busy||!!pending} onclick={()=>respond(reply)}>Reply</button>{/if}
           </article>
         {/each}

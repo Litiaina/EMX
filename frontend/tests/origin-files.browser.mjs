@@ -58,6 +58,15 @@ const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',
     '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>');
   res.setHeader('Content-Type','text/html');res.end(html);
  });
+ vite.middlewares.use('/__origin-discussion-review',async(_req,res)=>{
+  const html=await vite.transformIndexHtml('/__origin-discussion-review',
+   `<!doctype html><html><body><main id="app"></main><script type="module">
+   import {mount} from 'svelte';
+   import Discussion from '/src/lib/components/RecordDiscussion.svelte';
+   mount(Discussion,{target:document.getElementById('app'),props:{moduleUid:'module-fixture',recordUid:'record-fixture'}});
+   </script></body></html>`);
+  res.setHeader('Content-Type','text/html');res.end(html);
+ });
  }
 }]});
 await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
@@ -102,6 +111,12 @@ try {
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
    else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
    else if(url.pathname==='/mx/v1/modules')body={modules:[]};
+   else if(url.pathname==='/mx/v1/modules/module-fixture/records/record-fixture/discussion')body={
+    assignment:{revision:1,person:null},editable:false,has_more:false,anchored:false,
+    replies:[{uid:'reply-fixture',sequence:1,author_name:'Alex Chen',created_at:Date.now(),
+     body:`Please review.\n${base}/__origin-discussion-review#file?id=record%3A1\nhttps://unrelated.invalid/#file?id=record%3A1`,
+     parent_uid:null,parent_name:null,mention_name:null}],
+   };
    else if(url.pathname==='/mx/v1/collaboration/channels')body={channels:sentMessage?[direct]:[]};
    else if(url.pathname==='/mx/v1/collaboration/people')body={people:[{uid:'recipient',name:'Sam Rivera'}],total:1};
    else if(url.pathname==='/mx/v1/collaboration/direct') {
@@ -115,7 +130,9 @@ try {
      assert.match(submitted.operation_uid,/^[a-f0-9-]{36}$/);
      sentMessage={uid:'file-link-message',channel_uid:direct.uid,sender_uid:'user-fixture',
       sender_name:'Alex Chen',body:submitted.body,reply_to_uid:null,created_at:Date.now(),
-      edited_at:null,deleted_at:null,sequence:1,files:[],record_links:[]};
+      edited_at:null,deleted_at:null,sequence:1,
+      files:[{uid:'chat-attachment',file_name:'Chat sample.docx',mime_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',size:20}],
+      record_links:[]};
      body={message:sentMessage};status=201;
     } else body={messages:[sentMessage],pinned_messages:[],read_states:[],has_more:false,page_size:30};
    }
@@ -126,7 +143,12 @@ try {
    else if(url.pathname==='/mx/v1/presence')body={online:0,accounts:[]};
    else if(url.pathname==='/mx/v1/dashboard/config')body={config:{widgets:[],show_user_performance:false},revision:1};
    else if(url.pathname==='/mx/v1/system/update-health')body={configured:false,ready:true,maintenance:false};
-   else if(url.pathname==='/mx/v1/drive/items')body={items:[],breadcrumbs:[],total:0,used_bytes:0,quota_bytes:100000,reserved_bytes:0};
+   else if(url.pathname==='/mx/v1/drive')body={
+    items:[{uid:'drive-fixture',current_version_uid:'saved-version',name:'Drive sample.txt',kind:'file',
+     owner_uid:'user-fixture',parent_uid:null,permission:'owner',size:12,mime_type:'text/plain',
+     revision:1,created_at:1800000000000,updated_at:1800000000000,starred:false,trashed_at:null}],
+    breadcrumbs:[],total:1,limit:50,offset:0,used_bytes:12,quota_bytes:100000,reserved_bytes:0,
+   };
    else if(url.pathname==='/mx/v1/auth/get')body={users:[{uid:'user-fixture',name:'Sample operator',email:'operator@example.invalid'}]};
    else if(url.pathname==='/mx/v1/files/policy'){
     if(req.method()==='PUT'){const p=req.postDataJSON();assert.equal(p.revision,revision);enabled=p.enabled;scope=p.scope;revision++;}
@@ -194,6 +216,12 @@ try {
   await page.locator('.context-menu').getByRole('button',{name:'Download file'}).waitFor();
   await page.keyboard.press('Escape');
   assert.ok(await table.getByRole('button',{name:'Actions for Quarterly summary.png',exact:true}).evaluate(e=>document.activeElement===e));
+  await table.getByRole('button',{name:'Actions for Quarterly summary.png',exact:true}).click();
+  await page.locator('.context-menu').getByRole('button',{name:'Send file',exact:true}).click();
+  const menuSend=page.getByRole('dialog',{name:'Send file',exact:true});
+  await menuSend.getByText('Quarterly summary.png', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('dialog',{name:'Quarterly summary.png',exact:true}).count(),0);
+  await menuSend.getByRole('button',{name:'Cancel',exact:true}).click();
   await fileButton.dblclick();const preview=page.getByRole('dialog',{name:'Quarterly summary.png',exact:true});await preview.waitFor();await preview.getByRole('img').waitFor();await page.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
   await fileButton.click({button:'right'});await page.locator('.context-menu').getByRole('button',{name:'Preview',exact:true}).click();
   await preview.waitFor();await preview.getByRole('img').waitFor();await page.mouse.click(3,3);await preview.waitFor({state:'hidden'});
@@ -303,6 +331,29 @@ try {
    await linkedPreview.getByRole('img').waitFor();
    await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
    assert.equal(new URL(page.url()).hash,`#collaboration?channel=${direct.uid}`);
+   await page.getByRole('button',{name:'Add context',exact:true}).click();
+   const contextInput=page.getByRole('textbox',{name:'Record or file to link'});
+   const composer=page.getByRole('textbox',{name:'Message',exact:true});
+   await composer.fill('Use this file.');
+   await contextInput.fill('https://unrelated.invalid/__origin-workspace-review#file?id=record%3A1');
+   await contextInput.press('Enter');
+   assert.equal(await composer.inputValue(),'Use this file.');
+   await contextInput.fill(url);
+   await contextInput.press('Enter');
+   await contextInput.fill('#file?id=record:1');
+   await page.getByRole('button',{name:'Add link',exact:true}).click();
+   assert.equal(await composer.inputValue(),'Use this file.\n\n#file?id=record%3A1');
+   await page.getByRole('button',{name:'Send',exact:true}).click();
+   await page.getByText('Use this file.',{exact:false}).waitFor();
+   assert.equal(sentMessage.body,'Use this file.\n\n#file?id=record%3A1');
+   await page.getByRole('button',{name:'Send file Chat sample.docx',exact:true}).click();
+   const chatSend=page.getByRole('dialog',{name:'Send file',exact:true});
+   await chatSend.getByText('Chat sample.docx',{exact:true}).waitFor();
+   await chatSend.getByRole('button',{name:'Sam Rivera'}).click();
+   await chatSend.getByRole('button',{name:'Send file',exact:true}).click();
+   await chatSend.getByRole('heading',{name:'Sent to Sam Rivera'}).waitFor();
+   assert.equal(sentMessage.body,'Please view this file.\n\n#file?id=message%3Achat-attachment');
+   await chatSend.getByRole('button',{name:'Done',exact:true}).click();
    await page.goto(url);
    await linkedPreview.waitFor();
    await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
@@ -335,6 +386,15 @@ try {
    await navigation.getByRole('button',{name:'EMX Drive',exact:true}).click();
    await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
    await page.getByRole('navigation',{name:'Drive views',exact:true}).waitFor();
+   await page.getByRole('button',{name:'More actions for Drive sample.txt',exact:true}).click();
+   await page.getByRole('menuitem',{name:'Send file',exact:true}).click();
+   const driveSend=page.getByRole('dialog',{name:'Send file',exact:true});
+   await driveSend.getByText('Drive sample.txt',{exact:true}).waitFor();
+   await driveSend.getByRole('button',{name:'Sam Rivera'}).click();
+   await driveSend.getByRole('button',{name:'Send file',exact:true}).click();
+   await driveSend.getByRole('heading',{name:'Sent to Sam Rivera'}).waitFor();
+   assert.equal(sentMessage.body,'Please view this file.\n\n#file?id=drive%3Asaved-version');
+   await driveSend.getByRole('button',{name:'Done',exact:true}).click();
    await navigation.getByRole('button',{name:'Administration',exact:true}).click();
    await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();
    await page.getByRole('navigation',{name:'Administration sections'}).getByRole('button',{name:'Files access',exact:true}).click();
@@ -376,6 +436,11 @@ try {
    await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
    assert.equal(await page.getByRole('region',{name:'Files access',exact:true}).count(),0);
    assert.equal(requests.filter(request=>request.path==='/mx/v1/files/policy').length,policyRequests);
+   await page.goto(base+'/__origin-discussion-review');
+   const discussionLink=page.getByRole('link',{name:'Open file',exact:true});
+   await discussionLink.waitFor();
+   assert.equal(await discussionLink.getAttribute('href'),'#file?id=record%3A1');
+   assert.equal(await discussionLink.count(),1,'external sites stay plain text');
   }
   assert.ok(ticketCounter>=3);assert.deepEqual(errors,[]);outcomes.push({engine,passed:true,requests:requests.length});await context.close();await browser.close();browser=null;
  }

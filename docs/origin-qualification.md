@@ -66,6 +66,17 @@ match and validates the bundled offline Office assets.
   the original bytes from the message. Opening before access was granted and
   after it was revoked both showed the unavailable-file state. Ordinary
   production startup stayed held.
+- The December 3 preparation run passed Chromium and Firefox checks for direct
+  send from the Files and Drive menus and a chat attachment, adding a copied
+  file link to a conversation, and rendering same-workspace links in record
+  discussions. The file-link regression checks also exercised duplicate links,
+  invalid external addresses, and closing a preview back to its conversation.
+- The locked Rust all-target check reported zero warnings and errors. The
+  frontend passed 427 unit tests, Svelte checking and offline Office asset
+  verification. All 20 deployment tests passed, including the opt-in real
+  PostgreSQL/N1 preparation test with interrupted setup, replay, runtime
+  authentication and schema-write denial. This run used a disposable Linux
+  fixture and did not exercise production systemd installation or reboot.
 
 Release approval still needs current-build evidence for the full mixed
 workspace, production deployment and recovery, supported browser matrix and

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sameWorkspaceFileLink } from '../api/fileLinks';
+  import { fileLinkHash, fileLinkSegments, sameWorkspaceFileLink } from '../api/fileLinks';
   import { onMount, tick, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import AtSign from '@lucide/svelte/icons/at-sign';
@@ -54,6 +54,7 @@
   import DriveShareCard from './DriveShareCard.svelte';
   import ProfileAvatar from './ProfileAvatar.svelte';
   import SharedImageThumbnail from './SharedImageThumbnail.svelte';
+  import SendRecordDialog from './SendRecordDialog.svelte';
 
   let { session, openChannelUid = '', openMessageUid = '', revision = 0, connected = false, liveEvent = null, callEvents = [], activeCalls = [], activeCallChannelUid = '', onStartCall = (_channel: CollaborationChannel, _mode: CallMode) => undefined, onChannelChanged = (_uid: string, _newestVisible: boolean) => undefined }: { session: Session; openChannelUid?: string; openMessageUid?: string; revision?: number; connected?: boolean; liveEvent?: LiveMessage | null; callEvents?: LiveMessage[]; activeCalls?: ActiveCallSummary[]; activeCallChannelUid?: string; onStartCall?: (channel: CollaborationChannel, mode: CallMode) => void | Promise<void>; onChannelChanged?: (uid: string, newestVisible: boolean) => void } = $props();
   type ConversationFilter = 'all' | 'direct' | 'spaces';
@@ -71,10 +72,11 @@
   const composerDrafts = new Map<string, { body: string; files: File[]; records: string[]; mentions: string[]; reply: ChatMessage | null; submission: PendingSend | null }>();
   let hasMoreMessages = $state(false); let reachedBeginning = $state(false); let loadingOlder = $state(false);
   let section = $state<ConversationFilter>('all'); let conversationSearch = $state(''); let detailsOpen = $state(false); let toolsOpen = $state(false);
-  let recordLinkInput = $state(''); let pendingRecordUids = $state<string[]>([]); let mentionUser = $state(''); let pendingMentionUids = $state<string[]>([]);
+  let contextLinkInput = $state(''); let pendingRecordUids = $state<string[]>([]); let mentionUser = $state(''); let pendingMentionUids = $state<string[]>([]);
   let createOpen = $state(false); let channelName = $state(''); let channelDescription = $state(''); let selectedMembers = $state<string[]>([]); let memberSearch = $state('');
   let messageList = $state<HTMLDivElement>(); let composerForm = $state<HTMLFormElement>(); let composerTextarea = $state<HTMLTextAreaElement>(); let sidebarSearch = $state<HTMLInputElement>();
   let previewFile = $state<MessageFile | null>(null);
+  let sendingFile = $state<MessageFile | null>(null);
   let profilePerson = $state<CollaborationPerson | null>(null); let directBusyUid = $state('');
   let replyingTo = $state<ChatMessage | null>(null);
   let newMenuOpen = $state(false);
@@ -319,6 +321,7 @@
     }
     const draft = composerDrafts.get(channel.uid);
     if (changingConversation) {
+      contextLinkInput = '';
       body = draft?.body || ''; pendingFiles = draft?.files || [];
       pendingRecordUids = draft?.records || []; pendingMentionUids = draft?.mentions || [];
       pendingSend = draft?.submission || null;
@@ -486,12 +489,21 @@
     return { seen: true, label, detail: `${readers.length} member${readers.length === 1 ? '' : 's'} read this message.` };
   }
   function toggleMember(uid: string) { selectedMembers = selectedMembers.includes(uid) ? selectedMembers.filter((item) => item !== uid) : [...selectedMembers, uid]; }
-  function addRecordLink() {
+  function addContextLink() {
     if (sending || pendingSend) return;
-    const raw = recordLinkInput.trim(); if (!raw) return; let uid = raw;
+    const raw = contextLinkInput.trim(); if (!raw) return; let uid = raw;
+    const fileLink = sameWorkspaceFileLink(raw);
+    if (fileLink) {
+      const draft = body.trimEnd();
+      const next = draft ? `${draft}\n\n${fileLink}` : fileLink;
+      if (next.length > 20000) { error = 'Shorten this message before adding the file link.'; return; }
+      if (!draft.split(/\s+/).some(text => sameWorkspaceFileLink(text) === fileLink)) body = next;
+      contextLinkInput = ''; error = '';
+      return;
+    }
     try { const decoded = decodeURIComponent(raw); uid = /[?&]record=([^&#]+)/.exec(decoded)?.[1] || decoded; } catch { /* Keep the supplied UID. */ }
-    uid = uid.trim(); if (!/^[a-zA-Z0-9-]{8,128}$/.test(uid)) { error = 'Paste a record UID or an EMX record link.'; return; }
-    if (!pendingRecordUids.includes(uid)) pendingRecordUids = [...pendingRecordUids, uid]; recordLinkInput = ''; error = '';
+    uid = uid.trim(); if (!/^[a-zA-Z0-9-]{8,128}$/.test(uid)) { error = 'Paste a record UID or a record or file link from this workspace.'; return; }
+    if (!pendingRecordUids.includes(uid)) pendingRecordUids = [...pendingRecordUids, uid]; contextLinkInput = ''; error = '';
   }
   function escapeRegularExpression(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function messageTextSegments(message: ChatMessage): MessageTextSegment[] {
@@ -503,8 +515,7 @@
     return parts.flatMap((text): MessageTextSegment[] => {
       const mention = text.startsWith('@') ? byName.get(text.slice(1).toLocaleLowerCase()) : undefined;
       if (mention) return [{ text, mention }];
-      if (!text.includes('#file?')) return [{ text }];
-      return text.split(/(\s+)/).filter(Boolean).map(text => ({ text, href: sameWorkspaceFileLink(text) }));
+      return fileLinkSegments(text);
     });
   }
   function closeMentionPicker() { mentionOpen = false; mentionQuery = ''; mentionStart = -1; mentionActiveIndex = 0; }
@@ -994,7 +1005,7 @@
                     <p class="message-text">{#each messageTextSegments(message) as segment}{#if segment.mention}<button class:mine={segment.mention.uid === session.uid} class="message-mention" type="button" onclick={() => { const person = personByUid(segment.mention?.uid); if (person) openPersonCard(person); }} title={`View ${segment.mention.name}`}>{segment.text}</button>{:else if segment.href}<a href={segment.href}>Open file</a>{:else}{segment.text}{/if}{/each}</p>
                     {#if message.record_links.length}<div class="shared-records">{#each message.record_links as record}<a href={recordHref(record)}><span><FileText size={15} /></span><div><strong>{record.label}</strong><small>{record.module_name} · Open {record.singular_name.toLowerCase()}</small></div><i><ChevronRight size={15} /></i></a>{/each}</div>{/if}
                     {#if message.drive_links?.length}<div class="shared-drive-files">{#each message.drive_links as link}<DriveShareCard {link}/>{/each}</div>{/if}
-                    {#if message.files.length}<div class="shared-files">{#each message.files as file}{#if isImageFile(file)}<SharedImageThumbnail {file} onOpen={() => showSharedFile(file)} />{:else}<div class="shared-file-item"><button class="shared-file-preview" type="button" onclick={() => showSharedFile(file)} title={`Preview ${file.file_name}`}><span><FileText size={15} /></span><div><strong>{file.file_name}</strong><small>{file.mime_type} · {fileSize(file.size)} · Preview</small></div></button><button class="shared-file-download" type="button" onclick={() => downloadSharedFile(file)} aria-label={`Download ${file.file_name}`} title={`Download ${file.file_name}`}><DownloadIcon size={15} /></button></div>{/if}{/each}</div>{/if}
+                    {#if message.files.length}<div class="shared-files">{#each message.files as file}{#if isImageFile(file)}<SharedImageThumbnail {file} onOpen={() => showSharedFile(file)} />{:else}<div class="shared-file-item"><button class="shared-file-preview" type="button" onclick={() => showSharedFile(file)} title={`Preview ${file.file_name}`}><span><FileText size={15} /></span><div><strong>{file.file_name}</strong><small>{file.mime_type} · {fileSize(file.size)} · Preview</small></div></button><button class="shared-file-action" type="button" onclick={() => sendingFile = file} aria-label={`Send file ${file.file_name}`} title="Send file"><Send size={15}/></button><button class="shared-file-action" type="button" onclick={() => downloadSharedFile(file)} aria-label={`Download ${file.file_name}`} title={`Download ${file.file_name}`}><DownloadIcon size={15} /></button></div>{/if}{/each}</div>{/if}
                     {#if (message.reactions || []).length}<div class="message-reactions">{#each message.reactions || [] as reaction}<button class:mine={reaction.users.some((user) => user.uid === session.uid)} type="button" title={reactionLabel(message, reaction.emoji)} aria-label={reactionLabel(message, reaction.emoji)} onclick={() => reactToMessage(message, reaction.emoji)}><span>{reaction.emoji}</span><b>{reaction.users.length}</b></button>{/each}</div>{/if}
                   {/if}
                   {#if receipt}<div class:seen={receipt.seen} class="message-receipt" title={receipt.detail}>{#if receipt.seen}<CheckCheck size={13} strokeWidth={2.4} />{:else}<Check size={13} strokeWidth={2.4} />{/if}<span>{receipt.label}</span></div>{/if}
@@ -1007,7 +1018,12 @@
             {#if attachmentNotice}<div class="composer-file-notice" role="alert"><span>{attachmentNotice}</span><button type="button" aria-label="Dismiss attachment notice" onclick={() => attachmentNotice = ''}><X size={14}/></button></div>{/if}
             {#if replyingTo}<div class="composer-reply-context"><Reply size={15} /><span><strong>Replying to {replyingTo.sender_name}</strong><small>{replySnippet(replyingTo)}</small></span><button type="button" disabled={sending || !!pendingSend} onclick={() => replyingTo = null} aria-label="Cancel reply"><X size={14} /></button></div>{/if}
             {#if pendingFiles.length || pendingRecordUids.length || pendingMentionUids.length}<div class="pending-shares">{#each pendingFiles as file, index}{#if isPendingImage(file)}<div class="pending-image-share"><img src={pendingImageUrl(file)} alt="" /><span><strong>{file.name}</strong><small>{fileSize(file.size)} · Image ready to send</small></span><button type="button" aria-label={`Remove ${file.name}`} onclick={() => removePendingFile(index)}><X size={13} /></button></div>{:else}<span><i><Paperclip size={12} /></i>{file.name} · {fileSize(file.size)}<button type="button" aria-label={`Remove ${file.name}`} onclick={() => removePendingFile(index)}><X size={12} /></button></span>{/if}{/each}{#each pendingRecordUids as uid}<span><i><FileText size={12} /></i>Record · {uid.slice(0, 12)}<button type="button" aria-label={`Remove record ${uid}`} onclick={() => pendingRecordUids = pendingRecordUids.filter((item) => item !== uid)}><X size={12} /></button></span>{/each}{#each pendingMentionUids as uid}<span><i><AtSign size={12} /></i>{personName(uid)}<button type="button" aria-label={`Remove mention ${personName(uid)}`} onclick={() => pendingMentionUids = pendingMentionUids.filter((item) => item !== uid)}><X size={12} /></button></span>{/each}</div>{/if}
-            {#if toolsOpen}<div class="composer-context-tools"><label><span>Link an EMX record</span><div><input bind:value={recordLinkInput} placeholder="Record UID or copied EMX link" aria-label="Record to link" /><button class="button small" type="button" onclick={addRecordLink} disabled={!recordLinkInput.trim()}>Add</button></div></label><label><span>Mention someone</span><div><select bind:value={mentionUser} aria-label="Person to mention"><option value="">Choose a person…</option>{#each mentionablePeople.filter((user) => !pendingMentionUids.includes(user.uid)) as user}<option value={user.uid}>{user.name}</option>{/each}</select><button class="button small" type="button" onclick={addMention} disabled={!mentionUser}>Add</button></div></label></div>{/if}
+            {#if toolsOpen}
+              <div class="composer-context-tools">
+                <label><span>Link a record or file</span><div><input bind:value={contextLinkInput} placeholder="Paste an EMX link or record ID" aria-label="Record or file to link" onkeydown={event => { if (event.key === 'Enter') { event.preventDefault(); addContextLink(); } }} /><button class="button small" type="button" onclick={addContextLink} disabled={!contextLinkInput.trim()}>Add link</button></div></label>
+                <label><span>Mention someone</span><div><select bind:value={mentionUser} aria-label="Person to mention"><option value="">Choose a person…</option>{#each mentionablePeople.filter((user) => !pendingMentionUids.includes(user.uid)) as user}<option value={user.uid}>{user.name}</option>{/each}</select><button class="button small" type="button" onclick={addMention} disabled={!mentionUser}>Add</button></div></label>
+              </div>
+            {/if}
             <div class="composer-entry" data-mention-composer>
               <button class="composer-action" type="button" disabled={sending || !!pendingSend || driveCopying} onclick={() => drivePickerOpen = true} title="Attach a copy from EMX Drive"><HardDrive size={14} /><span>{driveCopying ? 'Copying Drive file…' : 'EMX Drive'}</span></button>
               {#if mentionOpen}<div id="composer-mention-options" class="composer-mention-menu" role="listbox" aria-label="People in this conversation"><header><AtSign size={14} /><span><strong>Mention someone</strong><small>{mentionQuery ? `Results for “${mentionQuery}”` : 'People in this conversation'}</small></span></header>{#if mentionSuggestions.length}<div>{#each mentionSuggestions as user, index}<button class:active={mentionActiveIndex === index} type="button" role="option" aria-selected={mentionActiveIndex === index} onmouseenter={() => mentionActiveIndex = index} onmousedown={(event) => event.preventDefault()} onclick={() => chooseMention(user)}><span class="message-avatar"><ProfileAvatar userUid={user.uid} name={user.name} updatedAt={user.profile_photo_updated_at} online={isUserOnline(user.uid)} /></span><span><strong>{user.name}</strong><small class:online={isUserOnline(user.uid)}>{isUserOnline(user.uid) ? 'Online' : 'Offline'}</small></span><span class="mention-enter">↵</span></button>{/each}</div>{:else}<p>{membersLoaded || selected.kind === 'direct' ? 'No matching people in this conversation.' : 'Loading people…'}</p>{/if}</div>{/if}
@@ -1057,6 +1073,10 @@
 </style>
 
 {#if drivePickerOpen}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => drivePickerOpen = false} />{/if}
+{#if sendingFile}
+  <SendRecordDialog file={{name: sendingFile.file_name, href: fileLinkHash(`message:${sendingFile.uid}`)}} onClose={() => sendingFile = null}/>
+{/if}
+
 {#if previewFile}
   {#key previewFile.uid}<FilePreview fileName={previewFile.file_name} fileReference={`message:${previewFile.uid}`} load={() => prepareMessageFilePreview(previewFile!.uid, previewFile!.file_name)} onDownloadOriginal={() => downloadSharedFile(previewFile!)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(previewFile.file_name) ? {open:officeExtension(previewFile.file_name)?()=>retryOfficePreview(previewFile!):undefined,download:()=>void downloadSharedFile(previewFile!),description:officeExtension(previewFile.file_name)?'View this chat attachment read-only in a new tab. The original is unchanged.':'This Office format cannot be opened safely in the browser. Download the original to open locally.'} : undefined} onClose={() => previewFile = null} />{/key}
 {/if}
