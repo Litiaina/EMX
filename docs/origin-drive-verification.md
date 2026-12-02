@@ -113,6 +113,55 @@ repeated capacity results are recorded in the subsequent
 the successful repeated 100-member case, retained fixture failures and corrected
 fault rerun. Those results still do not establish complete-workspace readiness.
 
+## Upload interruption and reselection
+
+EMX's upload handlers return HTTP 408 with `upload_stalled` when the
+next request data takes more than 60 seconds to arrive. The deadline
+applies during receipt of Drive parts, Drive batches, record attachments,
+Collaboration files and workspace assets. It resets as data arrives.
+Native publication uses its own deadlines after a complete body is admitted.
+Drive shows the failure reason while it retries, and retains acknowledged parts.
+
+Drive status includes the SHA-256 of each acknowledged part confirmed by N1.
+The browser checks those parts against the reselected file before sending
+missing parts or requesting publication. It reads one part at a time and
+leaves the pending upload available if the file differs. A batch retry
+continues to bind the complete file's SHA-256 to its original operation.
+Collaboration retains each attachment's operation ID within its pending send
+so a retry can recover the acknowledgement of an already saved file. Database
+lock, statement and pool deadlines return HTTP 503 with
+`upload_database_busy` and the operation ID when available.
+
+### 3 December 2026 HDD run
+
+- The isolated HTTPS preview used PostgreSQL and the N1 `1.0.0-RC.2`
+  native LINK endpoint. A stalled Drive part returned structured HTTP 408
+  after about 64 seconds and produced no receipt. With the same upload
+  operation, the client resumed after reconnect, published 1 GiB in 183
+  seconds of active transfer, and verified the entire download by SHA-256.
+  The pool refused a request beyond its configured logical budget with HTTP 507.
+- Chromium and Firefox rejected reselection with matching metadata and
+  changed bytes. Both resumed with the correct file, sent only the missing
+  part, and downloaded the original bytes. Both browsers also recovered
+  a lost Collaboration upload acknowledgement with one message and one
+  attachment, retaining the original attachment ID and bytes.
+- Both native Drive scenarios, record attachment and Collaboration fault
+  scenarios, and Files isolation/ZIP tests passed against two N1 owners.
+  The asset retry scenario passed after its timing assertion was corrected
+  to compare against the time before cleanup. The frontend build and test
+  suites passed.
+- Two bursts of 100 distinct Collaboration members shared 16 KiB attachments
+  to the same message and downloaded them through the other application
+  router. With the existing 30-second request deadline, 85 and 87 workers
+  failed. PostgreSQL logged timeouts in storage-pool reservation. The repeat's
+  samples showed waits on pool-row locks and synchronous WAL writes on the
+  shared HDD. This workload remains unqualified.
+
+Private evidence is under
+`/mnt/HDD1TB001/mx-origin-tests/emx-upload-hardening.uMB6kuAq/artifacts/`.
+Mixed-workspace concurrency, the 15 GiB case and power-loss recovery remain
+outside this run.
+
 ## Remaining release gates
 
 Full-workspace integration, imports/reports, backup/updater recovery, deployment

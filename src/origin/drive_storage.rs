@@ -119,14 +119,14 @@ pub(crate) async fn status(db: &Database, claims: &Claims, u: &Upload) -> Result
         Err(link::Error::Upstream(404 | 409)) => false,
         Err(e) => return Err(storage::failure(e)),
     };
-    let mut confirmed = std::collections::BTreeSet::new();
+    let receipts = db.drive_receipts(object.uid).await?;
+    let mut confirmed = std::collections::BTreeMap::new();
     if !ready && upload.parts > 0 {
-        let receipts = db.drive_receipts(object.uid).await?;
         let page = (64 * MIB / upload.part_bytes).max(1);
         // Probe the staging object even before its first receipt. Only pages
         // containing receipts can contribute resumable parts.
         let starts: std::collections::BTreeSet<_> = receipts
-            .iter()
+            .keys()
             .filter(|&&index| index < upload.parts)
             .map(|index| index / page * page)
             .collect();
@@ -168,15 +168,22 @@ pub(crate) async fn status(db: &Database, claims: &Claims, u: &Upload) -> Result
                         .ok_or(Error::Storage(502))
                 })
                 .collect::<Result<std::collections::BTreeSet<_>>>()?;
-            for index in receipts.range(start..end) {
+            for (index, digest) in receipts.range(start..end) {
                 if !missing.contains(index) {
-                    confirmed.insert(*index);
+                    confirmed.insert(*index, digest.clone());
                 }
             }
         }
     }
+    if ready {
+        if receipts.len() as u64 != upload.parts {
+            return Err(Error::Identity);
+        }
+        confirmed = receipts;
+    }
+    let uploaded_parts: Vec<_> = confirmed.keys().copied().collect();
     Ok(
-        json!({"operation_uid":u.operation.to_string(),"completed":false,"ready_to_finalize":ready,"part_size":upload.part_bytes,"workers":1,"max_workers":1,"uploaded_parts":confirmed}),
+        json!({"operation_uid":u.operation.to_string(),"completed":false,"ready_to_finalize":ready,"part_size":upload.part_bytes,"workers":1,"max_workers":1,"uploaded_parts":uploaded_parts,"part_sha256":confirmed}),
     )
 }
 pub(crate) async fn part(

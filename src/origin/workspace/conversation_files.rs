@@ -7,7 +7,7 @@ use super::{
 use crate::{
     api::{
         collaboration::safe_component,
-        upload_limits::{UploadLimit, read_file},
+        upload_limits::{UPLOAD_IDLE, UploadLimit, read_file, upload_progress},
     },
     middleware::auth::Claims,
     origin::{postgres::conversation_files::NewMessageFile, storage},
@@ -34,10 +34,11 @@ pub async fn upload_message_file(
     let mut operation = None;
     let mut spool = None;
     loop {
-        let field = match multipart.next_field().await {
-            Ok(Some(f)) => f,
-            Ok(None) => break,
-            Err(_) => {
+        let field = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+            Err(response) => return response,
+            Ok(Ok(Some(f))) => f,
+            Ok(Ok(None)) => break,
+            Ok(Err(_)) => {
                 return reply(
                     StatusCode::BAD_REQUEST,
                     json!({"response":"The shared-file transfer was incomplete."}),
@@ -48,9 +49,10 @@ pub async fn upload_message_file(
             let mut field = field;
             let mut bytes = Vec::new();
             loop {
-                match field.chunk().await {
-                    Ok(Some(b)) if bytes.len() + b.len() <= 36 => bytes.extend_from_slice(&b),
-                    Ok(None) => break,
+                match upload_progress(field.chunk(), UPLOAD_IDLE).await {
+                    Err(response) => return response,
+                    Ok(Ok(Some(b))) if bytes.len() + b.len() <= 36 => bytes.extend_from_slice(&b),
+                    Ok(Ok(None)) => break,
                     _ => {
                         return reply(
                             StatusCode::BAD_REQUEST,

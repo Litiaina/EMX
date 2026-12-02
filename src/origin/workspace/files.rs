@@ -6,7 +6,7 @@ use super::{
 use crate::{
     api::{
         mx::handler::AttachmentMutationQuery,
-        upload_limits::{UploadLimit, read_file},
+        upload_limits::{UPLOAD_IDLE, UploadLimit, read_file, upload_progress},
     },
     middleware::auth::Claims,
     origin::{
@@ -83,6 +83,13 @@ pub(super) fn transfer_error(error: Error, operation: Option<Uuid>) -> Response 
             StatusCode::CONFLICT,
             json!({"response":message,"operation_uid":operation}),
         ),
+        Error::Database(code) if matches!(code.as_str(), "55P03" | "57014" | "pool_timeout") => {
+            tracing::warn!(sqlstate=%code,operation_uid=?operation,"EMX upload database deadline expired");
+            reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"error":"upload_database_busy","response":"EMX timed out waiting for the database to confirm this upload. Retry with the same file to check its status.","operation_uid":operation}),
+            )
+        }
         Error::Database(code) => {
             tracing::error!(sqlstate=%code,operation_uid=?operation,"Origin file publication was not confirmed; original operation retained");
             reply(
@@ -118,10 +125,11 @@ pub async fn upload_mx_attachment_field(
     let mut files = Vec::new();
     let mut revision = 0;
     loop {
-        let part = match multipart.next_field().await {
-            Ok(Some(f)) => f,
-            Ok(None) => break,
-            Err(_) => {
+        let part = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+            Err(response) => return response,
+            Ok(Ok(Some(f))) => f,
+            Ok(Ok(None)) => break,
+            Ok(Err(_)) => {
                 return reply(
                     StatusCode::BAD_REQUEST,
                     json!({"response":"The multipart transfer was incomplete.","attachments":files,"record_revision":revision}),
@@ -139,9 +147,10 @@ pub async fn upload_mx_attachment_field(
             let mut part = part;
             let mut bytes = Vec::new();
             loop {
-                match part.chunk().await {
-                    Ok(Some(b)) if bytes.len() + b.len() <= 64 => bytes.extend_from_slice(&b),
-                    Ok(None) => break,
+                match upload_progress(part.chunk(), UPLOAD_IDLE).await {
+                    Err(response) => return response,
+                    Ok(Ok(Some(b))) if bytes.len() + b.len() <= 64 => bytes.extend_from_slice(&b),
+                    Ok(Ok(None)) => break,
                     _ => {
                         return reply(
                             StatusCode::BAD_REQUEST,
@@ -207,7 +216,11 @@ pub async fn upload_mx_attachment_field(
             );
         }
         if profile_photo {
-            if !matches!(multipart.next_field().await, Ok(None)) {
+            let end = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+                Ok(result) => result,
+                Err(response) => return response,
+            };
+            if !matches!(end, Ok(None)) {
                 return reply(
                     StatusCode::BAD_REQUEST,
                     json!({"response":"Choose one profile photo per upload."}),
@@ -687,6 +700,17 @@ pub async fn stream_mx_attachment(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn upload_database_deadlines_preserve_retry_identity() {
+        let operation = Uuid::new_v4();
+        let response = transfer_error(Error::Database("57014".into()), Some(operation));
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+        let details: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(details["error"], "upload_database_busy");
+        assert_eq!(details["operation_uid"], operation.to_string());
+    }
+
     #[test]
     fn native_download_ranges_are_exact_and_reject_unsatisfiable_requests() {
         for (text, expected) in [

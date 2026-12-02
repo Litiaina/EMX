@@ -5,7 +5,7 @@ use super::{
     schema::{failure, reply},
 };
 use crate::{
-    api::upload_limits::{UploadLimit, read_file},
+    api::upload_limits::{UPLOAD_IDLE, UploadLimit, read_file, upload_progress},
     middleware::auth::Claims,
     origin::{
         postgres::{Error, drive::uploads::Init},
@@ -41,18 +41,20 @@ pub async fn batch(
             );
         }
     };
-    let metadata = match multipart.next_field().await {
-        Ok(Some(p)) if p.name() == Some("metadata") => p,
+    let metadata = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+        Err(response) => return response,
+        Ok(Ok(Some(p))) if p.name() == Some("metadata") => p,
         _ => return failure(Error::Validation("Send batch metadata first.".into())),
     };
     let mut metadata = metadata;
     let mut data = Vec::new();
     loop {
-        match metadata.chunk().await {
-            Ok(Some(chunk)) if data.len() + chunk.len() <= 32 * 8192 => {
+        match upload_progress(metadata.chunk(), UPLOAD_IDLE).await {
+            Err(response) => return response,
+            Ok(Ok(Some(chunk))) if data.len() + chunk.len() <= 32 * 8192 => {
                 data.extend_from_slice(&chunk)
             }
-            Ok(None) => break,
+            Ok(Ok(None)) => break,
             _ => {
                 return failure(Error::Validation(
                     "Invalid or oversized batch metadata.".into(),
@@ -72,8 +74,9 @@ pub async fn batch(
     }
     let mut files = Vec::new();
     for entry in entries {
-        let part = match multipart.next_field().await {
-            Ok(Some(p)) if p.name() == Some("file") => p,
+        let part = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+            Err(response) => return response,
+            Ok(Ok(Some(p))) if p.name() == Some("file") => p,
             _ => {
                 return failure(Error::Validation(
                     "A batch file is missing or the transfer was interrupted.".into(),
@@ -99,7 +102,11 @@ pub async fn batch(
         };
         files.push((entry, name, mime, spool));
     }
-    if !matches!(multipart.next_field().await, Ok(None)) {
+    let end = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+        Ok(result) => result,
+        Err(response) => return response,
+    };
+    if !matches!(end, Ok(None)) {
         return failure(Error::Validation(
             "Unexpected extra or incomplete batch data.".into(),
         ));

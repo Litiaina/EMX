@@ -4,7 +4,7 @@ use super::{
     schema::{failure, reply},
 };
 use crate::{
-    api::upload_limits::{UploadLimit, read_file},
+    api::upload_limits::{UPLOAD_IDLE, UploadLimit, read_file, upload_progress},
     middleware::auth::Claims,
     origin::{
         postgres::{
@@ -109,8 +109,9 @@ async fn upload(
         Ok(op) => op,
         Err(e) => return e,
     };
-    let field = match multipart.next_field().await {
-        Ok(Some(f)) => f,
+    let field = match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+        Err(response) => return response,
+        Ok(Ok(Some(f))) => f,
         _ => {
             return reply(
                 StatusCode::BAD_REQUEST,
@@ -143,6 +144,16 @@ async fn upload(
         Ok(f) => f,
         Err(e) => return e,
     };
+    match upload_progress(multipart.next_field(), UPLOAD_IDLE).await {
+        Ok(Ok(None)) => {}
+        Err(response) => return response,
+        _ => {
+            return reply(
+                StatusCode::BAD_REQUEST,
+                json!({"response":"Send one complete file per upload."}),
+            );
+        }
+    }
     if spool.is_empty() {
         return reply(
             StatusCode::BAD_REQUEST,

@@ -103,9 +103,15 @@ impl Database {
     pub(crate) async fn drive_receipts(
         &self,
         uid: Uuid,
-    ) -> Result<std::collections::BTreeSet<u64>> {
+    ) -> Result<std::collections::BTreeMap<u64, String>> {
         self.require_ready()?;
-        query("SELECT part_index FROM mx_origin.part_receipts WHERE object_uid=$1 ORDER BY part_index").bind(uid).fetch_all(&self.pool).await?.into_iter().map(|r|r.try_get::<i64,_>(0).map(|n|n as u64).map_err(Into::into)).collect()
+        query("SELECT part_index, sha256 FROM mx_origin.part_receipts WHERE object_uid=$1")
+            .bind(uid)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|row| Ok((row.try_get::<i64, _>(0)? as u64, row.try_get(1)?)))
+            .collect()
     }
     pub(crate) async fn ensure_drive_cancel_job(&self, native: Uuid) -> Result<()> {
         self.require_ready()?;

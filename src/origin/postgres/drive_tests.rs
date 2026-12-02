@@ -9,6 +9,7 @@ use super::{
 use crate::middleware::auth::Claims;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx_core::row::Row;
 use uuid::Uuid;
 fn batch_body(metadata: Value, name: &str, bytes: &[u8]) -> Vec<u8> {
@@ -860,6 +861,10 @@ async fn real_postgres_drive_resume_office_versions_permissions_quota_cancel_and
     .await;
     assert_eq!(resumed["operation_uid"], op);
     assert_eq!(resumed["uploaded_parts"], json!([0]));
+    assert_eq!(
+        resumed["part_sha256"]["0"],
+        super::super::storage::hex(&Sha256::digest(&bytes[..size]))
+    );
     let third = Database::connect(&cfg()).await.unwrap();
     third.verify_schema().await.unwrap();
     let actor_upload = third

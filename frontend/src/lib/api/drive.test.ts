@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 const { json, upload, part } = vi.hoisted(() => ({ json: vi.fn(), upload: vi.fn(), part: vi.fn() }));
-vi.mock('./client', () => ({ apiJson: json, apiUpload: upload, apiUploadPart: part, apiFile: vi.fn() }));
+vi.mock('./client', async importOriginal => ({ ...await importOriginal<typeof import('./client')>(), apiJson: json, apiUpload: upload, apiUploadPart: part, apiFile: vi.fn() }));
 import { uploadDriveFile, uploadDriveBatch, driveList, driveNeighbors, driveSpaceGrant, guestDrive, guestNeighbors } from './drive';
 const options = () => ({ accountUid: crypto.randomUUID(), parentUid: null });
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 beforeEach(() => { json.mockReset(); upload.mockReset(); part.mockReset(); part.mockResolvedValue({stored:true}); });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,7 +41,7 @@ it('retains retry identity even when browser storage is unavailable', async () =
 
 it('uploads only missing parts and finalizes the same operation', async () => {
   const file = new File(['abcdefghij'], 'resume.txt'); const progress = vi.fn();
-  json.mockImplementation(async (path: string) => path.endsWith('/uploads') ? { completed: false, part_size: 4, uploaded_parts: [0, 2] } : path.endsWith('/finish') ? { uid: 'saved' } : { stored: true });
+  json.mockImplementation(async (path: string) => path.endsWith('/uploads') ? { completed: false, part_size: 4, uploaded_parts: [0, 2], part_sha256: {0:digest('abcd'), 2:digest('ij')} } : path.endsWith('/finish') ? { uid: 'saved' } : { stored: true });
   await uploadDriveFile(file, { ...options(), onProgress: progress });
   const init = JSON.parse(json.mock.calls[0][1].body);
   const parts = part.mock.calls;
@@ -51,10 +53,19 @@ it('uploads only missing parts and finalizes the same operation', async () => {
 });
 
 it('reconciles an already finalized N1 object without sending more parts', async () => {
-  json.mockResolvedValueOnce({ part_size: 16, ready_to_finalize: true }).mockResolvedValueOnce({ uid: 'saved' });
+  json.mockResolvedValueOnce({ part_size: 16, ready_to_finalize: true, uploaded_parts: [0], part_sha256: {0:digest('saved bytes')} }).mockResolvedValueOnce({ uid: 'saved' });
   await uploadDriveFile(new File(['saved bytes'], 'lost.txt'), options());
   expect(json).toHaveBeenCalledTimes(2);
   expect(json.mock.calls[1][0]).toMatch(/\/finish$/);
+});
+
+it('rejects different local bytes even when the resume metadata matches', async () => {
+  const original = new File(['abcdefgh'], 'resume.txt', {lastModified: 1000});
+  const other = new File(['wxyzefgh'], original.name, {lastModified: original.lastModified});
+  json.mockResolvedValueOnce({part_size:4, uploaded_parts:[0], part_sha256:{0:digest('abcd')}});
+  await expect(uploadDriveFile(other, options())).rejects.toMatchObject({status:422, message:expect.stringContaining('differs from the stored upload')});
+  expect(part).not.toHaveBeenCalled();
+  expect(json).toHaveBeenCalledTimes(1);
 });
 
 it('does not finalize when a part failed or the upload was canceled', async () => {
@@ -87,7 +98,7 @@ it('accepts console 50 MiB parts instead of imposing the former 32 MiB part ceil
 });
 
 it('keeps acknowledged bytes and retry indicators separate from in-flight progress',async()=>{
-  json.mockResolvedValueOnce({part_size:4,workers:1,uploaded_parts:[0]}).mockResolvedValueOnce({uid:'done'});
+  json.mockResolvedValueOnce({part_size:4,workers:1,uploaded_parts:[0],part_sha256:{0:digest('abcd')}}).mockResolvedValueOnce({uid:'done'});
   part.mockImplementation(async(_path,body,onProgress,_signal,onRetry)=>{onProgress(body.size,body.size);onRetry();});
   const progress=vi.fn();await uploadDriveFile(new File(['abcdefgh'],'retry.txt'),{...options(),previousStoredBytes:4,onProgress:progress});
   expect(progress.mock.calls[0][0].storedBytes).toBe(4);

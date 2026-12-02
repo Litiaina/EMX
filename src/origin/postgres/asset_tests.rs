@@ -503,6 +503,12 @@ async fn real_postgres_native_assets_revisions_privacy_recovery_and_retention() 
     db.set_node_state(object.node_uid, node_revision, "offline")
         .await
         .unwrap();
+    let before_purge: String = query("SELECT clock_timestamp()::text")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+        .try_get(0)
+        .unwrap();
     crate::origin::reclamation::batch(&db).await.unwrap();
     assert_eq!(db.get_object(staff_object).await.unwrap().state, "retiring");
     let budget_after:i64=query("SELECT committed_bytes FROM mx_origin.storage_pools WHERE node_uid=$1 AND pool_id=$2 AND generation=$3").bind(object.node_uid).bind(&object.pool_id).bind(object.generation).fetch_one(&db.pool).await.unwrap().try_get(0).unwrap();
@@ -510,7 +516,19 @@ async fn real_postgres_native_assets_revisions_privacy_recovery_and_retention() 
         budget_before, budget_after,
         "an unavailable owner is not a delete acknowledgement"
     );
-    let delayed:bool=query("SELECT attempts>0 AND lease_owner IS NULL AND next_attempt_at>clock_timestamp() AS delayed FROM mx_origin.purge_jobs WHERE object_uid=$1").bind(staff_object).fetch_one(&db.pool).await.unwrap().try_get("delayed").unwrap();
+    // Check the scheduled backoff, even if filesystem work consumes the delay.
+    let delayed: bool = query(
+        "SELECT attempts > 0 AND lease_owner IS NULL
+            AND next_attempt_at >= $2::text::timestamptz + interval '5 seconds'
+         FROM mx_origin.purge_jobs WHERE object_uid=$1",
+    )
+    .bind(staff_object)
+    .bind(before_purge)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap()
+    .try_get(0)
+    .unwrap();
     assert!(delayed);
     db.set_node_state(object.node_uid, node_revision + 1, "active")
         .await

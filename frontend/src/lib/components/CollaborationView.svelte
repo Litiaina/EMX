@@ -67,7 +67,10 @@
   let pendingFiles = $state<File[]>([]); let loading = $state(true); let conversationLoading = $state(false); let sending = $state(false); let error = $state('');
   let attachmentNotice = $state(''); let fileDragDepth = $state(0);
   let drivePickerOpen = $state(false); let driveCopying = $state(false);
-  type PendingSend = { channelUid: string; uid: string; body: string; mentions: string[]; records: string[]; reply: string | null };
+  type PendingSend = {
+    channelUid: string; uid: string; body: string; mentions: string[]; records: string[]; reply: string | null;
+    fileOperations: Map<File, string>;
+  };
   let pendingSend = $state<PendingSend | null>(null);
   const composerDrafts = new Map<string, { body: string; files: File[]; records: string[]; mentions: string[]; reply: ChatMessage | null; submission: PendingSend | null }>();
   let hasMoreMessages = $state(false); let reachedBeginning = $state(false); let loadingOlder = $state(false);
@@ -681,13 +684,16 @@
     try {
       const channelUid = selected.uid;
       const messageText = body.trim() || (pendingFiles.length ? `Shared ${pendingFiles.length} file${pendingFiles.length === 1 ? '' : 's'}` : `Shared ${pendingRecordUids.length} record${pendingRecordUids.length === 1 ? '' : 's'}`);
-      if (!pendingSend) pendingSend = { channelUid, uid: operationUid(), body: messageText, mentions: [...pendingMentionUids], records: [...pendingRecordUids], reply: replyingTo?.uid || null };
+      if (!pendingSend) pendingSend = { channelUid, uid: operationUid(), body: messageText, mentions: [...pendingMentionUids], records: [...pendingRecordUids], reply: replyingTo?.uid || null, fileOperations: new Map() };
       const submission = pendingSend;
       const result = await sendMessage(channelUid, submission.body, submission.mentions, submission.records, submission.reply, submission.uid);
       acknowledged = true;
       messages = mergeMessages(messages, [result.message]);
       for (const file of [...pendingFiles]) {
-        await uploadMessageFile(result.message.uid, file);
+        const operation = submission.fileOperations.get(file) ?? operationUid();
+        submission.fileOperations.set(file, operation);
+        await uploadMessageFile(result.message.uid, file, undefined, operation);
+        submission.fileOperations.delete(file);
         releasePendingPreview(file);
         pendingFiles = pendingFiles.filter((pending) => pending !== file);
       }
@@ -1027,7 +1033,7 @@
             <div class="composer-entry" data-mention-composer>
               <button class="composer-action" type="button" disabled={sending || !!pendingSend || driveCopying} onclick={() => drivePickerOpen = true} title="Attach a copy from EMX Drive"><HardDrive size={14} /><span>{driveCopying ? 'Copying Drive file…' : 'EMX Drive'}</span></button>
               {#if mentionOpen}<div id="composer-mention-options" class="composer-mention-menu" role="listbox" aria-label="People in this conversation"><header><AtSign size={14} /><span><strong>Mention someone</strong><small>{mentionQuery ? `Results for “${mentionQuery}”` : 'People in this conversation'}</small></span></header>{#if mentionSuggestions.length}<div>{#each mentionSuggestions as user, index}<button class:active={mentionActiveIndex === index} type="button" role="option" aria-selected={mentionActiveIndex === index} onmouseenter={() => mentionActiveIndex = index} onmousedown={(event) => event.preventDefault()} onclick={() => chooseMention(user)}><span class="message-avatar"><ProfileAvatar userUid={user.uid} name={user.name} updatedAt={user.profile_photo_updated_at} online={isUserOnline(user.uid)} /></span><span><strong>{user.name}</strong><small class:online={isUserOnline(user.uid)}>{isUserOnline(user.uid) ? 'Online' : 'Offline'}</small></span><span class="mention-enter">↵</span></button>{/each}</div>{:else}<p>{membersLoaded || selected.kind === 'direct' ? 'No matching people in this conversation.' : 'Loading people…'}</p>{/if}</div>{/if}
-              {#if pendingSend}<p class="muted small" role="status">A send is pending. Retry sends the same message, not a duplicate. Check shared files before retrying an interrupted upload.</p>{/if}
+              {#if pendingSend}<p class="muted small" role="status">A send is pending. Retry resumes the same message and remaining attachments.</p>{/if}
               <textarea bind:this={composerTextarea} bind:value={body} readonly={sending || !!pendingSend} oninput={composerInput} onkeydown={composerKeydown} rows="2" placeholder={`Message ${selected.name}`} aria-label="Message" aria-autocomplete="list" aria-controls="composer-mention-options"></textarea>
               <div class="composer-commandbar"><div><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
             </div>

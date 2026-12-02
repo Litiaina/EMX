@@ -11,12 +11,30 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::{future::Future, time::Duration};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 use super::deployment::UploadSettings;
 use crate::config::load_config::CONFIG;
 
 const MIB: usize = 1024 * 1024;
+pub(crate) const UPLOAD_IDLE: Duration = Duration::from_secs(60);
+
+pub(crate) async fn upload_progress<T>(
+    next: impl Future<Output = T>,
+    idle: Duration,
+) -> Result<T, Response> {
+    tokio::time::timeout(idle, next).await.map_err(|_| {
+        (
+            StatusCode::REQUEST_TIMEOUT,
+            Json(json!({
+                "error": "upload_stalled",
+                "response": "EMX stopped receiving upload data. Retry the same file when connected.",
+            })),
+        )
+            .into_response()
+    })
+}
 
 #[derive(Clone, Copy)]
 pub struct UploadLimit {
@@ -81,7 +99,7 @@ pub struct SaveLimits {
 }
 
 fn unavailable() -> Response {
-    (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"response":"MX could not load the upload policy. Retry when connected; no file was accepted."}))).into_response()
+    (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"response":"EMX could not load the upload policy. Retry when connected; no file was accepted."}))).into_response()
 }
 
 pub async fn record_body(request: Request, next: Next) -> Response {
@@ -195,7 +213,7 @@ impl Drop for UploadFile {
 }
 
 fn spool_error(_: std::io::Error) -> Response {
-    (StatusCode::INSUFFICIENT_STORAGE, Json(json!({"response":"MX could not stage this upload on its temporary disk. Check free space and permissions for the MX service's TMPDIR, then retry. The file was not saved."}))).into_response()
+    (StatusCode::INSUFFICIENT_STORAGE, Json(json!({"response":"EMX could not stage this upload on its temporary disk. Check free space and permissions for the EMX service's TMPDIR, then retry. The file was not saved."}))).into_response()
 }
 
 /// Bound RAM independently of administrator policy; stop oversized files before
@@ -206,7 +224,7 @@ pub async fn read_file(
 ) -> Result<UploadFile, Response> {
     let mut upload = UploadFile::create().map_err(spool_error)?;
     loop {
-        let chunk = field.chunk().await.map_err(|error| {
+        let chunk = upload_progress(field.chunk(), UPLOAD_IDLE).await?.map_err(|error| {
             if error.status() == StatusCode::PAYLOAD_TOO_LARGE {limit.rejection()}
             else {(StatusCode::BAD_REQUEST,Json(json!({"response":"The file transfer was incomplete. Your original file was not changed; retry the upload."}))).into_response()}
         })?;

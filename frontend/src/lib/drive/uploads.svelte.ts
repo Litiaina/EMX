@@ -57,7 +57,8 @@ export function createDriveUploads(accountUid: string) {
       item.status = 'needs_file';
       persist(); // Save acknowledged progress before releasing a broken File handle.
       item.file = null;
-      item.error = 'Your browser could no longer read the selected file. Select the original file to continue; completed parts are retained.';
+      item.error = reason instanceof ApiError ? reason.message
+        : 'Your browser could no longer read the selected file. Select the original file to continue; completed parts are retained.';
     } else if (item.manuallyPaused) item.status = 'paused';
     else if (transient(reason) || offline() && !(reason instanceof ApiError)) {
       item.status = 'waiting'; item.retryCount++;

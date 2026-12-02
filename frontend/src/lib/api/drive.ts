@@ -1,4 +1,4 @@
-import { apiJson, apiFile, apiUpload, apiUploadPart } from './client';
+import { ApiError, apiJson, apiFile, apiUpload, apiUploadPart } from './client';
 import { UploadMeter } from '../util/uploadProgress';
 import { driveUploadSlots } from '../drive/uploadSlots';
 
@@ -56,8 +56,8 @@ export async function driveDownload(item: Pick<DriveItem, 'uid' | 'name'>, versi
   const link = document.createElement('a'); link.href = `${ticket.url}?download=true`; link.download = item.name; link.rel = 'noreferrer'; link.click();
 }
 
-interface UploadState { operation_uid?: string; completed: boolean; item?: DriveItem; part_size?: number; workers?: number; max_workers?: number; uploaded_parts?: number[]; ready_to_finalize?: boolean }
-export interface UploadProgress { loaded: number; storedBytes?: number; total: number; phase: 'initializing' | 'uploading' | 'retrying' | 'finalizing'; resumedParts: number; bytesPerSecond: number; etaSeconds: number | null }
+interface UploadState { operation_uid?: string; completed: boolean; item?: DriveItem; part_size?: number; workers?: number; max_workers?: number; uploaded_parts?: number[]; part_sha256?: Record<string, string>; ready_to_finalize?: boolean }
+export interface UploadProgress { loaded: number; storedBytes?: number; total: number; phase: 'initializing' | 'verifying' | 'uploading' | 'retrying' | 'finalizing'; resumedParts: number; bytesPerSecond: number; etaSeconds: number | null }
 export interface DriveUploadOptions { accountUid: string; parentUid: string | null; versionOf?: Pick<DriveItem, 'uid' | 'revision'>; operationUid?: string; previousStoredBytes?: number; signal?: AbortSignal; onOperation?: (uid: string) => void; onProgress?: (progress: UploadProgress) => void }
 export const driveCancelUpload = (operation: string) => apiJson(`${root}/uploads/${encodeURIComponent(operation)}`, { method: 'DELETE', retrySafe: true });
 const pageOperations = new Map<string, { uid: string; time: number }>();
@@ -89,7 +89,23 @@ export async function uploadDriveFile(file: File, options: DriveUploadOptions): 
   if (!Number.isSafeInteger(partSize) || !partSize || partSize <= 0 || partSize > 50 * 1024 * 1024) throw new Error('EMX returned an invalid multipart size.');
   const parts = Math.max(1, Math.ceil(file.size / partSize)); const present = new Set(state.uploaded_parts || []);
   if ([...present].some((index) => !Number.isSafeInteger(index) || index < 0 || index >= parts)) throw new Error('EMX returned an invalid stored part index.');
+  if (state.ready_to_finalize && file.size > 0 && present.size !== parts) throw new Error('EMX returned incomplete receipts for this upload.');
   let loaded = Array.from(present).reduce((size, index) => size + Math.max(0, Math.min(partSize, file.size - index * partSize)), 0);
+  if (present.size) {
+    progress('verifying', loaded, present.size);
+    for (const index of present) {
+      signal?.throwIfAborted();
+      const expected = state.part_sha256?.[index];
+      if (!expected || !/^[0-9a-f]{64}$/.test(expected)) throw new Error('EMX could not verify stored upload parts. Check that the server and browser are running the same build, then retry.');
+      const start = index * partSize;
+      const actual = await crypto.subtle.digest('SHA-256', await file.slice(start, start + partSize).arrayBuffer());
+      signal?.throwIfAborted();
+      const hex = Array.from(new Uint8Array(actual), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hex !== expected) {
+        throw new ApiError('The selected file differs from the stored upload. Choose the original file to resume.', 422, {error:'upload_source_mismatch'});
+      }
+    }
+  }
   let nextIndex = state.ready_to_finalize ? parts : 0;
   if (state.ready_to_finalize) loaded = file.size;
   progress('uploading', loaded, present.size);

@@ -4,6 +4,7 @@ use super::{
     schema::{failure, reply},
 };
 use crate::{
+    api::upload_limits::{UPLOAD_IDLE, upload_progress},
     middleware::auth::Claims,
     origin::{
         drive_storage,
@@ -12,14 +13,15 @@ use crate::{
 };
 use axum::{
     Json,
-    body::Body,
+    body::{Body, Bytes},
     extract::{Path, Query},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+use http_body_util::BodyExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::Duration};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 pub(crate) use drive_storage::MAX_PART_BYTES;
@@ -31,11 +33,31 @@ async fn part_permit() -> Result<tokio::sync::SemaphorePermit<'static>, Response
         .map_err(|_| response(Err(Error::Storage(429))))?
         .map_err(|_| response(Err(Error::Storage(429))))
 }
-async fn read_part(body: Body, limit: usize) -> Result<axum::body::Bytes, Response> {
-    axum::body::to_bytes(body,limit).await.map_err(|e|{
-        let large=std::error::Error::source(&e).is_some_and(|s|s.is::<http_body_util::LengthLimitError>());
-        reply(if large{StatusCode::PAYLOAD_TOO_LARGE}else{StatusCode::REQUEST_TIMEOUT},json!({"response":if large{"Upload part exceeds the negotiated limit."}else{"The upload part was interrupted. Retry the identical part."}}))
-    })
+async fn read_part(mut body: Body, limit: usize, idle: Duration) -> Result<Bytes, Response> {
+    let mut buffer = Vec::new();
+    while let Some(frame) = upload_progress(body.frame(), idle).await? {
+        let frame = frame.map_err(|_| {
+            reply(
+                StatusCode::REQUEST_TIMEOUT,
+                json!({"response":"The upload part was interrupted. Retry the identical part."}),
+            )
+        })?;
+        if let Ok(data) = frame.into_data() {
+            if data.len() > limit.saturating_sub(buffer.len()) {
+                return Err(reply(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    json!({"response":"Upload part exceeds the negotiated limit."}),
+                ));
+            }
+            let needed = buffer.len() + data.len();
+            if needed > buffer.capacity() {
+                let capacity = needed.max(buffer.capacity().saturating_mul(2)).min(limit);
+                buffer.reserve_exact(capacity - buffer.len());
+            }
+            buffer.extend_from_slice(&data);
+        }
+    }
+    Ok(Bytes::from(buffer))
 }
 fn response(result: Result<Value, Error>) -> Response {
     match result {
@@ -111,10 +133,6 @@ pub async fn part(
     Path((operation, index)): Path<(String, u64)>,
     body: Body,
 ) -> Response {
-    let permit = match part_permit().await {
-        Ok(p) => p,
-        Err(r) => return r,
-    };
     let Ok(operation) = Uuid::parse_str(&operation) else {
         return failure(Error::NotFound);
     };
@@ -125,7 +143,11 @@ pub async fn part(
     if u.completed {
         return response(Err(Error::Conflict("This file is already uploaded.")));
     }
-    let bytes = match read_part(body, MAX_PART_BYTES).await {
+    let permit = match part_permit().await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let bytes = match read_part(body, MAX_PART_BYTES, UPLOAD_IDLE).await {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -310,18 +332,38 @@ mod tests {
             ))
         }));
         assert_eq!(
-            read_part(broken, 4).await.unwrap_err().status(),
+            read_part(broken, 4, UPLOAD_IDLE).await.unwrap_err().status(),
             StatusCode::REQUEST_TIMEOUT
         );
         assert_eq!(
-            read_part(Body::from("oversized"), 4)
+            read_part(Body::from("oversized"), 4, UPLOAD_IDLE)
                 .await
                 .unwrap_err()
                 .status(),
             StatusCode::PAYLOAD_TOO_LARGE
         );
-        assert_eq!(read_part(Body::from("ok"), 4).await.unwrap(), "ok");
+        assert_eq!(
+            read_part(Body::from("ok"), 4, UPLOAD_IDLE).await.unwrap(),
+            "ok"
+        );
     }
+    #[tokio::test]
+    async fn incomplete_part_gets_a_structured_idle_timeout() {
+        use futures::StreamExt;
+
+        let stalled = Body::from_stream(
+            futures::stream::once(async { Ok::<_, std::io::Error>(Bytes::from_static(b"partial")) })
+                .chain(futures::stream::pending()),
+        );
+        let response = read_part(stalled, 16, Duration::from_millis(15))
+            .await
+            .unwrap_err();
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+        let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+        let details: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(details["error"], "upload_stalled");
+    }
+
     #[tokio::test]
     async fn contending_parts_wait_without_exceeding_bounded_body_memory() {
         let mut held = Vec::new();
