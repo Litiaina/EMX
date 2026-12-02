@@ -1,7 +1,8 @@
 use super::{Claim, Database, Error, Result, query};
 use crate::{api::upload_limits::UploadFile, origin::link};
 use sha2::{Digest, Sha256};
-use sqlx_core::row::Row;
+use sqlx_core::{row::Row, transaction::Transaction};
+use sqlx_postgres::Postgres;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
 
@@ -55,18 +56,20 @@ impl Database {
         }
         Ok(())
     }
-    pub(crate) async fn bind_payload(&self, uid: Uuid, digest: &str) -> Result<()> {
-        self.require_ready()?;
-        let mut tx = self.pool.begin().await?;
+    pub(super) async fn bind_payload(
+        tx: &mut Transaction<'_, Postgres>,
+        uid: Uuid,
+        digest: &str,
+    ) -> Result<()> {
         query("INSERT INTO mx_origin.object_payloads VALUES($1,$2) ON CONFLICT DO NOTHING")
             .bind(uid)
             .bind(digest)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         let stored: String =
             query("SELECT sha256 FROM mx_origin.object_payloads WHERE object_uid=$1")
                 .bind(uid)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?
                 .try_get("sha256")?;
         if stored != digest {
@@ -74,7 +77,6 @@ impl Database {
                 "This operation already belongs to different file contents.",
             ));
         }
-        tx.commit().await?;
         Ok(())
     }
     pub(crate) async fn payload_pool(&self, uid: Uuid) -> Result<link::Pool> {

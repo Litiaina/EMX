@@ -4,13 +4,12 @@ use super::{
     Database, Error, Result,
     accounts::actor,
     conversation_messages::{selected_message, selected_message_for_file},
-    conversations::{invalidations, members},
     modules::event,
     query,
 };
 use crate::middleware::auth::Claims;
 use serde_json::{Value, json};
-use sqlx_core::{row::Row, transaction::Transaction};
+use sqlx_core::{row::Row, transaction::Transaction, types::Json};
 use sqlx_postgres::{PgRow, Postgres};
 use uuid::Uuid;
 
@@ -127,35 +126,51 @@ impl Database {
             .bind(object).bind(f.operation).bind(f.size).bind(&f.mime).bind(&f.sha256).fetch_optional(&mut *tx).await?.is_none() {
             return Err(Error::Conflict("The original shared-file payload is not durably ready."));
         }
-        let sequence: i64 = query(
-            "UPDATE mx_workspace.channels SET sequence=sequence+1 WHERE uid=$1 RETURNING sequence",
+        let now = chrono::Utc::now().timestamp_millis();
+        // Keep the channel sequence, attachment, and notifications in the same
+        // transaction. PostgreSQL can do the writes without returning the
+        // sequence and entire membership list to the application first.
+        let row = query(
+            "WITH ordered AS (
+                UPDATE mx_workspace.channels SET sequence=sequence+1 WHERE uid=$1 RETURNING sequence
+             ), attached AS (
+                INSERT INTO mx_workspace.message_files
+                    (uid,message_uid,file_name,mime_type,total_bytes,object_uid,created_at,activity_sequence)
+                SELECT $2,$3,$4,$5,$6,$7,$8,sequence FROM ordered RETURNING *
+             ), confirmed AS (
+                UPDATE mx_workspace.message_file_uploads SET published=TRUE
+                WHERE operation_uid=$9 AND EXISTS (SELECT FROM attached)
+             ), released AS (
+                DELETE FROM mx_origin.object_references
+                WHERE object_uid=$7 AND owner_kind='workspace_upload' AND owner_uid=$9::uuid::text
+                  AND EXISTS (SELECT FROM attached)
+             )
+             SELECT * FROM attached",
         )
         .bind(&channel)
+        .bind(&uid)
+        .bind(&f.message)
+        .bind(&f.name)
+        .bind(&f.mime)
+        .bind(f.size)
+        .bind(object)
+        .bind(now)
+        .bind(f.operation)
         .fetch_one(&mut *tx)
-        .await?
-        .try_get(0)?;
-        query("INSERT INTO mx_workspace.message_files(uid,message_uid,file_name,mime_type,total_bytes,object_uid,created_at,activity_sequence) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
-            .bind(&uid).bind(&f.message).bind(&f.name).bind(&f.mime).bind(f.size).bind(object).bind(chrono::Utc::now().timestamp_millis()).bind(sequence).execute(&mut *tx).await?;
-        query("UPDATE mx_workspace.message_file_uploads SET published=TRUE WHERE operation_uid=$1")
-            .bind(f.operation)
-            .execute(&mut *tx)
-            .await?;
-        query("DELETE FROM mx_origin.object_references WHERE object_uid=$1 AND owner_kind='workspace_upload' AND owner_uid=$2").bind(object).bind(f.operation.to_string()).execute(&mut *tx).await?;
-        let recipients = members(&mut tx, &channel).await?;
-        invalidations(
-            &mut tx,
-            claims,
-            &channel,
-            "file.shared",
-            Some(&f.message),
-            &recipients,
+        .await?;
+        query(
+            "INSERT INTO mx_workspace.events(event_uid,recipient_uid,actor_uid,kind,payload,created_at)
+             SELECT gen_random_uuid(),cm.user_uid,$2,'file.shared',$3,$4
+             FROM mx_workspace.channel_members cm JOIN mx_workspace.users u ON u.uid=cm.user_uid
+             WHERE cm.channel_uid=$1",
         )
+        .bind(&channel)
+        .bind(&claims.uid)
+        .bind(Json(json!({"channel_uid":channel,"uid":f.message})))
+        .bind(now)
+        .execute(&mut *tx)
         .await?;
         event(&mut tx,claims,None,"file.notice",json!({"channel_uid":channel,"message_uid":f.message,"file_uid":uid,"file_name":f.name})).await?;
-        let row = query("SELECT * FROM mx_workspace.message_files WHERE uid=$1")
-            .bind(uid)
-            .fetch_one(&mut *tx)
-            .await?;
         let meta = metadata(&row)?;
         tx.commit().await?;
         Ok(meta)

@@ -439,6 +439,27 @@ impl Connection {
         self.reusable = true;
         Ok(())
     }
+    pub(crate) async fn put<R: AsyncRead + Unpin>(
+        &mut self,
+        upload: &Upload,
+        source: &mut R,
+    ) -> Result<(), Error> {
+        self.reusable = false;
+        let result = value(
+            self.client
+                .as_mut()
+                .expect("native connection owns its client")
+                .put(upload.object_key.clone(), upload.total_bytes, source)
+                .await?,
+        )?;
+        if result["object_key"].as_str() != Some(upload.object_key.as_str())
+            || result["total_bytes"].as_u64() != Some(upload.total_bytes)
+        {
+            return Err(Error::Contract("publication identity or length mismatch"));
+        }
+        self.reusable = true;
+        Ok(())
+    }
     pub(crate) async fn finalize(&mut self, upload: &Upload) -> Result<(), Error> {
         let result = self
             .control(Command::UploadFinalize {

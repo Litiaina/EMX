@@ -162,6 +162,48 @@ Private evidence is under
 Mixed-workspace concurrency, the 15 GiB case and power-loss recovery remain
 outside this run.
 
+## Small-file publication and PostgreSQL contention
+
+EMX now charges an eligible pool and stores the immutable upload identity
+and content digest in one PostgreSQL statement after operation admission.
+Reservations lock the budget counters while allowing foreign-key checks.
+A fresh spooled file of at most 1 MiB uses N1's existing strict single-part
+publication command. EMX checks the acknowledgement against the exact LINK
+key and file size, then records the receipt and the ready object together in
+PostgreSQL. A retry still resolves the original native allocation and requires
+acknowledged native publication before users can open the file.
+
+Collaboration now updates the channel's activity sequence, inserts the
+attachment, and releases the staging reference with one database statement.
+The same transaction writes the existing member invalidations and notification
+event. Channel membership checks and commit ordering protect revocation and
+read watermarks as before. PostgreSQL synchronous commits remain enabled.
+
+On the shared test HDD with PostgreSQL 17.11 and two native N1
+`1.0.0-RC.2` owners, the final build passed the native Drive, Files, asset,
+record and Collaboration correctness suites. The record fault scenario drops
+both single-request publication and multipart finalize acknowledgements to
+check that retry preserves the exact allocation.
+
+The same build completed 100 concurrent record attachment uploads and
+exact-byte downloads in **12.37 seconds**. The two successful Collaboration
+bursts completed all 100 upload/download pairs in **29.04** and **30.92
+seconds**. Each individual request had a 30-second deadline. A third
+Collaboration burst had **20 client timeouts**, so that same-message
+workload remains unqualified on the shared HDD.
+
+With PostgreSQL on a second physical test HDD and both existing N1 owners
+on the first HDD, the same Collaboration workload passed **three consecutive
+runs** in **12.12**, **12.18** and **14.11 seconds**. Each run verified every
+download against the original bytes. The deadline, native engine, and
+synchronous-commit policy stayed the same. All 271 ordinary Rust tests
+also passed.
+
+Raw logs for these runs are under
+`/mnt/HDD1TB001/mx-origin-tests/emx-upload-throughput.nWVs9Fev/artifacts/`.
+These tests use two HTTP routers in one process and leave mixed-workspace
+capacity and multi-process qualification open.
+
 ## Remaining release gates
 
 Full-workspace integration, imports/reports, backup/updater recovery, deployment

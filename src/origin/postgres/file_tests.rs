@@ -82,9 +82,9 @@ async fn finalize_loss_proxy() -> FaultProxy {
                             return Ok(());
                         }
                         tail.extend_from_slice(&buffer[..n]);
-                        if tail
-                            .windows(b"upload.finalize".len())
-                            .any(|p| p == b"upload.finalize")
+                        if [b"upload.finalize".as_slice(), b"upload.put".as_slice()]
+                            .iter()
+                            .any(|command| tail.windows(command.len()).any(|frame| frame == *command))
                         {
                             f.store(true, Ordering::SeqCst);
                         }
@@ -101,7 +101,7 @@ async fn finalize_loss_proxy() -> FaultProxy {
                         if n == 0 {
                             return Ok::<_, std::io::Error>(());
                         }
-                        // One response belongs to this finalize. A persistent
+                        // One response belongs to this publication. A persistent
                         // connection's later Ping/part frames are different RPCs.
                         let finalizing = finalize.swap(false, Ordering::SeqCst);
                         if finalizing && d.load(Ordering::SeqCst) {
@@ -974,8 +974,8 @@ async fn native_files_case(users: usize) {
         );
         assert!(!path.contains("New_value"));
     }
-    // Real reply loss: readable/stat is not publication. Even on retry, require
-    // the exact idempotent native finalize ACK before publishing metadata.
+    // Drop the first single-request publication ACK and the next finalize ACK.
+    // Retry must receive a strict native ACK before publishing metadata.
     let proxy = finalize_loss_proxy().await;
     let enrolled = query("SELECT * FROM mx_origin.storage_nodes ORDER BY endpoint")
         .fetch_all(&db.pool)

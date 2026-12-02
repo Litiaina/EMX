@@ -177,6 +177,27 @@ async fn real_postgres_federation_concurrency_and_failure_boundaries() {
         .abandon_unallocated(independent.uid, independent.revision)
         .await
         .unwrap();
+    let bound_op = Uuid::new_v4();
+    let digest = "a".repeat(64);
+    let stored = other
+        .reserve_payload(bound_op, "fingerprint", 3, "text/plain", &digest)
+        .await
+        .unwrap();
+    assert_eq!(
+        db.reserve_payload(bound_op, "fingerprint", 3, "text/plain", &digest)
+            .await
+            .unwrap()
+            .uid,
+        stored.uid
+    );
+    assert!(matches!(
+        db.reserve_payload(bound_op, "fingerprint", 3, "text/plain", &"b".repeat(64)).await,
+        Err(Error::Conflict(_))
+    ));
+    other
+        .abandon_unallocated(stored.uid, stored.revision)
+        .await
+        .unwrap();
     let cloned = Uuid::new_v4();
     db.register_node(&NodeSpec {
         uid: cloned,

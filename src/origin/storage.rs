@@ -148,9 +148,8 @@ pub(crate) async fn store_file(
     sha256: &str,
 ) -> Result<Object> {
     let mut object = db
-        .reserve(operation, logical, file.len() as i64, mime)
+        .reserve_payload(operation, logical, file.len() as i64, mime, sha256)
         .await?;
-    db.bind_payload(object.uid, sha256).await?;
     if object.state == "ready" {
         return Ok(object);
     }
@@ -161,7 +160,8 @@ pub(crate) async fn store_file(
     let client = client(&route).await?;
     let pool = db.payload_pool(object.uid).await?;
     let owner = Uuid::new_v4();
-    let (claim, upload) = if object.state == "reserved" {
+    let fresh = object.state == "reserved";
+    let (claim, upload) = if fresh {
         // Admission/authentication and local geometry can fail BEFORE init is
         // sent. Leave those failures reserved/retryable, not ambiguously allocating.
         link::geometry(object.size as u64, 8 << 20, &pool).map_err(failure)?;
@@ -194,6 +194,18 @@ pub(crate) async fn store_file(
         ));
     };
     let result = async {
+        let owner = operation.to_string();
+        let first_ref = Some(("workspace_upload", owner.as_str()));
+        // Small fresh spools can use N1's strict single-request publication.
+        // Replays use the existing stat/parts/finalize recovery on the same key.
+        if fresh && upload.total_bytes <= (1 << 20) && upload.parts == 1 {
+            let mut connection = client.connect().await.map_err(failure)?;
+            connection.put(&upload, &mut file.file).await.map_err(failure)?;
+            drop(connection);
+            return db
+                .publish_single_part(&claim, &upload.object_key, object.size, first_ref, sha256)
+                .await;
+        }
         let mut connection = client.connect().await.map_err(failure)?;
         // A finalize reply/database commit may have been lost. Resolve the
         // SAME identity; a stat is not a SHA-256 of raw source bytes.
@@ -276,7 +288,7 @@ pub(crate) async fn store_file(
             &claim,
             &upload.object_key,
             object.size,
-            Some(("workspace_upload", &operation.to_string())),
+            first_ref,
         )
         .await
     }

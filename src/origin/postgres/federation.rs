@@ -263,6 +263,29 @@ impl Database {
         size: i64,
         mime: &str,
     ) -> Result<Object> {
+        self.reserve_object(operation, logical, size, mime, None).await
+    }
+
+    pub(crate) async fn reserve_payload(
+        &self,
+        operation: Uuid,
+        logical: &str,
+        size: i64,
+        mime: &str,
+        digest: &str,
+    ) -> Result<Object> {
+        self.reserve_object(operation, logical, size, mime, Some(digest))
+            .await
+    }
+
+    async fn reserve_object(
+        &self,
+        operation: Uuid,
+        logical: &str,
+        size: i64,
+        mime: &str,
+        digest: Option<&str>,
+    ) -> Result<Object> {
         self.require_ready()?;
         if size < 0 || !text(logical, 4096) || !text(mime, 200) {
             return Err(Error::Configuration("invalid immutable object reservation"));
@@ -284,6 +307,9 @@ impl Database {
             if object.logical_key != logical || object.size != size || object.content_type != mime {
                 return Err(Error::Conflict("operation ID belongs to different content"));
             }
+            if let Some(digest) = digest {
+                Self::bind_payload(&mut tx, object.uid, digest).await?;
+            }
             tx.commit().await?;
             return Ok(object);
         }
@@ -299,47 +325,52 @@ impl Database {
         // Otherwise concurrent ORDER BY snapshots all queue behind one pool
         // while another independent owner is idle. SKIP LOCKED is a preference,
         // not a false 'no capacity' result: retain bounded ordinary waiting when
-        // every eligible budget is momentarily locked. No mutation is retried.
-        let available = query(&format!(
-            "{placement} FOR UPDATE OF p SKIP LOCKED FOR SHARE OF n"
-        ))
-        .bind(size)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let pool = match available {
-            Some(pool) => pool,
-            None => match query(&format!("{placement} FOR UPDATE OF p FOR SHARE OF n"))
-                .bind(size)
-                .fetch_optional(&mut *tx)
-                .await? {
-                    Some(pool) => pool,
-                    None => {
-                        let remaining: Option<i64> = query(&format!(
-                            "SELECT max(p.capacity_bytes-p.committed_bytes-p.reserved_bytes) {writable}"
-                        ))
-                        .fetch_one(&mut *tx)
-                        .await?
-                        .try_get(0)?;
-                        return Err(match remaining {
-                            Some(available) if available < size => Error::StorageCapacity {
-                                requested: size,
-                                available,
-                            },
-                            _ => Error::NoPlacement,
-                        });
-                    }
-                },
-        };
-        let node: Uuid = pool.try_get("node_uid")?;
-        let pool_id: String = pool.try_get("pool_id")?;
-        let generation: i64 = pool.try_get("generation")?;
-        let changed=query("UPDATE mx_origin.storage_pools SET reserved_bytes=reserved_bytes+$1 WHERE node_uid=$2 AND pool_id=$3 AND generation=$4 AND $1<=capacity_bytes-committed_bytes-reserved_bytes")
-            .bind(size).bind(node).bind(&pool_id).bind(generation).execute(&mut *tx).await?.rows_affected();
-        if changed != 1 {
-            return Err(Error::NoPlacement);
+        // every eligible budget is momentarily locked. Budget changes do not
+        // change the key, so they remain compatible with foreign-key checks.
+        let reserve = |locking: &str| format!(
+            "WITH selected AS ({placement} {locking}),
+             charged AS (
+                UPDATE mx_origin.storage_pools p SET reserved_bytes=p.reserved_bytes+$1
+                FROM selected s WHERE (p.node_uid,p.pool_id,p.generation)=(s.node_uid,s.pool_id,s.generation)
+                  AND $1<=p.capacity_bytes-p.committed_bytes-p.reserved_bytes
+                RETURNING p.node_uid,p.pool_id,p.generation
+             ), created AS (
+                INSERT INTO mx_origin.objects(uid,operation_uid,logical_key,total_bytes,content_type,node_uid,pool_id,generation)
+                SELECT $2,$3,$4,$1,$5,node_uid,pool_id,generation FROM charged RETURNING *
+             ), bound AS (
+                INSERT INTO mx_origin.object_payloads(object_uid,sha256)
+                SELECT uid,$6 FROM created WHERE $6::text IS NOT NULL
+             )
+             SELECT * FROM created"
+        );
+        let uid = Uuid::new_v4();
+        let mut row = None;
+        for locking in [
+            "FOR NO KEY UPDATE OF p SKIP LOCKED FOR SHARE OF n",
+            "FOR NO KEY UPDATE OF p FOR SHARE OF n",
+        ] {
+            row = query(&reserve(locking))
+                .bind(size).bind(uid).bind(operation).bind(logical).bind(mime).bind(digest)
+                .fetch_optional(&mut *tx).await?;
+            if row.is_some() {
+                break;
+            }
         }
-        let row=query("INSERT INTO mx_origin.objects(uid,operation_uid,logical_key,total_bytes,content_type,node_uid,pool_id,generation) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *")
-            .bind(Uuid::new_v4()).bind(operation).bind(logical).bind(size).bind(mime).bind(node).bind(pool_id).bind(generation).fetch_one(&mut *tx).await?;
+        let Some(row) = row else {
+            let remaining: Option<i64> = query(&format!(
+                "SELECT max(p.capacity_bytes-p.committed_bytes-p.reserved_bytes) {writable}"
+            ))
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get(0)?;
+            return Err(match remaining {
+                Some(available) if available < size => Error::StorageCapacity {
+                    requested: size,
+                    available,
+                },
+                _ => Error::NoPlacement,
+            });
+        };
         let object = Object::row(row)?;
         tx.commit().await?;
         Ok(object)
@@ -472,22 +503,33 @@ impl Database {
         if object.state != "allocated" {
             return Err(Error::Conflict("object no longer accepts part receipts"));
         }
+        Self::record_part_receipt(&mut tx, object.uid, index, digest).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn record_part_receipt(
+        tx: &mut Transaction<'_, Postgres>,
+        uid: Uuid,
+        index: i64,
+        digest: &str,
+    ) -> Result<()> {
         query("INSERT INTO mx_origin.part_receipts VALUES($1,$2,$3) ON CONFLICT(object_uid,part_index) DO NOTHING")
-            .bind(object.uid).bind(index).bind(digest).execute(&mut *tx).await?;
+            .bind(uid).bind(index).bind(digest).execute(&mut **tx).await?;
         let previous: String = query(
             "SELECT sha256 FROM mx_origin.part_receipts WHERE object_uid=$1 AND part_index=$2",
         )
-        .bind(object.uid)
+        .bind(uid)
         .bind(index)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?
         .try_get("sha256")?;
         if previous != digest {
             return Err(Error::Conflict("part retry contains different bytes"));
         }
-        tx.commit().await?;
         Ok(())
     }
+
     /// Call only after native finalize confirms the EXACT key and size. The
     /// optional first business reference commits in this same transaction.
     pub(crate) async fn publish(
@@ -496,6 +538,29 @@ impl Database {
         key: &str,
         size: i64,
         first_ref: Option<(&str, &str)>,
+    ) -> Result<Object> {
+        self.publish_confirmed(c, key, size, first_ref, None).await
+    }
+
+    pub(crate) async fn publish_single_part(
+        &self,
+        c: &Claim,
+        key: &str,
+        size: i64,
+        first_ref: Option<(&str, &str)>,
+        sha256: &str,
+    ) -> Result<Object> {
+        self.publish_confirmed(c, key, size, first_ref, Some(sha256))
+            .await
+    }
+
+    async fn publish_confirmed(
+        &self,
+        c: &Claim,
+        key: &str,
+        size: i64,
+        first_ref: Option<(&str, &str)>,
+        single_receipt: Option<&str>,
     ) -> Result<Object> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
@@ -512,6 +577,12 @@ impl Database {
             validate_claim(&mut tx, c).await?;
             if object.state != "allocated" {
                 return Err(Error::Conflict("object cannot be published"));
+            }
+            if let Some(digest) = single_receipt {
+                if size <= 0 || object.part_bytes.is_none_or(|part_bytes| size > part_bytes) {
+                    return Err(Error::Identity);
+                }
+                Self::record_part_receipt(&mut tx, object.uid, 0, digest).await?;
             }
             query("UPDATE mx_origin.objects SET state='ready',revision=revision+1,lease_owner=NULL,lease_until=NULL WHERE uid=$1")
                 .bind(object.uid).execute(&mut *tx).await?;
