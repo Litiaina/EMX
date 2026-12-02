@@ -798,16 +798,6 @@ button.message-reply-quote:hover { background: color-mix(in srgb, var(--primary)
 .quick-actions button:hover { background: rgba(255,255,255,.09); color: white; }
 .quick-actions i { width: 1.2rem; color: rgba(255,255,255,.48); font-style: normal; text-align: center; }
 .profile-button.active { border-color: color-mix(in srgb, var(--primary) 65%, white); background: rgba(255,255,255,.12); }
-.settings-dialog { width: min(100%, 34rem); max-height: calc(100vh - 2rem); display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-.settings-dialog > .dialog-head { flex: none; padding: 1rem 1.2rem .85rem; border-bottom: 1px solid var(--line); }
-.settings-dialog > .notice { flex: none; margin: .75rem 1.2rem 0; }
-.settings-dialog > .form-stack { min-height: 0; display: grid; gap: .7rem; margin: 0; padding: .9rem 1.2rem 0; overflow-y: auto; }
-.settings-dialog input[type="range"] { height: 1.6rem; min-height: 1.6rem; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.settings-dialog .dialog-actions { position: sticky; z-index: 1; bottom: 0; margin-top: .15rem; padding: .8rem 0 1rem; background: var(--surface); }
-.setting-checkbox { min-height: 2.8rem; padding: .7rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface-2); }
-.personal-accent { display: grid; gap: .55rem; padding: .7rem; }
-.personal-accent legend { padding: 0 .25rem; color: var(--text-2); font-size: calc(.72rem * var(--font-scale)); font-weight: 750; }
-.personal-accent > small { color: var(--muted); font-size: calc(.58rem * var(--font-scale)); }
 .accent-swatches { display: flex; align-items: center; flex-wrap: wrap; gap: .42rem; }
 .accent-swatches > button { width: 1.75rem; height: 1.75rem; display: grid; place-items: center; padding: .18rem; border: 1px solid transparent; border-radius: 50%; background: transparent; }
 .accent-swatches > button:hover, .accent-swatches > button.active { border-color: var(--text-2); }

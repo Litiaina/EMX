@@ -99,6 +99,7 @@ try {
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let enabled=true,scope='own',revision=1,accessLevel=0;let ticketCounter=0, previewDenied=false;const requests=[];
   let fileLinkDenied = false;
+  let pauseListing;
   const direct = {uid:'file-link-chat',kind:'direct',name:'Sam Rivera',description:'',
    created_by:'user-fixture',created_at:Date.now(),role:'member',notification_level:'all',
    invite_policy:'owner',member_count:2,unread_count:0,last_message_at:null,direct_user_uid:'recipient'};
@@ -167,6 +168,7 @@ try {
     body={url:`/mx/v1/files/media/${imageTicket}?preview=true`,file_name:file(1).file_name,mime_type:'image/png'};
    }
    else if(url.pathname==='/mx/v1/files') {
+    if (!url.searchParams.has('recent') && pauseListing) await pauseListing;
     const prefix=url.searchParams.get('prefix')||'',q=url.searchParams.get('q')||'';
     const kind = url.searchParams.get('kind');
     const files = [1, 2, 3].map(n => ({ kind:'file', file:file(n) }));
@@ -178,8 +180,14 @@ try {
    }else return route.fulfill({status:404,json:{response:'Not part of this controlled UI fixture'}});
    return route.fulfill({status,json:body});
   });
+  const initialListing=Promise.withResolvers();
+  pauseListing=initialListing.promise;
   await page.goto(base+'/__origin-files-review');await page.getByRole('heading',{name:'Files',exact:true}).waitFor();
   const table=page.locator('.files-table');
+  await table.getByRole('status').getByText('Loading files…').waitFor();
+  assert.equal(await page.locator('.status-bar').getByText('0 items',{exact:true}).count(),0);
+  pauseListing=undefined;
+  initialListing.resolve();
   await table.getByRole('table').waitFor();
   await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
   await page.getByRole('button',{name:'PDFs',exact:true}).click();
@@ -309,6 +317,43 @@ try {
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
    await sidebar.getByText('Alex Chen').waitFor();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+   await table.getByRole('button',{name:'Quarterly summary.png',exact:true}).click();
+   const refreshedListing=Promise.withResolvers();
+   pauseListing=refreshedListing.promise;
+   await topbar.getByRole('button',{name:'Refresh current workspace',exact:true}).click();
+   await page.waitForFunction(()=>document.querySelector('.files-table')?.getAttribute('aria-busy')==='true');
+   await table.getByRole('checkbox',{name:'Select Quarterly summary.png',exact:true}).waitFor();
+   assert.ok(await table.getByRole('checkbox',{name:'Select Quarterly summary.png',exact:true}).isChecked());
+   assert.match(await page.locator('.status-bar').innerText(),/1 selected/);
+   pauseListing=undefined;
+   refreshedListing.resolve();
+   await page.waitForFunction(()=>document.querySelector('.files-table')?.getAttribute('aria-busy')==='false');
+   assert.ok(await table.getByRole('checkbox',{name:'Select Quarterly summary.png',exact:true}).isChecked());
+   await page.getByRole('button',{name:'Clear selection',exact:true}).click();
+
+   const settingsButton=sidebar.getByRole('button',{name:'Personal settings',exact:true});
+   await settingsButton.click();
+   const settingsDialog=page.getByRole('dialog',{name:'Display and refresh',exact:true});
+   await settingsDialog.getByRole('heading',{name:'Text and interface size'}).waitFor();
+   const actionsVisible = dialog => {
+    const footer = dialog.querySelector('footer').getBoundingClientRect();
+    const fields = dialog.querySelector('.display-fields').getBoundingClientRect();
+    return footer.bottom <= innerHeight && fields.bottom <= footer.top + 1 &&
+      fields.height >= innerHeight * .48 &&
+      dialog.scrollWidth <= dialog.clientWidth + 1;
+   };
+   assert.ok(await settingsDialog.evaluate(actionsVisible),'settings footer stays separate at desktop size');
+   await page.screenshot({path:join(artifacts,`${engine}-display-settings.png`)});
+   await page.setViewportSize({width:390,height:740});
+   await settingsDialog.getByRole('button',{name:'200%',exact:true}).click();
+   assert.ok(await settingsDialog.evaluate(actionsVisible),'settings actions remain reachable with enlarged text on mobile');
+   await page.screenshot({path:join(artifacts,`${engine}-display-settings-enlarged.png`)});
+   await page.setViewportSize({width:1440,height:950});
+   await settingsDialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   await settingsDialog.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.documentElement.style.fontSize==='100%');
+   assert.ok(await settingsButton.evaluate(el=>el===document.activeElement),'settings returns focus to its opener');
+
    await page.getByRole('region',{name:'Recently added'}).getByRole('button',{name:/Quarterly summary/}).click();
    const linkedPreview=page.getByRole('dialog',{name:'Quarterly summary.png',exact:true});
    const url=base+'/__origin-workspace-review#file?id=record%3A1';

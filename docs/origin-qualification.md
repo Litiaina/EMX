@@ -77,6 +77,12 @@ match and validates the bundled offline Office assets.
   PostgreSQL/N1 preparation test with interrupted setup, replay, runtime
   authentication and schema-write denial. This run used a disposable Linux
   fixture and did not exercise production systemd installation or reboot.
+- The interface regression checks cover Files loading and retained selection
+  during refresh, and the Display and refresh dialog on desktop and at 200%
+  text size on mobile. The checks verify that settings actions stay visible,
+  Cancel restores the previous text size, and keyboard focus returns to the
+  opener. The populated development preview was also checked with PostgreSQL
+  and N1 running.
 
 Release approval still needs current-build evidence for the full mixed
 workspace, production deployment and recovery, supported browser matrix and

@@ -86,7 +86,7 @@
   $effect(() => {
     if (revision !== observedRevision) {
       observedRevision = revision;
-      resetPage();
+      void load();
     }
   });
 
@@ -124,21 +124,20 @@
     busy = true;
     error = '';
     context = null;
-    recentlyAdded = [];
     try {
       const permissions = await fileBrowserAccess(request.signal);
       if (id !== generation || disposed) return;
       access = permissions;
       if (!permissions.can_browse) {
         entries = [];
+        recentlyAdded = [];
         selectedIds = [];
         next = null;
         sourceLabels = {};
         return;
       }
-      const latest = atHome && !cursor
-        ? recentBrowserFiles(request.signal).catch(() => null)
-        : null;
+      // Refresh the home shortcuts only on the first page.
+      const latest = atHome && !cursor ? recentBrowserFiles(request.signal).catch(() => null) : null;
       const page = await browseFiles({
         prefix: location.prefix, q: location.query, kind: location.kind, flat: !location.prefix,
         source: '', history: includeVersions, cursor: cursor || undefined
@@ -150,13 +149,14 @@
       selectedIds = selectedIds.filter(key => entries.some(entry => entryKey(entry) === key));
       next = page.next_cursor;
       if (latest) void latest.then(result => {
-        if (id === generation && !disposed && result) {
-          recentlyAdded = result.entries.flatMap(entry => entry.kind === 'file' ? [entry.file] : []);
+        if (id === generation && !disposed) {
+          recentlyAdded = result?.entries.flatMap(entry => entry.kind === 'file' ? [entry.file] : []) ?? [];
         }
       });
     } catch (reason) {
       if (id !== generation || disposed || request.signal.aborted) return;
       entries = [];
+      recentlyAdded = [];
       selectedIds = [];
       next = null;
       error = reason instanceof Error ? reason.message : 'Files could not be loaded.';
@@ -174,6 +174,7 @@
     previousPages = [];
     next = null;
     entries = [];
+    recentlyAdded = [];
     clearSelection();
     void load();
   }
@@ -478,7 +479,7 @@
             {#if error}
               <div class="empty" role="alert"><h3>This location couldn’t be loaded</h3><p>{error}</p><button class="button" onclick={resetPage}>Try again</button></div>
             {:else if busy && !entries.length}
-              <p class="empty" role="status">Loading files…</p>
+              <div class="empty loading-files" role="status"><span class="loader" aria-hidden="true"></span>Loading files…</div>
             {:else if !entries.length}
               <div class="empty">
                 {#if location.query}<Search size={30}/>{:else}<Folder size={32}/>{/if}
@@ -542,7 +543,8 @@
           </div>
           {#if archiveTooLarge && canArchive}<p class="selection-note">ZIP exports are limited to 8 GiB. Select fewer files.</p>{/if}
           <footer class="status-bar">
-            <span>{selected.length ? `${selected.length} selected${selectedFiles.length ? ' · ' + size(totalBytes) : ''}` : `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`}</span>
+            {#if busy && !entries.length || error}<span></span>
+            {:else}<span>{selected.length ? `${selected.length} selected${selectedFiles.length ? ' · ' + size(totalBytes) : ''}` : `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`}</span>{/if}
             {#if previousPages.length || next}
               <div class="pages"><button class="tool" disabled={!previousPages.length || busy} onclick={() => goPage(false)}>Previous</button><span>Page {previousPages.length + 1}</span><button class="tool" disabled={!next || busy} onclick={() => goPage(true)}>Next</button></div>
             {/if}
@@ -726,6 +728,8 @@
   .empty h2, .empty h3, .empty p { margin-top: .45rem; }
   .empty p { color: var(--muted); }
   .empty .button { margin-top: .8rem; }
+  .loading-files { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--muted); }
+  .loading-files .loader { width: 1.05rem; height: 1.05rem; flex: none; }
   .feedback { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); margin-bottom: .7rem; overflow-wrap: anywhere; }
   .feedback.error { border-color: var(--danger); color: var(--danger); background: var(--danger-surface); }
   .context-menu { position: fixed; z-index: 100; display: grid; min-width: 12rem; max-width: calc(100vw - 1rem); padding: .32rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-popover); }

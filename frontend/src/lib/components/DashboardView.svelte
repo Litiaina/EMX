@@ -180,7 +180,14 @@
   {/if}
 
   <div class="dashboard-utilities">
-  <section class="panel online-presence-card"><div class="panel-heading"><div><h2>Online now</h2></div><span class="online-presence-count">{presence?.online || 0} online</span></div>{#if presence?.accounts.length}<div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>{:else}<p class="online-presence-empty">Waiting for an active session…</p>{/if}</section>
+  <section class="panel online-presence-card">
+    <div class="panel-heading"><h2>Online now</h2>{#if presence}<span class="online-presence-count">{presence.online} online</span>{/if}</div>
+    {#if presence?.accounts.length}
+      <div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>
+    {:else}
+      <p class="online-presence-empty">{presence ? 'No accounts are online.' : loading ? 'Checking who’s online…' : 'Online status is unavailable.'}</p>
+    {/if}
+  </section>
 
   <section class="panel section-panel dashboard-exports">
     <div class="panel-heading">
