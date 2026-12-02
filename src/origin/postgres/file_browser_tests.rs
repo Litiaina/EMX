@@ -315,6 +315,64 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .to_owned();
     let chatfile = Uuid::new_v4().to_string();
     query("INSERT INTO mx_workspace.message_files(uid,message_uid,file_name,mime_type,total_bytes,object_uid,created_at,activity_sequence) VALUES($1,$2,'fixture-chat.bin','application/octet-stream',$3,$4,0,1)").bind(&chatfile).bind(&message).bind(bytes.len() as i64).bind(object).execute(&owner.pool).await.unwrap();
+    // Opening a specific authorized file does not require discovery permissions.
+    // Resolving the link reveals only metadata and preserves the selected version.
+    for (reference, expected_source, file_uid) in [
+        (id.clone(), "records", attachment),
+        (format!("drive:{v1}"), "drive", &v1),
+        (format!("message:{chatfile}"), "collaboration", &chatfile),
+    ] {
+        let path = format!("/mx/v1/files/link/{reference}");
+        let linked = call(
+            &c,
+            &b,
+            Method::GET,
+            &path,
+            Some(at),
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(linked["uid"], reference);
+        assert_eq!(linked["source"], expected_source);
+        assert_eq!(linked["file_uid"], file_uid);
+        assert_eq!(linked["size"], bytes.len());
+        for field in ["object_uid", "object_key", "folder", "url", "token"] {
+            assert!(linked.get(field).is_none());
+        }
+        call(
+            &c,
+            &b,
+            Method::GET,
+            &path,
+            None,
+            Value::Null,
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+        if expected_source != "records" {
+            call(
+                &c,
+                &b,
+                Method::GET,
+                &path,
+                Some(ct),
+                Value::Null,
+                StatusCode::NOT_FOUND,
+            )
+            .await;
+        }
+    }
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &format!("/mx/v1/files/link/{private_id}"),
+        Some(bt),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     let own = all(&c, &b, at, false).await;
     assert_eq!(
         own.len(),
@@ -325,6 +383,30 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         own.iter()
             .all(|f| f["source"] == "records" || f["source"] == "assets")
     );
+    let asset_id = own.iter().find(|file| file["source"] == "assets").unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let asset_link = format!("/mx/v1/files/link/{asset_id}");
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &asset_link,
+        Some(at),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &asset_link,
+        Some(bt),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     let others = all(&c, &b, ct, false).await;
     assert!(others.is_empty());
     // Per-account access can broaden discovery only to already-authorized files.
@@ -755,6 +837,16 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         .execute(&owner.pool)
         .await
         .unwrap();
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &format!("/mx/v1/files/link/drive:{v1}"),
+        Some(at),
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     assert_eq!(
         c.get(format!("{b}{}", t["url"].as_str().unwrap()))
             .send()
@@ -796,6 +888,26 @@ async fn real_postgres_file_browser_isolation_export_tickets_and_source_revocati
         c.get(format!("{b}{media}")).send().await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &asset_link,
+        Some(at),
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    call(
+        &c,
+        &b,
+        Method::GET,
+        &format!("/mx/v1/files/link/{id}"),
+        Some(at),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
     call(
         &c,
         &a,

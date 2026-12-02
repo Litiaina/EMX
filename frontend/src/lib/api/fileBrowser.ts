@@ -38,7 +38,7 @@ export async function browserFileTicket(ids: string[], archive = false, signal?:
   if (!/^\/mx\/v1\/files\/media\/[a-f0-9-]{36}$/.test(result.url)) throw new Error('EMX returned an invalid download link.');
   return result;
 }
-export async function loadBrowserFilePreview(file: BrowserFile, signal?: AbortSignal) {
+export async function loadBrowserFilePreview(file: Pick<BrowserFile, 'id' | 'file_name' | 'size'>, signal?: AbortSignal) {
   if (/\.(docx?|docm|rtf|odt|xlsx?|xlsm|ods|pptx?|pptm|odp)$/i.test(file.file_name)) {
     const params = new URLSearchParams({ id: file.id, preview: 'true' });
     const { blob } = await apiFile('/mx/v1/files/content?' + params, { signal, maxAttempts: 1 });

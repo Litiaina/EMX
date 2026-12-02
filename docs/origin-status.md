@@ -14,7 +14,7 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
 
 ## Implemented foundation
 
-- Independent source checkout and origin remote: `Litiaina/MX-Origin`.
+- Independent source checkout and origin remote: `Litiaina/EMX`.
 - Full original MX ancestry from `0899dcedaa26ab8990f4c4a228aa574e45181194`.
   Original release tags/notes are historical provenance.
 - Executable/package `litiaina-mx-origin`, independent configuration/secrets names,

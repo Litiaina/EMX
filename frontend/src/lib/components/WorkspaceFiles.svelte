@@ -601,7 +601,7 @@
 {#if preview}
   {@const file = preview}
   {#key file.id}
-    <FilePreview fileName={file.file_name} load={signal => loadBrowserFilePreview(file, signal)}
+    <FilePreview fileName={file.file_name} fileReference={file.id} load={signal => loadBrowserFilePreview(file, signal)}
       onClose={() => preview = null} onDownloadOriginal={() => download([file.id], false, true)}/>
   {/key}
 {/if}

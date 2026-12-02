@@ -14,7 +14,7 @@
   }
 </script>
 
-<FilePreview fileName={file.file_name}
+<FilePreview fileName={file.file_name} fileReference={`record:${file.uid}`}
   load={() => previewAttachment(recordUid,file.uid,file.file_name,file.mime_type)}
   {onClose} onDownloadOriginal={save}
   officeActions={officeExtension(file.file_name) ? {

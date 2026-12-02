@@ -1,15 +1,16 @@
 <script lang="ts">
-  import type {WorkspaceSearchFile} from '../api/domain';
+  import type {PreviewFile} from '../api/fileLinks';
   import {driveDownload, drivePreview} from '../api/drive';
   import {download, prepareMessageFilePreview, previewAttachment} from '../api/workspace';
   import {officeExtension} from '../office/formats';
   import {openMessageOffice, openOffice, openRecordOffice} from '../office/launch';
   import FilePreview from './FilePreview.svelte';
 
-  let {file, locationHref, onClose}: {
-    file: WorkspaceSearchFile;
+  let {file, locationHref, onClose, fixedVersion = false}: {
+    file: PreviewFile;
     locationHref: string;
     onClose: () => void;
+    fixedVersion?: boolean;
   } = $props();
 
   let officeError = $state('');
@@ -17,7 +18,7 @@
 
   function load(signal?: AbortSignal) {
     if (file.source === 'drive' && file.drive_uid) {
-      return drivePreview({uid: file.drive_uid, name: file.file_name}, undefined, signal);
+      return drivePreview({uid: file.drive_uid, name: file.file_name}, file.file_uid, signal);
     }
     if (file.source === 'records' && file.record_uid) {
       return previewAttachment(file.record_uid, file.file_uid, file.file_name, file.mime_type, signal);
@@ -27,7 +28,7 @@
 
   function downloadOriginal() {
     if (file.source === 'drive' && file.drive_uid) {
-      return driveDownload({uid: file.drive_uid, name: file.file_name});
+      return driveDownload({uid: file.drive_uid, name: file.file_name}, file.file_uid);
     }
     const target = encodeURIComponent(file.file_uid);
     return download(file.record_uid
@@ -49,8 +50,8 @@
   }
 </script>
 
-<FilePreview fileName={file.file_name} {load} {onClose} {locationHref} onDownloadOriginal={downloadOriginal}
-  officeActions={office ? {
+<FilePreview fileName={file.file_name} fileReference={file.uid} {load} {onClose} {locationHref} onDownloadOriginal={downloadOriginal}
+  officeActions={office && !(fixedVersion && file.source === 'drive') ? {
     open: launchOffice,
     download: () => void downloadOfficeOriginal(),
     description: officeError || 'Open this document in a new tab and keep your search here.',

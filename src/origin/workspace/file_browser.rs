@@ -38,6 +38,7 @@ static EXPORTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::
 pub(crate) fn routes() -> Router {
     Router::new()
         .route("/mx/v1/files/access", get(capabilities))
+        .route("/mx/v1/files/link/{id}", get(file_link))
         .route("/mx/v1/files", get(list))
         .route("/mx/v1/files/rename/{id}", patch(rename_attachment))
         .route("/mx/v1/files/content", get(content))
@@ -50,6 +51,21 @@ pub(crate) fn routes() -> Router {
 pub(crate) fn public_routes() -> Router {
     Router::new().route("/mx/v1/files/media/{ticket}", get(media))
 }
+async fn file_link(
+    WorkspaceDatabase(db): WorkspaceDatabase,
+    claims: Claims,
+    Path(id): Path<String>,
+) -> Response {
+    if id.len() > 300
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_'))
+    {
+        return failure(Error::NotFound);
+    }
+    respond(db.file_link(&claims, &id).await)
+}
+
 async fn rename_attachment(
     WorkspaceDatabase(db): WorkspaceDatabase,
     claims: Claims,

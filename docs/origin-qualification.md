@@ -45,6 +45,34 @@ checks safe rejection/recovery, not an undocumented 1,000-user capacity promise.
 Existing large-workbook/browser limitations remain unless separately fixed and
 verified. Same-disk EC directories do not establish independent disk redundancy.
 
+## RC.1 preparation checkpoint
+
+The locked development build and this checkpoint use the existing `1.0.0`
+product metadata. The frontend build checks that the Cargo and npm versions
+match and validates the bundled offline Office assets.
+
+- File links passed Chromium and Firefox browser checks covering copy, direct
+  send, opening from a conversation, keeping the previous conversation open
+  on close, and the unavailable-file state.
+- The file-browser integration passed against PostgreSQL 17 and two local
+  N1 owners on two XFS HDDs. The checks cover authorized record, chat, Drive
+  history and workspace asset links, restricted attachments and revoked Drive
+  grants. Links use the existing file access and byte-serving paths.
+- The isolated preview checks passed for explicit database preparation, limited
+  runtime roles and refusal of an ordinary database name. A separate
+  Collaboration case verified 100 authenticated message senders.
+- The Linux release build passed an end-to-end Drive send using PostgreSQL and
+  native N1 over verified TLS. After a replacement upload, the recipient opened
+  the original bytes from the message. Opening before access was granted and
+  after it was revoked both showed the unavailable-file state. Ordinary
+  production startup stayed held.
+
+Release approval still needs current-build evidence for the full mixed
+workspace, production deployment and recovery, supported browser matrix and
+signed installation/update paths. Original MX migration has its own
+[cutover requirements](migration-and-releases.md). Record the separate
+acceptance outcomes above before scheduling publication.
+
 ## Release decision
 
 Only after the required gates have explicit outcomes may the maintainer authorize

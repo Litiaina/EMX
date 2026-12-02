@@ -29,6 +29,8 @@
   import DriveView from './DriveView.svelte';
   import WorkspaceFiles from './WorkspaceFiles.svelte';
   import { fileBrowserAccess } from '../api/fileBrowser';
+  import { fileLinkId } from '../api/fileLinks';
+  import LinkedFilePreview from './LinkedFilePreview.svelte';
   import DriveUploadPanel from './DriveUploadPanel.svelte';
   import { createDriveUploads } from '../drive/uploads.svelte';
   import CollaborationCall from './CollaborationCall.svelte';
@@ -64,6 +66,8 @@
     return () => window.removeEventListener('beforeunload', warnUploads);
   });
   let view = $state<View>('dashboard');
+  let linkedFile = $state<string | null>(null);
+  let previousFileHash = '';
   let recordRevision = $state(0); let dashboardRevision = $state(0); let adminRevision = $state(0);
   let adminRefreshRevision = $state(0);
   let live = $state(false); let mobileOpen = $state(false); let settingsOpen = $state(false);
@@ -141,11 +145,28 @@
     void refreshFilesAccess();
     const fromHash = hashView();
     view = fromHash || defaultView();
-    if (!fromHash) history.replaceState(null, '', `#${view}`);
+    linkedFile = fileLinkId(location.hash);
+    if (!fromHash && !linkedFile) history.replaceState(null, '', `#${view}`);
     selectModuleFromHash();
     const client = new MxLiveClient(handleLive, (connected) => live = connected);
     client.start();
-    const handleHash = () => { const next = hashView(); if (next) { selectModuleFromHash(); if(linkedRecordUid)linkedRecordRequestRevision++;view = next; mobileOpen = false; } };
+    const handleHash = (event: HashChangeEvent) => {
+      const id = fileLinkId(location.hash);
+      if (id) {
+        if (!linkedFile) previousFileHash = new URL(event.oldURL).hash;
+        linkedFile = id;
+        return;
+      }
+      linkedFile = null;
+      previousFileHash = '';
+      const next = hashView();
+      if (next) {
+        selectModuleFromHash();
+        if (linkedRecordUid) linkedRecordRequestRevision++;
+        view = next;
+        mobileOpen = false;
+      }
+    };
     const handleResize = () => { if (autoScale) applyScale(); };
     const unlockAudio = () => void unlockNotificationAudio().catch(() => undefined);
     const handleSearchShortcut = (event: KeyboardEvent) => {
@@ -196,6 +217,9 @@
   }
 
   function selectModuleFromHash() {
+    if (fileLinkId(location.hash)) return;
+    linkedFile = null;
+    previousFileHash = '';
     const [page, queryText] = location.hash.replace(/^#\/?/, '').split('?');
     showInbox = page === 'dashboard' && new URLSearchParams(queryText || '').get('inbox') === '1';
     const match = location.hash.match(/^#\/?module\/([^/?#]+)/);
@@ -558,6 +582,11 @@
     selectModuleFromHash();
     view = next; mobileOpen = false;
   }
+  function closeLinkedFile() {
+    history.replaceState(null, '', previousFileHash || `#${view}`);
+    linkedFile = null;
+    previousFileHash = '';
+  }
   function goModule(uid: string, replace = false) {
     const module = modules.find((item) => item.uid === uid);
     if (!module) return;
@@ -777,6 +806,10 @@
   </main>
   {#if mobileOpen && !desktop}<button class="sidebar-scrim" aria-label="Close menu" onclick={() => mobileOpen = false}></button>{/if}
 </div>
+
+{#if linkedFile}
+  {#key linkedFile}<LinkedFilePreview id={linkedFile} onClose={closeLinkedFile} />{/key}
+{/if}
 
 <DriveUploadPanel uploads={driveUploads} avoidComposer={view === 'collaboration'} />
 

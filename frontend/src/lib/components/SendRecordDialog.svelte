@@ -9,9 +9,14 @@
   import { ApiError } from '../api/client';
   import { focusDialog } from '../util/focusDialog';
 
-  let { recordUid, recordLabel, hasUnsavedChanges = false, onClose }: {
-    recordUid: string; recordLabel: string; hasUnsavedChanges?: boolean; onClose: () => void;
-  } = $props();
+  type DialogProps = { onClose: () => void } & (
+    | { recordUid: string; recordLabel: string; hasUnsavedChanges?: boolean; file?: never }
+    | { file: { name: string; href: string }; recordUid?: never; recordLabel?: never; hasUnsavedChanges?: never }
+  );
+  let { recordUid, recordLabel, hasUnsavedChanges = false, file, onClose }: DialogProps = $props();
+  const target = $derived(file ? 'file' : 'record');
+  const title = $derived(`Send ${target}`);
+  const noteLimit = $derived(file ? 20000 - file.href.length - 2 : 20000);
   let search = $state('');
   let people = $state<CollaborationPerson[]>([]);
   let recipient = $state<CollaborationPerson | null>(null);
@@ -46,12 +51,15 @@
   async function send(event: SubmitEvent) {
     event.preventDefault();
     if (busy || sent || (!submission && !recipient)) return;
-    if (!submission && recipient) submission = { uid: operationUid(), person: recipient, body: note.trim() || 'Please view this record.' };
+    if (!submission && recipient) {
+      const message = note.trim() || `Please view this ${target}.`;
+      submission = { uid: operationUid(), person: recipient, body: file ? `${message}\n\n${file.href}` : message };
+    }
     const attempt = submission!;
     busy = true; error = '';
     try {
       if (!attempt.channel) attempt.channel = (await createDirectChannel(attempt.person.uid)).uid;
-      await sendMessage(attempt.channel, attempt.body, [], [recordUid], null, attempt.uid);
+      await sendMessage(attempt.channel, attempt.body, [], recordUid ? [recordUid] : [], null, attempt.uid);
       if (!destroyed) { sent = true; await tick(); if(!destroyed)doneButton?.focus(); }
     } catch (reason) {
       if (!destroyed) {
@@ -63,17 +71,17 @@
   }
 </script>
 
-<svelte:window onkeydown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); event.stopImmediatePropagation(); onClose(); } }}/>
+<svelte:window onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!busy) onClose(); } }}/>
 <div class="overlay send-record-overlay" role="presentation" onclick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
   <div class="dialog send-record-dialog" role="dialog" aria-modal="true" aria-labelledby="send-record-title" tabindex="-1" use:focusDialog>
-    <header class="dialog-head"><div><p class="eyebrow">Collaboration</p><h2 id="send-record-title">Send record</h2></div><button class="icon-button" type="button" aria-label="Close send record" disabled={busy} onclick={onClose}><X size={19}/></button></header>
+    <header class="dialog-head"><div><p class="eyebrow">Collaboration</p><h2 id="send-record-title">{title}</h2></div><button class="icon-button" type="button" aria-label={`Close send ${target}`} disabled={busy} onclick={onClose}><X size={19}/></button></header>
     {#if sent}
-      <div class="send-body" role="status"><h3>Sent to {submission?.person.name}</h3><p>Your message and a record card are now in your direct conversation.</p><p class="muted">Their existing access still applies. This did not give them any new permissions.</p></div>
+      <div class="send-body" role="status"><h3>Sent to {submission?.person.name}</h3><p>Your message and {file ? 'a file link' : 'a record card'} are now in your direct conversation.</p><p class="muted">Their existing access still applies.</p></div>
       <footer class="dialog-actions"><button bind:this={doneButton} class="button primary" type="button" onclick={onClose}>Done</button></footer>
     {:else}
     <form onsubmit={send}>
       <div class="send-body">
-        <div class="record-card"><FileText size={22}/><div><strong>{recordLabel}</strong><small>Live link to the saved record</small></div></div>
+        <div class="record-card"><FileText size={22}/><div><strong>{file?.name ?? recordLabel}</strong><small>{file ? 'Link to this file' : 'Live link to the saved record'}</small></div></div>
         {#if hasUnsavedChanges}<p class="notice">You have unsaved changes. This sends the saved record, not your unfinished edits.</p>{/if}
         {#if error}<div class="notice error" role="alert">{error}</div>{/if}
         {#if recipient}<div class="selected-person"><div><small>To</small><strong>{recipient.name}</strong></div>{#if !submission}<button class="button small" type="button" onclick={() => recipient = null}>Change person</button>{/if}</div>
@@ -83,10 +91,10 @@
           {:else if loading}<p role="status">Finding people…</p>
           {:else}<div class="people-list" aria-label="People">{#each people as person (person.uid)}<button type="button" onclick={() => recipient = person}><span class="person-initial" aria-hidden="true">{person.name.slice(0,1).toLocaleUpperCase()}</span><span>{person.name}</span></button>{:else}<p>No people found. Try another name.</p>{/each}</div>{#if more}<small class="muted">Showing the first 50 matches. Type more of their name to narrow the search.</small>{/if}{/if}
         {/if}
-        <label><span>Message <span class="optional">(optional)</span></span><textarea bind:value={note} disabled={!!submission} rows="3" maxlength="20000" placeholder="What should they know about this record?"></textarea></label>
-        <p class="access-note">People need existing module access to view the record. Sending does not grant access.</p>
+        <label><span>Message <span class="optional">(optional)</span></span><textarea bind:value={note} disabled={!!submission} rows="3" maxlength={noteLimit} placeholder={`What should they know about this ${target}?`}></textarea></label>
+        <p class="access-note">The recipient needs existing {file ? 'file' : 'module'} access to open this {target}.</p>
       </div>
-      <footer class="dialog-actions"><button class="button" type="button" disabled={busy} onclick={onClose}>Cancel</button><span class="spacer"></span><button class="button primary" type="submit" disabled={busy||!recipient}><Send size={16}/>{busy?'Sending…':submission?'Retry same send':'Send record'}</button></footer>
+      <footer class="dialog-actions"><button class="button" type="button" disabled={busy} onclick={onClose}>Cancel</button><span class="spacer"></span><button class="button primary" type="submit" disabled={busy||!recipient}><Send size={16}/>{busy?'Sending…':submission?'Retry same send':title}</button></footer>
     </form>
     {/if}
   </div>

@@ -236,6 +236,10 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         path,
         "/mx/v1/files" | "/mx/v1/files/access" | "/mx/v1/files/content"
     ) && matches!(method, "GET" | "HEAD"))
+        || (path
+            .strip_prefix("/mx/v1/files/link/")
+            .is_some_and(|s| !s.is_empty() && !s.contains('/'))
+            && matches!(method, "GET" | "HEAD"))
         || (path == "/mx/v1/files/policy" && matches!(method, "GET" | "HEAD" | "PUT"))
         || (matches!(path, "/mx/v1/files/export" | "/mx/v1/files/tickets") && method == "POST")
         || (path

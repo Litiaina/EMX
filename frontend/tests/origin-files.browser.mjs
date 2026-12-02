@@ -89,6 +89,11 @@ try {
   browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{firefoxUserPrefs:{'pdfjs.disabled':false}}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let enabled=true,scope='own',revision=1,accessLevel=0;let ticketCounter=0, previewDenied=false;const requests=[];
+  let fileLinkDenied = false;
+  const direct = {uid:'file-link-chat',kind:'direct',name:'Sam Rivera',description:'',
+   created_by:'user-fixture',created_at:Date.now(),role:'member',notification_level:'all',
+   invite_policy:'owner',member_count:2,unread_count:0,last_message_at:null,direct_user_uid:'recipient'};
+  let sentMessage;
   await context.route('**/mx/**',async(route)=>{
    const req=route.request(),url=new URL(req.url());requests.push({path:url.pathname,method:req.method()});
    let body={},status=200;
@@ -97,8 +102,25 @@ try {
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
    else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
    else if(url.pathname==='/mx/v1/modules')body={modules:[]};
-   else if(url.pathname==='/mx/v1/collaboration/channels')body={channels:[]};
-   else if(url.pathname==='/mx/v1/collaboration/people')body={people:[],total:0};
+   else if(url.pathname==='/mx/v1/collaboration/channels')body={channels:sentMessage?[direct]:[]};
+   else if(url.pathname==='/mx/v1/collaboration/people')body={people:[{uid:'recipient',name:'Sam Rivera'}],total:1};
+   else if(url.pathname==='/mx/v1/collaboration/direct') {
+    assert.deepEqual(req.postDataJSON(), {user_uid:'recipient'});
+    body={uid:direct.uid,created:true};status=201;
+   }
+   else if(url.pathname===`/mx/v1/collaboration/channels/${direct.uid}/messages`) {
+    if(req.method()==='POST') {
+     const submitted=req.postDataJSON();
+     assert.deepEqual(submitted.record_uids,[]);
+     assert.match(submitted.operation_uid,/^[a-f0-9-]{36}$/);
+     sentMessage={uid:'file-link-message',channel_uid:direct.uid,sender_uid:'user-fixture',
+      sender_name:'Alex Chen',body:submitted.body,reply_to_uid:null,created_at:Date.now(),
+      edited_at:null,deleted_at:null,sequence:1,files:[],record_links:[]};
+     body={message:sentMessage};status=201;
+    } else body={messages:[sentMessage],pinned_messages:[],read_states:[],has_more:false,page_size:30};
+   }
+   else if(url.pathname===`/mx/v1/collaboration/channels/${direct.uid}/members`)body={members:[]};
+   else if(url.pathname===`/mx/v1/collaboration/channels/${direct.uid}/read`)body={read_state:{}};
    else if(url.pathname==='/mx/v1/collaboration/calls')body={calls:[]};
    else if(url.pathname==='/mx/v1/notifications')body={notifications:[],unread:0,server_time:Date.now()};
    else if(url.pathname==='/mx/v1/presence')body={online:0,accounts:[]};
@@ -115,6 +137,13 @@ try {
     const ticket = previewDenied ? revokedTicket : req.postDataJSON().ids[0]==='record:3' ? pdfTicket : imageTicket;
     body={url:`/mx/v1/files/media/${ticket}`,expires_in_seconds:900};status=201;
    }else if(url.pathname.startsWith('/mx/v1/files/media/'))return route.continue();
+   else if(decodeURIComponent(url.pathname)==='/mx/v1/files/link/record:1') {
+    if(fileLinkDenied) {status=404;body={response:'Not found'};}
+    else body={...file(1),uid:'record:1',file_uid:'1',original_file_name:file(1).file_name};
+   }
+   else if(url.pathname==='/mx/v1/records/record-fixture/attachments/1/preview-ticket'){
+    body={url:`/mx/v1/files/media/${imageTicket}?preview=true`,file_name:file(1).file_name,mime_type:'image/png'};
+   }
    else if(url.pathname==='/mx/v1/files') {
     const prefix=url.searchParams.get('prefix')||'',q=url.searchParams.get('q')||'';
     const kind = url.searchParams.get('kind');
@@ -236,7 +265,12 @@ try {
   {
    await page.setViewportSize({width:1440,height:950});
    await context.addInitScript(() => {
-    if (location.pathname==='/__origin-workspace-review') sessionStorage.setItem('mx_origin_access_token','synthetic-review-session');
+    if (location.pathname==='/__origin-workspace-review') {
+     sessionStorage.setItem('mx_origin_access_token','synthetic-review-session');
+     Object.defineProperty(navigator, 'clipboard', {
+      value: {writeText: async text => sessionStorage.setItem('fixture-clipboard',text)},
+     });
+    }
    });
    await page.goto(base+'/__origin-workspace-review#files');
    const sidebar=page.getByRole('complementary',{name:'Workspace navigation'});
@@ -247,6 +281,39 @@ try {
    await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
    await sidebar.getByText('Alex Chen').waitFor();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+   await page.getByRole('region',{name:'Recently added'}).getByRole('button',{name:/Quarterly summary/}).click();
+   const linkedPreview=page.getByRole('dialog',{name:'Quarterly summary.png',exact:true});
+   const url=base+'/__origin-workspace-review#file?id=record%3A1';
+   await linkedPreview.getByRole('button',{name:'Copy link',exact:true}).click();
+   await linkedPreview.getByText('File link copied.').waitFor();
+   assert.equal(await page.evaluate(()=>sessionStorage.getItem('fixture-clipboard')),url);
+   const actions=linkedPreview.getByRole('button',{name:'Send file',exact:true});
+   await actions.click();
+   const send=page.getByRole('dialog',{name:'Send file',exact:true});
+   await send.getByRole('button',{name:'Sam Rivera'}).click();
+   await send.getByRole('textbox',{name:/Message/}).fill('Please review.');
+   await send.getByRole('button',{name:'Send file',exact:true}).click();
+   await send.getByRole('heading',{name:'Sent to Sam Rivera'}).waitFor();
+   assert.equal(sentMessage.body,'Please review.\n\n#file?id=record%3A1');
+   await send.getByRole('button',{name:'Done',exact:true}).click();
+   await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
+   await page.goto(base+`/__origin-workspace-review#collaboration?channel=${direct.uid}`);
+   await page.getByRole('link',{name:'Open file',exact:true}).click();
+   await linkedPreview.waitFor();
+   await linkedPreview.getByRole('img').waitFor();
+   await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
+   assert.equal(new URL(page.url()).hash,`#collaboration?channel=${direct.uid}`);
+   await page.goto(url);
+   await linkedPreview.waitFor();
+   await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
+   fileLinkDenied=true;
+   await page.goto(url);
+   const unavailable=page.getByRole('dialog',{name:'File link',exact:true});
+   await unavailable.getByRole('alert').getByText(/no longer has access/).waitFor();
+   await unavailable.getByRole('button',{name:'Close',exact:true}).click();
+   assert.equal(await linkedPreview.count(),0);
+   fileLinkDenied=false;
+   await page.goto(base+'/__origin-workspace-review#files');
    assert.ok(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')));
    await page.screenshot({path:join(artifacts,`${engine}-origin-desktop.png`),fullPage:true});
    await sidebar.getByRole('button',{name:'Collapse navigation',exact:true}).click();

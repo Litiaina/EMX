@@ -59,7 +59,7 @@ impl Database {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
         actor(&mut tx, claims, false).await?;
-        let (item, row) = selected(&mut tx, claims, uid, version).await?;
+        let (_, row) = selected(&mut tx, claims, uid, version).await?;
         let version: String = row.try_get("uid")?;
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let hash = crate::origin::storage::hex(&Sha256::digest(token.as_bytes()));
@@ -78,7 +78,7 @@ impl Database {
             .await?;
         tx.commit().await?;
         Ok(
-            json!({"url":format!("/mx/v1/drive/media/{token}"),"expires_in":1800,"mime_type":item["mime_type"],"original_file_name":row.try_get::<String,_>("file_name")?}),
+            json!({"url":format!("/mx/v1/drive/media/{token}"),"expires_in":1800,"mime_type":row.try_get::<String,_>("mime_type")?,"original_file_name":row.try_get::<String,_>("file_name")?}),
         )
     }
     pub(crate) async fn drive_ticket_identity(

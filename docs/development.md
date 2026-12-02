@@ -4,7 +4,7 @@
 
 Canonical source: the separate `mx-origin` checkout. Original MX and N1 source
 remain untouched. Preserve original MX ancestry and tags; use the new private
-`Litiaina/MX-Origin` remote for EMX work. Do not push back to original MX.
+`Litiaina/EMX` remote for EMX work. Do not push back to original MX.
 
 ## Disk safety
 

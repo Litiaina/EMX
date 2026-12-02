@@ -76,6 +76,19 @@ After an uncertain response, **Retry same send** reuses the original operation,
 recipient and message to avoid duplicate messages or notifications. The pending
 send is retained only while the dialog remains open, not as a durable outbox.
 
+### Send a link to a file
+
+Open a saved file's preview in Drive, a record, Collaboration, Files or
+workspace search. Use **Copy link** to paste its address, or **Send file** to
+select a person and add an optional message. They receive the usual direct
+message notification and can choose **Open file** in the conversation.
+
+The link opens the original attachment or the selected Drive version.
+EMX checks the signed-in account's current access each time the link opens.
+A deleted file or revoked access makes the link unavailable. Use Drive's
+sharing controls when you intend to grant access. Queued local attachments
+can be linked after they are saved.
+
 Chat composers retain separate in-memory drafts per conversation. After an
 uncertain send, **Retry send** reconciles the original message operation;
 an attachment error does not create another base message. Switching conversations

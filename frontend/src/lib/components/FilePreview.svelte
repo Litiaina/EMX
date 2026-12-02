@@ -8,10 +8,12 @@
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
+  import { fileLinkHash, fileLinkHref } from '../api/fileLinks';
+  import SendRecordDialog from './SendRecordDialog.svelte';
   import {focusDialog} from '../util/focusDialog';
   import {MediaRecovery, type MediaRecoveryState} from '../util/mediaRecovery';
 
-  let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal, locationHref }: {
+  let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal, locationHref, fileReference }: {
     fileName: string;
     load: (signal?: AbortSignal) => Promise<{ blob?: Blob; url?: string; fileName: string; mimeType: string }>;
     navigationItems?: { key: string; name: string; detail?: string }[];
@@ -24,7 +26,24 @@
     officeActions?: {open?:()=>void;download:()=>void;description?:string};
     onDownloadOriginal?:()=>void|Promise<void>;
     locationHref?: string;
+    fileReference?: string;
   } = $props();
+
+  let sendOpen = $state(false);
+  let copyStatus = $state('');
+  let showCopyField = $state(false);
+  const link = $derived(fileReference ? fileLinkHref(fileReference) : '');
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      copyStatus = 'File link copied.';
+      showCopyField = false;
+    } catch {
+      copyStatus = 'Select and copy the file link below.';
+      showCopyField = true;
+    }
+  }
 
   let stage = $state<'loading' | 'ready' | 'error' | 'office'>('loading');
   let status = $state('Loading preview…');
@@ -68,6 +87,7 @@
     if (/\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(fileName)) status = 'Converting document to a browser preview…';
     if(officeActions)stage='office';else void loadPreview();
     const keydown = (event: KeyboardEvent) => {
+      if (sendOpen) return;
       if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"],video,audio')) return;
       if (hasNavigation && event.key === 'ArrowLeft' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -287,6 +307,14 @@
         </div>
       {/if}
       <button class="icon-button preview-close" type="button" aria-label="Close preview" onclick={onClose}><X size={18} /></button>
+      {#if link}
+        <div class="inline-actions preview-sharing">
+          <button class="button small" type="button" onclick={() => void copyLink()}>Copy link</button>
+          <button class="button small" type="button" onclick={() => sendOpen = true}>Send file</button>
+          {#if copyStatus}<small role="status">{copyStatus}</small>{/if}
+          {#if showCopyField}<input aria-label="File link" readonly value={link} onclick={event => event.currentTarget.select()} />{/if}
+        </div>
+      {/if}
       {#if externalNavigation?.error}<p role="alert" class="preview-navigation-error" style="grid-column:1/-1">{externalNavigation.error}</p>{/if}
       {#if stage === 'ready' && error}<p class="preview-navigation-error" role="alert">{error}</p>{/if}
       {#if textTruncated}<p role="status" class="preview-navigation-error" style="grid-column:1/-1">Showing the first 256 KiB. Download or open the file separately to read the rest.</p>{/if}
@@ -341,8 +369,13 @@
     </div>
   </div>
 </div>
+{#if sendOpen && fileReference}
+  <SendRecordDialog file={{name: fileName, href: fileLinkHash(fileReference)}} onClose={() => sendOpen = false} />
+{/if}
 
 <style>
+  .preview-sharing { grid-column: 1 / -1; flex-wrap: wrap; }
+  .preview-sharing input { width: 100%; }
   .preview-fallback {
     display: grid;
     justify-items: center;

@@ -331,7 +331,7 @@
   </div></div>
 {/if}
 {#if moving}<DrivePicker foldersOnly excludeUids={moving.map(i=>i.uid)} onChooseFolder={(uid) => { const items = moving!; moving = null; void action(() => driveTransfer(items, 'move', uid),`${items.length} items moved.`); }} onClose={() => moving = null} />{/if}
-{#if preview}{#key `${preview.uid}:${previewVersion || ''}`}{#if previewVersion}<FilePreview fileName={preview.name} load={()=>drivePreview(preview!,previewVersion)} onDownloadOriginal={()=>driveDownload(preview!,previewVersion)} onClose={closePreview}/>{:else}<DrivePreview item={preview} view={tab} {parent} {query} {sort} onNavigate={stepPreview} onClose={closePreview}/>{/if}{/key}{/if}
+{#if preview}{#key `${preview.uid}:${previewVersion || ''}`}{#if previewVersion}<FilePreview fileName={preview.name} fileReference={`drive:${previewVersion}`} load={()=>drivePreview(preview!,previewVersion)} onDownloadOriginal={()=>driveDownload(preview!,previewVersion)} onClose={closePreview}/>{:else}<DrivePreview item={preview} view={tab} {parent} {query} {sort} onNavigate={stepPreview} onClose={closePreview}/>{/if}{/key}{/if}
 
 <style>
   .drive { position: relative; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset) var(--shell-gutter) 2rem; }

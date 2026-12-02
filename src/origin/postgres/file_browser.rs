@@ -248,6 +248,56 @@ async fn selected(
     .ok_or(Error::NotFound)
 }
 impl Database {
+    /// Resolve one known file through the same per-source read scope as search.
+    /// Workspace asset links additionally require the Files browser grant.
+    pub(crate) async fn file_link(&self, claims: &Claims, id: &str) -> Result<Value> {
+        self.require_ready()?;
+        let (kind, resource) = id.split_once(':').ok_or(Error::NotFound)?;
+        let (source, resource) = match kind {
+            "record" => ("records", resource),
+            "drive" => ("drive", resource),
+            "message" => ("collaboration", resource),
+            "asset" => (
+                "assets",
+                resource.rsplit_once(':').ok_or(Error::NotFound)?.0,
+            ),
+            _ => return Err(Error::NotFound),
+        };
+        let mut tx = self.pool.begin().await?;
+        query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let scope = if source == "assets" {
+            access(&mut tx, claims, false).await?.scope
+        } else {
+            read_actor(&mut tx, claims).await?;
+            "accessible".into()
+        };
+        let result = query(&format!(
+            r#"SELECT jsonb_build_object(
+                'uid', b.id, 'source', b.source, 'file_uid', b.resource_uid,
+                'file_name', CASE WHEN b.current_version THEN coalesce(i.name, b.file_name) ELSE b.file_name END,
+                'original_file_name', b.file_name, 'mime_type', b.mime_type, 'size', b.size,
+                'module_uid', b.module_uid, 'record_uid', b.record_uid, 'drive_uid', b.drive_uid
+            ) AS file
+            FROM mx_workspace.browser_files b
+            LEFT JOIN mx_workspace.drive_items i ON i.uid=b.drive_uid
+            WHERE b.id=$4 AND b.source=$5 AND b.resource_uid=$6 AND {SCOPE}"#
+        ))
+        .bind(&claims.uid)
+        .bind(claims.access_level)
+        .bind(&scope)
+        .bind(id)
+        .bind(source)
+        .bind(resource)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Error::NotFound)?
+        .try_get("file")?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
     pub(crate) async fn rename_browser_attachment(
         &self,
         claims: &Claims,

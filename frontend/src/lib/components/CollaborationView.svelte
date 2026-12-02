@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sameWorkspaceFileLink } from '../api/fileLinks';
   import { onMount, tick, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import AtSign from '@lucide/svelte/icons/at-sign';
@@ -57,7 +58,7 @@
   let { session, openChannelUid = '', openMessageUid = '', revision = 0, connected = false, liveEvent = null, callEvents = [], activeCalls = [], activeCallChannelUid = '', onStartCall = (_channel: CollaborationChannel, _mode: CallMode) => undefined, onChannelChanged = (_uid: string, _newestVisible: boolean) => undefined }: { session: Session; openChannelUid?: string; openMessageUid?: string; revision?: number; connected?: boolean; liveEvent?: LiveMessage | null; callEvents?: LiveMessage[]; activeCalls?: ActiveCallSummary[]; activeCallChannelUid?: string; onStartCall?: (channel: CollaborationChannel, mode: CallMode) => void | Promise<void>; onChannelChanged?: (uid: string, newestVisible: boolean) => void } = $props();
   type ConversationFilter = 'all' | 'direct' | 'spaces';
   type DeliveryReceipt = { seen: boolean; label: string; detail: string };
-  type MessageTextSegment = { text: string; mention?: { uid: string; name: string } };
+  type MessageTextSegment = { text: string; href?: string; mention?: { uid: string; name: string } };
   const FALLBACK_SHARED_FILE_MAX_BYTES = 100 * 1024 * 1024;
 
   let channels = $state<CollaborationChannel[]>([]); let selected = $state<CollaborationChannel | null>(null);
@@ -494,14 +495,16 @@
   }
   function escapeRegularExpression(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function messageTextSegments(message: ChatMessage): MessageTextSegment[] {
-    const mentions = message.mentions || [];
-    if (!mentions.length || !message.body) return [{ text: message.body }];
-    const byName = new Map(mentions.map((mention) => [mention.name.toLocaleLowerCase(), mention]));
+    const byName = new Map((message.mentions || []).map(mention => [mention.name.toLocaleLowerCase(), mention]));
     const names = [...byName.keys()].sort((left, right) => right.length - left.length).map(escapeRegularExpression);
-    const pattern = new RegExp(`(@(?:${names.join('|')}))(?=$|[\\s.,!?;:()[\\]{}])`, 'giu');
-    return message.body.split(pattern).filter(Boolean).map((text) => {
+    const parts = names.length
+      ? message.body.split(new RegExp(`(@(?:${names.join('|')}))(?=$|[\\s.,!?;:()[\\]{}])`, 'giu')).filter(Boolean)
+      : [message.body];
+    return parts.flatMap((text): MessageTextSegment[] => {
       const mention = text.startsWith('@') ? byName.get(text.slice(1).toLocaleLowerCase()) : undefined;
-      return mention ? { text, mention } : { text };
+      if (mention) return [{ text, mention }];
+      if (!text.includes('#file?')) return [{ text }];
+      return text.split(/(\s+)/).filter(Boolean).map(text => ({ text, href: sameWorkspaceFileLink(text) }));
     });
   }
   function closeMentionPicker() { mentionOpen = false; mentionQuery = ''; mentionStart = -1; mentionActiveIndex = 0; }
@@ -988,7 +991,7 @@
                   {:else if editingMessageUid === message.uid}
                     <form class="message-edit-form" onsubmit={(event) => saveMessageEdit(event, message)}><textarea data-edit-message={message.uid} bind:value={editingBody} rows="3" maxlength="20000" aria-label="Edit message"></textarea><div><small>Edited messages remain marked as edited.</small><button class="button small" type="button" onclick={cancelMessageEdit}>Cancel</button><button class="button primary small" disabled={!editingBody.trim() || messageActionBusy === message.uid}>{messageActionBusy === message.uid ? 'Saving…' : 'Save'}</button></div></form>
                   {:else}
-                    <p class="message-text">{#each messageTextSegments(message) as segment}{#if segment.mention}<button class:mine={segment.mention.uid === session.uid} class="message-mention" type="button" onclick={() => { const person = personByUid(segment.mention?.uid); if (person) openPersonCard(person); }} title={`View ${segment.mention.name}`}>{segment.text}</button>{:else}{segment.text}{/if}{/each}</p>
+                    <p class="message-text">{#each messageTextSegments(message) as segment}{#if segment.mention}<button class:mine={segment.mention.uid === session.uid} class="message-mention" type="button" onclick={() => { const person = personByUid(segment.mention?.uid); if (person) openPersonCard(person); }} title={`View ${segment.mention.name}`}>{segment.text}</button>{:else if segment.href}<a href={segment.href}>Open file</a>{:else}{segment.text}{/if}{/each}</p>
                     {#if message.record_links.length}<div class="shared-records">{#each message.record_links as record}<a href={recordHref(record)}><span><FileText size={15} /></span><div><strong>{record.label}</strong><small>{record.module_name} · Open {record.singular_name.toLowerCase()}</small></div><i><ChevronRight size={15} /></i></a>{/each}</div>{/if}
                     {#if message.drive_links?.length}<div class="shared-drive-files">{#each message.drive_links as link}<DriveShareCard {link}/>{/each}</div>{/if}
                     {#if message.files.length}<div class="shared-files">{#each message.files as file}{#if isImageFile(file)}<SharedImageThumbnail {file} onOpen={() => showSharedFile(file)} />{:else}<div class="shared-file-item"><button class="shared-file-preview" type="button" onclick={() => showSharedFile(file)} title={`Preview ${file.file_name}`}><span><FileText size={15} /></span><div><strong>{file.file_name}</strong><small>{file.mime_type} · {fileSize(file.size)} · Preview</small></div></button><button class="shared-file-download" type="button" onclick={() => downloadSharedFile(file)} aria-label={`Download ${file.file_name}`} title={`Download ${file.file_name}`}><DownloadIcon size={15} /></button></div>{/if}{/each}</div>{/if}
@@ -1055,7 +1058,7 @@
 
 {#if drivePickerOpen}<DrivePicker onChoose={(item) => void attachDriveFile(item)} onClose={() => drivePickerOpen = false} />{/if}
 {#if previewFile}
-  {#key previewFile.uid}<FilePreview fileName={previewFile.file_name} load={() => prepareMessageFilePreview(previewFile!.uid, previewFile!.file_name)} onDownloadOriginal={() => downloadSharedFile(previewFile!)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(previewFile.file_name) ? {open:officeExtension(previewFile.file_name)?()=>retryOfficePreview(previewFile!):undefined,download:()=>void downloadSharedFile(previewFile!),description:officeExtension(previewFile.file_name)?'View this chat attachment read-only in a new tab. The original is unchanged.':'This Office format cannot be opened safely in the browser. Download the original to open locally.'} : undefined} onClose={() => previewFile = null} />{/key}
+  {#key previewFile.uid}<FilePreview fileName={previewFile.file_name} fileReference={`message:${previewFile.uid}`} load={() => prepareMessageFilePreview(previewFile!.uid, previewFile!.file_name)} onDownloadOriginal={() => downloadSharedFile(previewFile!)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(previewFile.file_name) ? {open:officeExtension(previewFile.file_name)?()=>retryOfficePreview(previewFile!):undefined,download:()=>void downloadSharedFile(previewFile!),description:officeExtension(previewFile.file_name)?'View this chat attachment read-only in a new tab. The original is unchanged.':'This Office format cannot be opened safely in the browser. Download the original to open locally.'} : undefined} onClose={() => previewFile = null} />{/key}
 {/if}
 
 {#if deleteCandidate}
