@@ -7,6 +7,8 @@
   import MapIcon from '@lucide/svelte/icons/map';
   import Pin from '@lucide/svelte/icons/map-pin';
   import Search from '@lucide/svelte/icons/search';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import {fileLinkHash} from '../api/fileLinks';
   import PlanBoard from './PlanBoard.svelte';
 
   let {moduleUid,view,revision,preview=false,imageOverride='',onOpen}:
@@ -19,6 +21,7 @@
   let imageError=$state('');
   let imageRetry=$state(0);
   let query=$state('');
+  let searchDocuments=$state(false);
   let areaFilter=$state('');
   let selected=$state('');
   let result=$state<PlanMatches|null>(null);
@@ -34,7 +37,7 @@
   const highlights=$derived(new Set([...namedAreas.map(area=>area.location_uid),...(result?.items.map(item=>item.area_uid)||[])]));
   const visibleImage=$derived(imageOverride||image);
   const selectedTitle=$derived(areaNames.get(areaFilter)||'Search results');
-  const overviewMode=$derived(!areaFilter&&!query.trim());
+  const overviewMode=$derived(!searchDocuments&&!areaFilter&&!query.trim());
 
   $effect(()=>{
     const module=moduleUid,id=view.id,version=plan?.image?.version_uid;
@@ -52,7 +55,7 @@
   });
 
   $effect(()=>{
-    const params={module:moduleUid,id:view.id,q:query.trim(),area:areaFilter};
+    const params={module:moduleUid,id:view.id,q:query.trim(),area:areaFilter,documents:searchDocuments};
     plan;revision;searchAgain;
     if(preview||!plan){result=null;searching=false;searchError='';changed=false;currentScope='';return;}
     const scope=JSON.stringify(params);
@@ -64,9 +67,9 @@
     return()=>{window.clearTimeout(timer);request.abort();currentSearch?.abort();};
   });
 
-  async function perform(params:{module:string;id:string;q:string;area:string},next:PlanMatches['next'],request:AbortController){
+  async function perform(params:{module:string;id:string;q:string;area:string;documents:boolean},next:PlanMatches['next'],request:AbortController){
     try{
-      const value=await searchPlan(params.module,params.id,params.q,params.area,next,request.signal);
+      const value=await searchPlan(params.module,params.id,params.q,params.area,next,request.signal,params.documents);
       if(request.signal.aborted)return;
       if(!next&&result&&(JSON.stringify(result.summary)!==JSON.stringify(value.summary) ||
         JSON.stringify(result.overview)!==JSON.stringify(value.overview)))changed=true;
@@ -85,7 +88,7 @@
     if(!result?.next||searching)return;
     const request=new AbortController();
     currentSearch=request;searching=true;searchError='';
-    void perform({module:moduleUid,id:view.id,q:query.trim(),area:areaFilter},result.next,request);
+    void perform({module:moduleUid,id:view.id,q:query.trim(),area:areaFilter,documents:searchDocuments},result.next,request);
   }
   function choose(uid:string){areaFilter=uid;selected=uid;query='';}
   function detail(item:PlanMatch,key:string){
@@ -112,8 +115,11 @@
 <section class="layout-view" aria-label={view.name}>
   {#if !preview}
     <div class="layout-toolbar">
-      <label class="search-field"><span>Find a record or area</span><div><Search size={16}/><input type="search"
-        maxlength="150" bind:value={query} oninput={()=>{areaFilter='';selected='';}} placeholder="Name, reference number or area" /></div></label>
+      <label class="search-field"><span>{searchDocuments?'Find a document':'Find a record or area'}</span><div><Search size={16}/><input type="search"
+        maxlength="150" bind:value={query} placeholder={searchDocuments?'Filename or words inside a file':'Name, reference number or area'} /></div></label>
+      <label><span>Search for</span><select value={String(searchDocuments)} onchange={event=>searchDocuments=event.currentTarget.value==='true'}>
+        <option value="false">Records and areas</option><option value="true">Documents</option>
+      </select></label>
       <label><span>Go to an area</span><select value={areaFilter} onchange={event=>choose(event.currentTarget.value)}>
         <option value="">All areas</option>
         {#each areas as area (area.location_uid)}<option value={area.location_uid}>{area.label}</option>{/each}
@@ -138,7 +144,7 @@
   {#if !preview}
     <section class="plan-inspector" aria-label="Records on the plan" aria-busy={searching}>
       <header>
-        <div><h2>{overviewMode?'All areas':selectedTitle}</h2>
+        <div><h2>{overviewMode?'All areas':searchDocuments?(areaFilter?`Documents in ${selectedTitle}`:'Documents on the plan'):selectedTitle}</h2>
           {#if changed}<small role="status">Counts updated</small>{/if}
         </div>
         {#if areaFilter}<button class="button small" type="button" onclick={()=>choose('')}>Clear area</button>{/if}
@@ -180,7 +186,7 @@
           </div>
         {:else if result.overview}<p role="status">No mapped areas are available to your account.</p>
         {:else}<p role="status">Area breakdown is unavailable on this server.</p>{/if}
-      {:else if !searchError&&!result?.items.length}<p role="status">No matching records you can view.</p>{/if}
+      {:else if !searchError&&!result?.items.length}<p role="status">{searchDocuments?'No matching documents you can view.':'No matching records you can view.'}</p>{/if}
       <div class="plan-results">
         {#each result?.items||[] as item (`${item.record_uid}:${item.area_uid}`)}
           <article class="layout-result" class:focused={selected===item.area_uid}>
@@ -192,6 +198,13 @@
             </div>
             {#if result&&result.detail_fields.length}
               <dl class="record-facts">{#each result.detail_fields as field (field.uid)}<div><dt>{field.label}</dt><dd>{detail(item,field.key)}</dd></div>{/each}</dl>
+            {/if}
+            {#if item.files?.length}
+              <ul class="plan-file-matches" aria-label="Matching documents">
+                {#each item.files as file (file.id)}
+                  <li><a href={fileLinkHash(file.id)} title={file.file_name}><FileText size={17}/><span>{file.file_name}</span></a></li>
+                {/each}
+              </ul>
             {/if}
             <button class="button small" type="button" onclick={()=>{if(result)onOpen(result.module_uid,item.record_uid);}}>Open record</button>
           </article>
@@ -207,6 +220,7 @@
   .layout-toolbar {display:flex;align-items:end;gap:.8rem;flex-wrap:wrap}
   .layout-toolbar label {display:grid;gap:.3rem;font-size:.875rem;min-width:0;flex:0 1 15rem}
   .layout-toolbar .search-field {flex:1 1 17rem;max-width:36rem}
+  .layout-toolbar label:has(select) {flex-basis:11.5rem}
   .search-field div {position:relative}
   .search-field div :global(svg) {position:absolute;inset-inline-start:.75rem;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
   .search-field input {padding-inline-start:2.1rem}
@@ -239,6 +253,10 @@
   .plan-results:empty {display:none}
   .layout-result {display:grid;gap:.55rem;padding:.8rem;border:1px solid var(--line);border-radius:var(--card-radius);overflow-wrap:anywhere;min-width:0}
   .layout-result.focused {border-color:var(--primary)}
+  .plan-file-matches {list-style:none;margin:0;padding:0;display:grid;gap:.3rem}
+  .plan-file-matches a {display:flex;gap:.5rem;align-items:center;padding:.5rem .65rem;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface-2);color:var(--text);text-decoration:none}
+  .plan-file-matches a:hover {border-color:var(--primary);color:var(--primary-text)}
+  .plan-file-matches a :global(svg) {flex:none;color:var(--muted)}
   .result-location {display:grid;text-align:start;gap:.15rem;background:none;border:0;color:inherit;padding:0;font:inherit;min-width:0;overflow-wrap:anywhere}
   .result-location span,dt {color:var(--muted);font-size:.85rem}
   .record-facts {display:grid;gap:.45rem;margin:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))}

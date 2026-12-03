@@ -159,7 +159,7 @@
   {#if error && reportsLoaded && !hasReports}<button class="button dashboard-retry" type="button" onclick={refresh}>Retry loading dashboard</button>{/if}
   {#if exportError}<div class="notice error" role="alert">{exportError}</div>{/if}
 
-  {#if widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} measured</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matching {recordPlural.toLowerCase()}</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
+  {#if widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups across measures</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} across measures</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matches across measures</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
 
   {#if loading && !reportsLoaded}
     <div class="panel loading-card" role="status"><div class="loader"></div><span>Loading dashboard…</span></div>
@@ -179,8 +179,8 @@
       {@const rows = widgetRows[widget.uid] || []}
       {@const measured = total(rows, 'total')}
       {@const answered = totalAnswer(widget, rows)}
-      <article class:metric-card={widget.display_mode === 'metric'} class:wide-report={widget.display_mode !== 'metric'} class="panel report-card">
-        <header><div><p class="eyebrow">{widget.display_mode.replace('_', ' ')}</p><h2>{widget.title}</h2>{#if !widgetErrors[widget.uid]}<p class="muted report-subtitle">{answered.toLocaleString()} {resultLabel(widget)} out of {measured.toLocaleString()} measured · {measured ? (answered / measured * 100).toFixed(1) : '0.0'}%</p>{/if}</div><button class="button small" disabled={!!widgetErrors[widget.uid]} onclick={() => void downloadReport('action_rate', widget)}>Export CSV</button></header>
+      <article class:metric-card={widget.display_mode === 'metric'} class:wide-report={['table','line'].includes(widget.display_mode)} class="panel report-card">
+        <header><div><h2>{widget.title}</h2>{#if !widgetErrors[widget.uid]}<p class="muted report-subtitle">{answered.toLocaleString()} {resultLabel(widget)} out of {measured.toLocaleString()} measured · {measured ? (answered / measured * 100).toFixed(1) : '0.0'}%</p>{/if}</div><button class="button small" disabled={!!widgetErrors[widget.uid]} onclick={() => void downloadReport('action_rate', widget)}>Export CSV</button></header>
         {#if widget.definition}<p class="definition top-definition">{widget.definition}</p>{/if}
         {#if widgetErrors[widget.uid]}<p class="notice error" role="alert">{widgetErrors[widget.uid]}</p>
         {:else if widget.display_mode === 'metric'}
@@ -227,6 +227,10 @@
 </section>
 
 <style>
+  .dashboard-grid {align-items:stretch}
+  .report-card {min-width:0}
+  .report-card > header {gap:.6rem;flex-wrap:wrap}
+  .report-card > header > div {flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
   .dashboard-sections {
     margin-bottom: 0;
     border-bottom: 1px solid var(--line);

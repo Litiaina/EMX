@@ -6,7 +6,7 @@ export type PreviewFile = Pick<WorkspaceSearchFile,
   'module_uid' | 'record_uid' | 'drive_uid'>;
 export type LinkedFile =
   | { source: 'assets'; file_name: string; size: number }
-  | PreviewFile;
+  | (PreviewFile & { size?: number });
 
 export function fileLinkId(hash: string): string | null {
   const params = hash.startsWith('#file?') ? new URLSearchParams(hash.slice(6)) : null;

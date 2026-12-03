@@ -30,6 +30,7 @@ export interface PlanMatch {
   title: string;
   status: string | null;
   details: Record<string, import('./domain').JsonValue>;
+  files?: {id:string;file_name:string}[] | null;
 }
 interface PlanCursor { after_record: string; after_area: string }
 export interface PlanSummary { total:number; active:number; counts:{status:string|null;count:number}[] }
@@ -45,7 +46,7 @@ export interface PlanMatches {
 const planPath = (module: string, view: string) => `${base(module)}/plan/${encodeURIComponent(view)}`;
 export const loadPlanImage = (module: string, view: string, version: string, signal?: AbortSignal) =>
   apiFile(`${planPath(module, view)}/image/${encodeURIComponent(version)}`, { signal, timeoutMs: 30_000 });
-export function searchPlan(module: string, view: string, q: string, area: string, next: PlanCursor | null, signal: AbortSignal) {
-  const params = new URLSearchParams({ q, ...(area ? { area } : {}), ...(!q && !area ? {overview:'true'} : {}), ...next });
+export function searchPlan(module: string, view: string, q: string, area: string, next: PlanCursor | null, signal: AbortSignal, documents=false) {
+  const params = new URLSearchParams({ q, ...(area ? { area } : {}), ...(documents ? {documents:'true'} : !q && !area ? {overview:'true'} : {}), ...next });
   return apiJson<PlanMatches>(`${planPath(module, view)}/records?${params}`, { signal });
 }

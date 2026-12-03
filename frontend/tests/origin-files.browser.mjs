@@ -517,7 +517,9 @@ try {
    await send.getByRole('button',{name:'Done',exact:true}).click();
    await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
    await page.goto(base+`/__origin-workspace-review#collaboration?channel=${direct.uid}`);
-   await page.getByRole('link',{name:'Open file',exact:true}).click();
+   const linkedCard=page.getByRole('link',{name:'Open Quarterly summary.png',exact:true});
+   await linkedCard.locator('img').evaluate(img=>img.decode());
+   await linkedCard.click();
    await linkedPreview.waitFor();
    await linkedPreview.getByRole('img').waitFor();
    await linkedPreview.getByRole('button',{name:'Close preview',exact:true}).click();
@@ -757,7 +759,7 @@ try {
    assert.equal(await page.getByRole('region',{name:'Files access',exact:true}).count(),0);
    assert.equal(requests.filter(request=>request.path==='/mx/v1/files/policy').length,policyRequests);
    await page.goto(base+'/__origin-discussion-review');
-   const discussionLink=page.getByRole('link',{name:'Open file',exact:true});
+   const discussionLink=page.getByRole('link',{name:'Open Quarterly summary.png',exact:true});
    await discussionLink.waitFor();
    assert.equal(await discussionLink.getAttribute('href'),'#file?id=record%3A1');
    assert.equal(await discussionLink.count(),1,'external sites stay plain text');

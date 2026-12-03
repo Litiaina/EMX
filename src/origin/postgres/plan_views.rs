@@ -24,6 +24,8 @@ pub(crate) struct PlanQuery {
     after_area: Option<String>,
     #[serde(default)]
     overview: bool,
+    #[serde(default)]
+    documents: bool,
 }
 
 fn keys(plan: &Plan) -> Vec<&str> {
@@ -335,14 +337,15 @@ impl Database {
         if options.after_record.is_some() != options.after_area.is_some() {
             return Err(Error::Validation("Invalid layout result cursor.".into()));
         }
-        let search = options
+        let term = options
             .q
             .as_deref()
             .unwrap_or_default()
             .trim()
             .chars()
             .take(150)
-            .collect::<String>()
+            .collect::<String>();
+        let search = term
             .replace('!', "!!")
             .replace('%', "!%")
             .replace('_', "!_");
@@ -359,28 +362,49 @@ impl Database {
             .map(|f| f.uid.as_str())
             .collect::<Vec<_>>();
         let status_field = fields.iter().find(|f| f.key == plan.status_field);
-        let row = query(
-            "WITH areas AS (SELECT uid,label,group_name FROM unnest($1::text[],$2::text[],$14::text[]) AS a(uid,label,group_name)),
+        // The file-browser scope uses actor, role and ownership as its first
+        // three bind slots. Reuse the same policy with this query's actor and role.
+        let file_scope = super::file_browser::SCOPE
+            .replace("$1", "$7")
+            .replace("$2", "$6")
+            .replace("$3", "'accessible'");
+        let sql = format!(
+            r#"WITH areas AS (SELECT uid,label,group_name FROM unnest($1::text[],$2::text[],$14::text[]) AS a(uid,label,group_name)),
              matches AS (
                 SELECT a.uid AS area_uid,a.uid AS record_uid,a.label,a.group_name FROM areas a WHERE $3::text IS NULL
                 UNION ALL
                 SELECT a.uid,l.source_uid,a.label,a.group_name FROM areas a JOIN mx_workspace.record_links l
                   ON l.target_uid=a.uid AND l.field_uid=$3
+             ), matching_files AS MATERIALIZED (
+                SELECT b.id,b.file_name,b.record_uid
+                FROM mx_workspace.browser_files b
+                WHERE $16::bool AND b.source='records' AND b.current_version AND b.module_uid=$4
+                  AND EXISTS (SELECT FROM matches a WHERE a.record_uid=b.record_uid)
+                  AND (b.file_name ILIKE $8 ESCAPE '!' OR (
+                    $17<>'' AND EXISTS (SELECT FROM mx_workspace.file_search_sections s
+                      WHERE s.object_uid=b.object_uid AND s.tokens @@ plainto_tsquery('simple',$17))))
+                  AND {file_scope}
              ), visible AS (
-                 SELECT a.area_uid,r.uid,a.label,a.group_name,sv.value#>>'{}' AS status
+                 SELECT a.area_uid,r.uid,a.label,a.group_name,sv.value#>>'{{}}' AS status
                  FROM matches a JOIN mx_workspace.records r ON r.uid=a.record_uid AND r.module_uid=$4
                  JOIN mx_workspace.modules m ON m.uid=r.module_uid
                  LEFT JOIN mx_workspace.record_values sv ON sv.record_uid=r.uid AND sv.field_uid=$13
                  WHERE r.deleted_at IS NULL
                    AND ($6=0 OR coalesce(m.config->>'record_visibility','module')='module' OR r.creator_uid=$7)
-                   AND (a.label ILIKE $8 ESCAPE '!' OR EXISTS(
+                   AND (($16::bool AND EXISTS(SELECT FROM matching_files f WHERE f.record_uid=r.uid))
+                    OR (NOT $16::bool AND (a.label ILIKE $8 ESCAPE '!' OR EXISTS(
                      SELECT 1 FROM mx_workspace.record_values v WHERE v.record_uid=r.uid
-                         AND v.field_uid=ANY($9) AND v.value#>>'{}' ILIKE $8 ESCAPE '!'))
+                         AND v.field_uid=ANY($9) AND v.value#>>'{{}}' ILIKE $8 ESCAPE '!'))))
              ), page AS (
-                 SELECT a.area_uid,a.uid AS record_uid,coalesce(title.value#>>'{}',a.label) AS title,a.status,
+                 SELECT a.area_uid,a.uid AS record_uid,coalesce(title.value#>>'{{}}',a.label) AS title,a.status,
                    coalesce((SELECT jsonb_object_agg(f.key,v.value) FROM mx_workspace.record_values v
                      JOIN mx_workspace.fields f ON f.uid=v.field_uid
-                     WHERE v.record_uid=a.uid AND f.module_uid=$4 AND f.active AND f.key=ANY($10)), '{}'::jsonb) AS details
+                     WHERE v.record_uid=a.uid AND f.module_uid=$4 AND f.active AND f.key=ANY($10)), '{{}}'::jsonb) AS details,
+                   CASE WHEN $16::bool THEN coalesce((
+                       SELECT jsonb_agg(to_jsonb(file) ORDER BY file.file_name,file.id)
+                       FROM (SELECT f.id,f.file_name FROM matching_files f WHERE f.record_uid=a.uid
+                             ORDER BY f.file_name,f.id LIMIT 8) file
+                   ), '[]'::jsonb) END AS files
                  FROM (SELECT * FROM visible WHERE NOT $15::bool AND (uid,area_uid)>($11,$12) ORDER BY uid,area_uid LIMIT 41) a
                  LEFT JOIN mx_workspace.record_values title ON title.record_uid=a.uid AND title.field_uid=$5
              ), counts AS (
@@ -391,14 +415,28 @@ impl Database {
              )
              SELECT coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY record_uid,area_uid) FROM page),'[]'::jsonb) AS items,
                coalesce((SELECT jsonb_agg(to_jsonb(counts) ORDER BY status NULLS LAST) FROM counts),'[]'::jsonb) AS counts,
-               coalesce((SELECT jsonb_agg(to_jsonb(overview_counts) ORDER BY status NULLS LAST) FROM overview_counts),'[]'::jsonb) AS overview_counts",
-        )
-        .bind(locations).bind(labels).bind(relationship).bind(&plan.source_module_uid)
-        .bind(&title.uid).bind(claims.access_level).bind(&claims.uid)
-        .bind(format!("%{search}%")).bind(searchable).bind(&plan.detail_fields)
-        .bind(options.after_record.unwrap_or_default()).bind(options.after_area.unwrap_or_default())
-        .bind(status_field.map(|field| field.uid.as_str())).bind(&groups).bind(options.overview)
-        .fetch_one(&mut *tx).await?;
+               coalesce((SELECT jsonb_agg(to_jsonb(overview_counts) ORDER BY status NULLS LAST) FROM overview_counts),'[]'::jsonb) AS overview_counts"#,
+        );
+        let row = query(&sql)
+            .bind(locations)
+            .bind(labels)
+            .bind(relationship)
+            .bind(&plan.source_module_uid)
+            .bind(&title.uid)
+            .bind(claims.access_level)
+            .bind(&claims.uid)
+            .bind(format!("%{search}%"))
+            .bind(searchable)
+            .bind(&plan.detail_fields)
+            .bind(options.after_record.unwrap_or_default())
+            .bind(options.after_area.unwrap_or_default())
+            .bind(status_field.map(|field| field.uid.as_str()))
+            .bind(&groups)
+            .bind(options.overview && !options.documents)
+            .bind(options.documents)
+            .bind(term)
+            .fetch_one(&mut *tx)
+            .await?;
         let mut items: Vec<Value> = row.try_get::<Json<Vec<Value>>, _>("items")?.0;
         let has_more = items.len() > 40;
         items.truncate(40);

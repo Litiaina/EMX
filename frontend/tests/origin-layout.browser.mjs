@@ -358,6 +358,11 @@ try {
   assert.deepEqual(staffOverview.overview.map(group=>[group.name,group.summary.total]),[['Block B',1],['Block C',0]]);
   assert.equal(staffOverview.overview[1].areas[0].area_uid,second.uid);
   await run(overviewPath,{actor:'map-only',status:403});
+  const documentSearch = path+`/records?documents=true&area=${first.uid}&q=example%20PERMIT`;
+  const planFiles = await json(documentSearch,{actor:'admin'});
+  assert.deepEqual(planFiles.items.flatMap(item=>item.files.map(file=>file.file_name)),['Example permit.pdf']);
+  assert.deepEqual((await json(documentSearch,{actor:'staff'})).items,[],'Reading a record does not grant plan document search');
+  assert.deepEqual((await json(documentSearch.replace(first.uid,second.uid),{actor:'admin'})).items,[],'Document search stays inside the selected area');
   assert.equal((await json(path+'/records?q=reference-778',{actor:'staff'})).items[0].area_uid,first.uid);
   const archive=await json(`/mx/v1/admin/schema/fields/${reference.uid}/archive-check`,{actor:'admin'});
   assert.equal(archive.can_archive,false);

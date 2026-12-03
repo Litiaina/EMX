@@ -3,6 +3,7 @@
   import {ApiError} from '../api/client';
   import {operationUid} from '../api/operation';
   import {fileLinkSegments} from '../api/fileLinks';
+  import LinkedFileCard from './LinkedFileCard.svelte';
   import {
     loadRecordDiscussion,findRecordPeople,postRecordReply,saveRecordAssignment,
     type RecordDiscussionState,type RecordPerson,type RecordReply,type RecordReplyRequest
@@ -146,10 +147,15 @@
     {#if discussion.replies.length}
       <div class="replies" aria-busy={loading}>
         {#each discussion.replies as reply (reply.uid)}
+          {@const segments = fileLinkSegments(reply.body)}
+          {@const links = [...new Set(segments.flatMap(segment => segment.href ? [segment.href] : []))]}
           <article tabindex="-1" data-focused-reply={selectedReply===reply.uid}>
             <header><strong>{reply.author_name||'Previous account'}</strong><time datetime={new Date(reply.created_at).toISOString()}>{dates.format(reply.created_at)}</time></header>
             {#if reply.parent_uid||reply.mention_name}<small>{reply.parent_uid?'Reply to '+(reply.parent_name||'a previous account'):''}{reply.mention_name?(reply.parent_uid?' · ':'')+'Mentioned '+reply.mention_name:''}</small>{/if}
-            <p>{#each fileLinkSegments(reply.body) as segment}{#if segment.href}<a href={segment.href}>Open file</a>{:else}{segment.text}{/if}{/each}</p>
+            {#if segments.some(segment => !segment.href && segment.text.trim())}
+              <p>{segments.filter(segment => !segment.href).map(segment => segment.text).join('').trimEnd()}</p>
+            {/if}
+            {#if links.length}<div class="linked-reply-files">{#each links as href (href)}<LinkedFileCard {href}/>{/each}</div>{/if}
             {#if discussion.editable}<button class="button small" type="button" disabled={busy||!!pending} onclick={()=>respond(reply)}>Reply</button>{/if}
           </article>
         {/each}
@@ -188,6 +194,7 @@
 {/snippet}
 
 <style>
+  .linked-reply-files{display:grid;gap:.45rem;margin-block:.4rem;min-width:0}
   .record-discussion{margin:0 0 1rem;padding:1rem;border:1px solid var(--line);border-radius:var(--card-radius);min-width:0}
   header{display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;flex-wrap:wrap}
   h3{margin:0;font-size:1rem}

@@ -49,6 +49,7 @@
   import { officeExtension } from '../office/formats';
   import { openMessageOffice } from '../office/launch';
   import FilePreview from './FilePreview.svelte';
+  import LinkedFileCard from './LinkedFileCard.svelte';
   import DrivePicker from './DrivePicker.svelte';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import { driveFile, driveConversationItems, type DriveItem } from '../api/drive';
@@ -510,17 +511,22 @@
     if (!pendingRecordUids.includes(uid)) pendingRecordUids = [...pendingRecordUids, uid]; contextLinkInput = ''; error = '';
   }
   function escapeRegularExpression(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-  function messageTextSegments(message: ChatMessage): MessageTextSegment[] {
+  function messageContent(message: ChatMessage) {
     const byName = new Map((message.mentions || []).map(mention => [mention.name.toLocaleLowerCase(), mention]));
     const names = [...byName.keys()].sort((left, right) => right.length - left.length).map(escapeRegularExpression);
     const parts = names.length
       ? message.body.split(new RegExp(`(@(?:${names.join('|')}))(?=$|[\\s.,!?;:()[\\]{}])`, 'giu')).filter(Boolean)
       : [message.body];
-    return parts.flatMap((text): MessageTextSegment[] => {
+    const segments = parts.flatMap((text): MessageTextSegment[] => {
       const mention = text.startsWith('@') ? byName.get(text.slice(1).toLocaleLowerCase()) : undefined;
       if (mention) return [{ text, mention }];
       return fileLinkSegments(text);
     });
+    const text = segments.filter(segment => !segment.href);
+    while (text.length && !text.at(-1)?.text.trim()) text.pop();
+    const last = text.at(-1);
+    if (last) last.text = last.text.trimEnd();
+    return { text, sharedFiles: [...new Set(segments.flatMap(segment => segment.href ? [segment.href] : []))] };
   }
   function closeMentionPicker() { mentionOpen = false; mentionQuery = ''; mentionStart = -1; mentionActiveIndex = 0; }
   function updateMentionPicker(textarea: HTMLTextAreaElement) {
@@ -1016,7 +1022,11 @@
                   {:else if editingMessageUid === message.uid}
                     <form class="message-edit-form" onsubmit={(event) => saveMessageEdit(event, message)}><textarea data-edit-message={message.uid} bind:value={editingBody} rows="3" maxlength="20000" aria-label="Edit message"></textarea><div><small>Edited messages remain marked as edited.</small><button class="button small" type="button" onclick={cancelMessageEdit}>Cancel</button><button class="button primary small" disabled={!editingBody.trim() || messageActionBusy === message.uid}>{messageActionBusy === message.uid ? 'Saving…' : 'Save'}</button></div></form>
                   {:else}
-                    <p class="message-text">{#each messageTextSegments(message) as segment}{#if segment.mention}<button class:mine={segment.mention.uid === session.uid} class="message-mention" type="button" onclick={() => { const person = personByUid(segment.mention?.uid); if (person) openPersonCard(person); }} title={`View ${segment.mention.name}`}>{segment.text}</button>{:else if segment.href}<a href={segment.href}>Open file</a>{:else}{segment.text}{/if}{/each}</p>
+                    {@const { text: segments, sharedFiles } = messageContent(message)}
+                    {#if segments.length}
+                    <p class="message-text">{#each segments as segment}{#if segment.mention}<button class:mine={segment.mention.uid === session.uid} class="message-mention" type="button" onclick={() => { const person = personByUid(segment.mention?.uid); if (person) openPersonCard(person); }} title={`View ${segment.mention.name}`}>{segment.text}</button>{:else}{segment.text}{/if}{/each}</p>
+                    {/if}
+                    {#if sharedFiles.length}<div class="linked-message-files">{#each sharedFiles as href (href)}<LinkedFileCard {href}/>{/each}</div>{/if}
                     {#if message.record_links.length}<div class="shared-records">{#each message.record_links as record}<a href={recordHref(record)}><span><FileText size={15} /></span><div><strong>{record.label}</strong><small>{record.module_name} · Open {record.singular_name.toLowerCase()}</small></div><i><ChevronRight size={15} /></i></a>{/each}</div>{/if}
                     {#if message.drive_links?.length}<div class="shared-drive-files">{#each message.drive_links as link}<DriveShareCard {link}/>{/each}</div>{/if}
                     {#if message.files.length}<div class="shared-files">{#each message.files as file}{#if isImageFile(file)}<SharedImageThumbnail {file} onOpen={() => showSharedFile(file)} />{:else}<div class="shared-file-item"><button class="shared-file-preview" type="button" onclick={() => showSharedFile(file)} title={`Preview ${file.file_name}`}><span><FileText size={15} /></span><div><strong>{file.file_name}</strong><small>{file.mime_type} · {fileSize(file.size)} · Preview</small></div></button><button class="shared-file-action" type="button" onclick={() => sendingFile = file} aria-label={`Send file ${file.file_name}`} title="Send file"><Send size={15}/></button><button class="shared-file-action" type="button" onclick={() => downloadSharedFile(file)} aria-label={`Download ${file.file_name}`} title={`Download ${file.file_name}`}><DownloadIcon size={15} /></button></div>{/if}{/each}</div>{/if}
@@ -1039,11 +1049,10 @@
               </div>
             {/if}
             <div class="composer-entry" data-mention-composer>
-              <button class="composer-action" type="button" disabled={sending || !!pendingSend || driveCopying} onclick={() => drivePickerOpen = true} title="Attach a copy from EMX Drive"><HardDrive size={14} /><span>{driveCopying ? 'Copying Drive file…' : 'EMX Drive'}</span></button>
               {#if mentionOpen}<div id="composer-mention-options" class="composer-mention-menu" role="listbox" aria-label="People in this conversation"><header><AtSign size={14} /><span><strong>Mention someone</strong><small>{mentionQuery ? `Results for “${mentionQuery}”` : 'People in this conversation'}</small></span></header>{#if mentionSuggestions.length}<div>{#each mentionSuggestions as user, index}<button class:active={mentionActiveIndex === index} type="button" role="option" aria-selected={mentionActiveIndex === index} onmouseenter={() => mentionActiveIndex = index} onmousedown={(event) => event.preventDefault()} onclick={() => chooseMention(user)}><span class="message-avatar"><ProfileAvatar userUid={user.uid} name={user.name} updatedAt={user.profile_photo_updated_at} online={isUserOnline(user.uid)} /></span><span><strong>{user.name}</strong><small class:online={isUserOnline(user.uid)}>{isUserOnline(user.uid) ? 'Online' : 'Offline'}</small></span><span class="mention-enter">↵</span></button>{/each}</div>{:else}<p>{membersLoaded || selected.kind === 'direct' ? 'No matching people in this conversation.' : 'Loading people…'}</p>{/if}</div>{/if}
               {#if pendingSend}<p class="muted small" role="status">A send is pending. Retry resumes the same message and remaining attachments.</p>{/if}
               <textarea bind:this={composerTextarea} bind:value={body} readonly={sending || !!pendingSend} oninput={composerInput} onkeydown={composerKeydown} rows="2" placeholder={`Message ${selected.name}`} aria-label="Message" aria-autocomplete="list" aria-controls="composer-mention-options"></textarea>
-              <div class="composer-commandbar"><div><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
+              <div class="composer-commandbar"><div><button class="composer-action" type="button" disabled={sending || !!pendingSend || driveCopying} onclick={() => drivePickerOpen = true} aria-label="Attach a copy from EMX Drive" title="Attach a copy from EMX Drive"><span><HardDrive size={14}/></span><span class="composer-action-label">{driveCopying ? 'Copying Drive file…' : 'EMX Drive'}</span></button><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
             </div>
           </form>
         {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark"><MessageCircle size={24}/></div><h2>Choose a conversation</h2><div class="button-row"><button class="button primary" type="button" onclick={chooseNewPrivateMessage}><MessageCircle size={16}/>New message</button><button class="button" type="button" onclick={chooseNewSpace}>Create a space</button></div></div>{/if}
