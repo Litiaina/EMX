@@ -4,7 +4,7 @@
   "deployment_dir": "/srv/mx-origin",
   "service": "mx-origin.service",
   "scope": "user",
-  "repository": "Litiaina/MX-Origin",
+  "repository": "Litiaina/EMX",
   "channel": "rc",
   "trusted_keys": {
     "REPLACE_WITH_KEY_ID": "REPLACE_WITH_64_HEXADECIMAL_ED25519_PUBLIC_KEY"

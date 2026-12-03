@@ -13,6 +13,10 @@ startup, the deployed update worker and publication are held. The explicit
 local rehearsal below exercises the worker with disposable databases and
 user systemd services.
 
+The default release source is `Litiaina/EMX`. The GitHub feed requires
+release assets available to the worker. While the repository is private,
+use the signed offline package path for this rehearsal.
+
 ## Managed rehearsal
 
 First prepare an isolated source workspace and a clean recovery target using

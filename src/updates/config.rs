@@ -37,7 +37,7 @@ impl Default for UpdateConfig {
             deployment_dir: PathBuf::new(),
             service: "mx-origin.service".into(),
             scope: "user".into(),
-            repository: "Litiaina/MX-Origin".into(),
+            repository: "Litiaina/EMX".into(),
             channel: "rc".into(),
             trusted_keys: BTreeMap::new(),
             check_interval_seconds: 21600,

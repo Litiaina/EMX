@@ -151,6 +151,51 @@ The results and both hardware profiles are retained under the test HDD's
 short API workload. Sustained user activity, Office editing, fresh production
 installation, signed activation and full recovery still need release evidence.
 
+### December 4 release-build checkpoint
+
+- An earlier short burst on the HDD held 100 live connections and attempted 282
+  requests. Fourteen uploads timed out and six Drive requests returned HTTP 429
+  or 503. A separate final tally assertion also failed. The p95 was 28.780 s.
+  Keep this run alongside later passes.
+- A locked Linux release build repeated the two-process, 100-account test with
+  PostgreSQL 17.11 and N1 RC.2. All 320 requests and download hash checks passed
+  in 8.990 s at a 4.420 s p95. Both EMX processes, PostgreSQL and the 1+0 N1
+  owner shared one XFS HDD. Authentication rate and burst were 100 each, with
+  N1's other fixture limits retained. The short burst does not qualify
+  sustained use, service interruption, or a production topology.
+- A second workload used that binary and the polished frontend for three
+  bursts across the same 100 accounts and WebSockets. It completed all 973
+  requests in 35.131 s at a 4.513 s p95. A real Chromium Office editor saved
+  three distinct versions and each readback contained the expected edits.
+  A concurrent CSV import saved 119 rows and flagged the one invalid date.
+  The initial attempt also verified two Office saves and the CSV import,
+  then flagged 20 valid HTTP 200 responses when reusing direct conversations.
+  The corrected test expects 201 for creation and 200 for reuse.
+- The populated preview retained all 8,125 imported XLSX rows. The browser
+  regression verified the **View module records** action, paged saved rows,
+  delayed results during filter changes and the correction form on a synthetic
+  failed row in Chromium, Firefox, Brave and WebKit. It included a 320 px
+  viewport at 200% text size. The frontend passed 432 unit tests, Svelte checking
+  and verification of the bundled Office assets.
+- All 20 deployment tests passed with the real three-component preparation
+  case enabled. Interrupted preparation resumed with the original roles and
+  database, and the runtime role could write application data but could not
+  change schema. Production service provisioning and reboot still need a
+  rehearsal.
+- A paired restore on the same host used a separate PostgreSQL cluster and
+  two fresh N1 roots. It verified all 517,507 bytes across a record attachment
+  and two Drive versions, plus catalogue parity and authenticated reads.
+  The guard rejected live source clients, live N1 owners, an occupied target,
+  a modified archive and an incorrect catalogue hash. The first run reached
+  the PostgreSQL guard before disconnected sessions had cleared. The rerun
+  waited for PostgreSQL to become idle before testing the N1 guard. Physical
+  failure domains and interrupted restore still need qualification.
+
+The test HDD retains exact build hashes, request outcomes and resource samples.
+The earlier failed burst and the release-build burst are in
+`dec12-mix.opbNR7` and `rc1-polish.CJNUZn`. The Office workload attempts are
+in `rc1-mixed-office.TrDeRY` and `rc1-mixed-office.OrqEwY`.
+
 ## Release decision
 
 Only after the required gates have explicit outcomes may the maintainer authorize

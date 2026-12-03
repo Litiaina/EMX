@@ -75,7 +75,10 @@ fn signed_metadata_rejects_tampering_untrusted_keys_and_wrong_platform() {
 #[test]
 fn origin_rejects_an_authentically_signed_original_mx_package() {
     let (config, key, _) = fixture();
-    assert_eq!(config.repository, "Litiaina/MX-Origin");
+    assert_eq!(config.repository, "Litiaina/EMX");
+    let example: UpdateConfig =
+        serde_json::from_str(include_str!("../../deploy/mx-origin-updates.json.example")).unwrap();
+    assert_eq!(example.repository, config.repository);
     assert_eq!(config.service, "mx-origin.service");
     let mut original = manifest();
     original.product = "litiaina-mx".into();
