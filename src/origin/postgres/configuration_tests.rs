@@ -405,6 +405,19 @@ async fn real_postgres_configuration_mutations_dependencies_and_reopen() {
     )
     .await;
     assert_eq!(process["existing_records"], 2);
+    let lightweight_process = call(
+        &client,
+        &b,
+        Method::GET,
+        &format!("{workflow_path}?include_existing_records=false"),
+        Some(token),
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(lightweight_process["existing_records"].is_null());
+    assert_eq!(lightweight_process["revision"], process["revision"]);
+    assert_eq!(lightweight_process["definition"], process["definition"]);
     call(
         &client,
         &a,

@@ -70,14 +70,14 @@ ticket/replay/presence component tests with 100 real sockets in one process;
 separate-process and browser/desktop alert qualification remain required.
 Branding, profile photos and personalized sounds use native objects and
 [revision-bound asset metadata](docs/origin-assets-verification.md).
-The [compiler/push quality gate](docs/origin-compiler-quality.md) rejects warnings;
-it remains closed on the still-unconnected runtime components.
-**Imports, shared live multi-process/browser qualification,
-Collaboration, Drive, Office and other business/file workflows are not yet ported
-end-to-end. Multi-instance operation is not qualified.**
-Normal server startup and update execution are therefore held **before**
-configuration or database access. This is an intentional safety boundary, not
-a ready deployment or an automatic migration tool.
+Native workspace paths also cover spreadsheet imports, Collaboration, Drive,
+Office version storage and workspace search. The
+[compiler/push quality gate](docs/origin-compiler-quality.md) checks warnings
+across executable and test targets. The
+[qualification record](docs/origin-qualification.md) tracks remaining mixed-load,
+browser, installation and recovery evidence. Use the
+[isolated preview](docs/origin-local-preview.md) for local review while ordinary
+server startup and production update activation remain held.
 
 Read [implementation status](docs/origin-status.md),
 [architecture](docs/platform.md) and

@@ -13,7 +13,8 @@ export interface WorkflowHistory {items:WorkflowEvent[];has_next:boolean;next_cu
 export interface WorkflowOperation {operation_uid:string;action:string;configuration_revision:number;workflow_revision:number;record_revision:number;note:string}
 const base=(module:string)=>`/mx/v1/modules/${encodeURIComponent(module)}`;
 const recordBase=(module:string,record:string)=>`${base(module)}/records/${encodeURIComponent(record)}/workflow`;
-export const loadWorkflow=(module:string,signal?:AbortSignal)=>apiJson<WorkflowConfiguration>(`${base(module)}/workflow`,{signal});
+export const loadWorkflow = (module: string, signal?: AbortSignal, includeExistingRecords = false) =>
+  apiJson<WorkflowConfiguration>(`${base(module)}/workflow${includeExistingRecords ? '' : '?include_existing_records=false'}`, { signal });
 export const saveWorkflow=(module:string,revision:number,definition:WorkflowDefinition,confirm_existing_records:boolean)=>apiJson<WorkflowConfiguration>(`${base(module)}/workflow`,jsonRequest('PUT',{revision,definition,confirm_existing_records}));
 export const loadWorkflowStatus=(module:string,record:string,signal?:AbortSignal)=>apiJson<WorkflowStatus>(recordBase(module,record),{signal});
 export const workflowAction=(module:string,record:string,operation:WorkflowOperation)=>apiJson<{event_uid:string;replayed:boolean;status:WorkflowStatus}>(`${recordBase(module,record)}/actions`,{...jsonRequest('POST',operation),retrySafe:true,maxAttempts:2});

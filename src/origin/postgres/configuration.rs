@@ -150,7 +150,12 @@ impl Database {
             layout: request.layout,
         })
     }
-    pub(crate) async fn workspace_process(&self, claims: &Claims, module: &str) -> Result<Value> {
+    pub(crate) async fn workspace_process(
+        &self,
+        claims: &Claims,
+        module: &str,
+        include_existing_records: bool,
+    ) -> Result<Value> {
         self.require_ready()?;
         let mut tx = self.pool.begin().await?;
         query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -162,7 +167,7 @@ impl Database {
             return Err(Error::Forbidden);
         }
         let cfg = workflow(&mut tx, module).await?;
-        let count: Option<i64> = if configure {
+        let count: Option<i64> = if configure && include_existing_records {
             Some(query("SELECT count(*) n FROM mx_workspace.records WHERE module_uid=$1 AND deleted_at IS NULL").bind(module).fetch_one(&mut *tx).await?.try_get("n")?)
         } else {
             None

@@ -90,6 +90,67 @@ signed installation/update paths. Original MX migration has its own
 [cutover requirements](migration-and-releases.md). Record the separate
 acceptance outcomes above before scheduling publication.
 
+## December 12, 2026 target
+
+The remaining release work includes deployment outside the development preview,
+recovery on the intended hardware, signed installation and update rehearsals,
+and mixed-load verification that includes a real Office editing session.
+
+### Mixed API workload
+
+`deploy/test_origin_mixed.mjs` checks 100 authenticated accounts against two
+separate EMX processes using a shared PostgreSQL preview database and native N1.
+All accounts open real WebSockets before the workload starts. Twenty accounts
+each exercise record edits, Drive uploads, search, record attachments and chat.
+The test checks record and message read-back, SHA-256 equality of uploaded and
+downloaded files, and discoverability of the new attachments in Files. Requests
+use a 30-second deadline and no application retry.
+
+Use an empty preview on the test HDD. Supply a private `urls.json` with the two
+loopback HTTPS URLs and a private `fixture-keys.json` containing the preview's
+bootstrap `key`. Create an `artifacts/` directory for the results. Both EMX
+processes must use the same preview database, JWT signing key and registered test
+storage. Set `NODE_EXTRA_CA_CERTS` to the fixture certificate and run with Node
+24 or newer.
+
+```sh
+export EMX_MIX_DIRECTORY=/mnt/HDD1TB001/mx-origin-tests/your-fixture
+export EMX_MIX_CONFIRM=empty-local-preview
+export NODE_EXTRA_CA_CERTS="$EMX_MIX_DIRECTORY/cert.pem"
+node deploy/test_origin_mixed.mjs
+```
+
+The script refuses a populated workspace and writes `artifacts/mixed-results.json`.
+Keep the complete result alongside the N1 and EMX build identities, rate-limit
+settings and hardware profile. A short API burst can qualify that specific
+workload only. The full gate also requires a sustained browser/Office workload,
+concurrent imports, service interruption and recovery.
+
+### December 3 mixed-run result
+
+The development binary passed this short workload with PostgreSQL 17.11 and
+release-built N1 1.0.0-RC.2. Two EMX processes and a single 1+0 N1 owner shared
+an XFS HDD on a Ryzen 5 PRO 4650U host with approximately 15 GiB RAM.
+
+- 100 authenticated users held live connections throughout the mixed phase.
+  All **320 requests** completed in **7.790 seconds**, with a **3.516-second
+  p95** and **5.701-second maximum**. All 40 Drive and attachment downloads
+  matched their source SHA-256 digests.
+- The first attempt returned 60 permission denials from missing fixture grants
+  and seven native HTTP 429 responses during Drive initialization or part
+  uploads. The corrected run explicitly granted the test users module access
+  and raised N1's test authentication rate and burst from `2/5` to `100/100`.
+  Its rate limiter stayed enabled and the other N1 rate limits stayed at their
+  fixture defaults. No upload was retried by the test.
+- The workflow check confirms administrators can still request the exact count
+  of records affected by configuration changes. Ordinary workflow views can
+  load the same definition and revision without counting the module's records.
+
+The results and both hardware profiles are retained under the test HDD's
+`rc1-mix.UAcAHX` and `rc1-mix.GuRZEA` directories. This run covers the tuned,
+short API workload. Sustained user activity, Office editing, fresh production
+installation, signed activation and full recovery still need release evidence.
+
 ## Release decision
 
 Only after the required gates have explicit outcomes may the maintainer authorize

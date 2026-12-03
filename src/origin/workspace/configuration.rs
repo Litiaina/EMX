@@ -13,6 +13,7 @@ use axum::{
     response::Response,
     routing::get,
 };
+use serde::Deserialize;
 use serde_json::json;
 async fn get_layout(
     WorkspaceDatabase(db): WorkspaceDatabase,
@@ -42,12 +43,25 @@ async fn put_layout(
         Err(e) => failure(e),
     }
 }
+#[derive(Deserialize)]
+struct ProcessQuery {
+    include_existing_records: Option<bool>,
+}
+
 async fn get_process(
     WorkspaceDatabase(db): WorkspaceDatabase,
     claims: Claims,
     Path(module): Path<String>,
+    Query(query): Query<ProcessQuery>,
 ) -> Response {
-    match db.workspace_process(&claims, &module).await {
+    match db
+        .workspace_process(
+            &claims,
+            &module,
+            query.include_existing_records.unwrap_or(true),
+        )
+        .await
+    {
         Ok(value) => reply(StatusCode::OK, value),
         Err(e) => failure(e),
     }
