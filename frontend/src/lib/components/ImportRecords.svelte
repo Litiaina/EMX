@@ -11,7 +11,10 @@
   import { configureImport, correctImport, importHistory, importJob, importRows, processImport, removeImportLog, uploadImport, type ImportJob, type ImportMapping, type ImportRow, type ImportRows } from '../api/imports';
   import { guessMapping, restoreImportMapping, importWritable, importAttachmentFields, columnName, csvCell } from '../util/importMapping';
   import RecordEditor from './RecordEditor.svelte';
-  let { moduleUid, schema, history = false, onClose, onChanged }: { moduleUid: string; schema: SchemaResponse; history?: boolean; onClose: () => void; onChanged: () => Promise<void> } = $props();
+  let { moduleUid, schema, history = false, onClose, onChanged, recordsAction = { label: 'View module records' } }: {
+    moduleUid: string; schema: SchemaResponse; history?: boolean; onClose: () => void;
+    onChanged: () => Promise<void>; recordsAction?: { label: string; navigate?: () => void };
+  } = $props();
   let stage = $state<'file' | 'mapping' | 'review' | 'results' | 'history'>(untrack(() => history) ? 'history' : 'file');
   let job = $state<ImportJob | null>(null), jobs = $state<ImportJob[]>([]), historyTotal = $state(0), historyPage = $state(1);
   let mappings = $state<ImportMapping[]>([]), selected = $state<number[]>([]), sheetIndex = $state(0);
@@ -33,9 +36,10 @@
   onMount(() => { dialog.focus(); if (history) void loadHistory(); });
   onDestroy(() => { gone = true; keepRunning = false; clearTimeout(retryTimer); });
   function close() { if (!canClose) return; keepRunning = false; clearTimeout(retryTimer); onClose(); }
-  function viewModuleRecords() {
+  function returnToModule() {
     if (!canClose) return;
     close();
+    recordsAction.navigate?.();
     void onChanged();
   }
   async function loadHistory() { if (running) return; keepRunning = false; clearTimeout(retryTimer); busy = true; error = ''; try { const data = await importHistory(moduleUid, historyPage); if (!gone) { jobs = data.jobs; historyTotal = data.total; stage = 'history'; } } catch (e) { error = message(e); } finally { busy = false; } }
@@ -184,7 +188,7 @@
             <button class="button primary" disabled={busy || noValidRows} onclick={start}>{job.processed ? 'Resume import' : 'Start import'}</button>
           {/if}
           {#if job.imported > 0 && !running && !keepRunning}
-            <button class="button" class:primary={!job.pending} type="button" disabled={busy} onclick={viewModuleRecords}><Table2 size={16} aria-hidden="true"/> View module records</button>
+            <button class="button" class:primary={!job.pending} type="button" disabled={busy} onclick={returnToModule}><Table2 size={16} aria-hidden="true"/> {recordsAction.label}</button>
           {/if}
         </div>
         <div class="result-tabs" role="group" aria-label="Import result filters">

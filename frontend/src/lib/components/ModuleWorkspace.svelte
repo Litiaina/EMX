@@ -35,6 +35,7 @@
  const layout=$derived(preview?.layout||configuration?.layout);
  const schema=$derived(preview?.schema||savedSchema);
  const active=$derived(layout?.views.find(v=>v.id===(preview?.viewId||selected))||layout?.views.find(v=>v.id===layout?.default_view)||layout?.views[0]||null);
+ const recordsView=$derived(layout?.views.find(view=>view.kind==='records'));
  const canCreate=$derived(modulePermission?.can_create??session.access_level<=2);const canUpdate=$derived(modulePermission?.can_update??session.access_level<=2);const canDelete=$derived(modulePermission?.can_delete??session.access_level<=1);const canAttachments=$derived(modulePermission?.can_attachments??true);
  const fields=$derived(schema?.fields.filter(f=>f.active&&(!['administrators'].includes(String(f.config.access_scope))||session.access_level===0))||[]);
  $effect(()=>{module.uid;if(!preview)untrack(()=>void load());});
@@ -149,7 +150,10 @@
 </div>
 {/if}
 {#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={module.singular_name} recordSections={layout?.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
-{#if importer&&schema}<ImportRecords {schema} moduleUid={module.uid} onClose={()=>importer=false} onChanged={saved}/>{/if}
+{#if importer&&schema}
+ <ImportRecords {schema} moduleUid={module.uid} onClose={()=>importer=false} onChanged={saved}
+  recordsAction={recordsView ? {label:'View module records',navigate:()=>{if(recordsView)choose(recordsView);}} : {label:'Return to module'}}/>
+{/if}
 {#if readingOpen&&schema}<ModuleReadingDialog moduleUid={module.uid} moduleName={module.name} {fields} onSaved={preferences=>$reading=preferences} onClose={()=>readingOpen=false}/>{/if}
 <style>
  .module-workspace{padding:var(--page-inset) var(--shell-gutter) 1.65rem;min-width:0;width:100%;max-width:none;box-sizing:border-box}

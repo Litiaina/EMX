@@ -40,7 +40,8 @@ first. No Internet conversion service or N1 access is needed to read the file.
 11. Click **Start import**. The real progress bar and counts distinguish processed,
     committed saves, needs-attention and pending rows.
 12. Click **View module records** to return to the module and refresh its records.
-    Use **Saved records** in the import log to open an individual imported row.
+    If the workspace has no Records view, click **Return to module**. Use
+    **Saved records** in the import log to open an individual imported row.
 
 Merged cells are not automatically duplicated. Date fill-down is explicit.
 Native date/time values retain their timestamp when mapped to text; a Date
