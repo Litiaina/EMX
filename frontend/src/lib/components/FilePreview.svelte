@@ -344,7 +344,10 @@
                 <button class:active={!imageFitted && imageZoom === 1} type="button" onclick={() => void setImageZoom(1)} aria-label="View image at actual size" title="Actual size (1)"><Scan size={15} aria-hidden="true"/></button>
               {:else if previewKind === 'pdf'}
                 <button type="button" onclick={() => changePdfZoom(-25)} disabled={pdfZoom === 50} aria-label="Zoom PDF out" title="Zoom out (-)"><Minus size={15} /></button>
-                <button class="preview-zoom-label" type="button" onclick={() => pdfZoom = 'page-width'} title="Fit PDF to width (0)">{pdfZoomLabel}</button>
+                <button class="preview-zoom-label" type="button" onclick={() => pdfZoom = 'page-width'}
+                  aria-label="Fit PDF to width" title="Fit PDF to width (0)">
+                  {#if pdfZoom === 'page-width'}<Scan size={15} aria-hidden="true"/>{:else}{pdfZoomLabel}{/if}
+                </button>
                 <button type="button" onclick={() => changePdfZoom(25)} disabled={pdfZoom === 300} aria-label="Zoom PDF in" title="Zoom in (+)"><Plus size={15} /></button>
               {:else}
                 <button type="button" onclick={() => changeTextZoom(-.1)} disabled={textZoom <= .7} aria-label="Decrease text size" title="Decrease text size (-)"><Minus size={15} /></button>
@@ -449,18 +452,24 @@
 <style>
   .preview-dialog { container: preview-dialog / inline-size; }
   .preview-head {
-    --preview-action-size: 2.25rem;
+    --preview-action-size: max(2rem, 32px);
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
-    gap: .55rem; min-width: 0; max-height: 60dvh; overflow: auto;
-    padding: .65rem .85rem; border-bottom: 1px solid var(--line); background: var(--surface-raised);
+    gap: .45rem; min-width: 0; max-height: 55dvh; overflow: auto;
+    padding: .32rem .65rem; border-bottom: 1px solid var(--line); background: var(--surface-raised);
   }
   .preview-heading { grid-column: 1; min-width: 0; }
   .preview-heading h2 { margin: 0; line-height: 1.3; }
   .preview-tools, .preview-file-actions {
     display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; min-width: 0;
   }
-  .preview-tools { grid-column: 2; gap: .55rem; }
-  .preview-view-controls, .preview-navigation { max-width: 100%; overflow: auto; }
+  .preview-tools { grid-column: 2; gap: .4rem; }
+  .preview-view-controls, .preview-navigation {
+    min-height: 0; height: auto; max-width: 100%; overflow-x: auto; overflow-y: hidden;
+    padding: .06rem;
+  }
+  .preview-view-controls button, .preview-navigation button {
+    flex: none; min-inline-size: var(--preview-action-size); height: var(--preview-action-size);
+  }
   .preview-navigation button[aria-expanded='true'] { color:var(--primary-text);background:var(--surface-3); }
   .preview-navigator > header { display:grid;gap:.55rem;padding:.7rem; }
   .navigator-heading { display:flex;align-items:center;justify-content:space-between;gap:.4rem; }
@@ -476,7 +485,7 @@
     padding: 0; border: 1px solid transparent; border-radius: var(--control-radius);
     color: var(--text-2); background: transparent; cursor: pointer; text-decoration: none;
   }
-  .preview-file-actions { padding: .125rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); }
+  .preview-file-actions { gap: .08rem; padding: .06rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); }
   .preview-tool:hover:not(:disabled), .preview-tool:focus-visible { color: var(--text); background: var(--surface-3); border-color: var(--line); }
   .preview-tool:focus-visible { outline-offset: -2px; }
   .preview-tool:disabled { opacity: .55; cursor: default; }
@@ -484,8 +493,8 @@
   .preview-feedback, .preview-navigation-error { grid-column: 1 / -1; margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .preview-feedback { display: grid; justify-items: end; gap: .35rem; color: var(--muted); }
   .preview-feedback input { width: 100%; min-width: 0; }
-  @container preview-dialog (max-width: 48rem) {
-    .preview-head { --preview-action-size: 44px; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; padding: .5rem .65rem; }
+  @container preview-dialog (max-width: 42rem) {
+    .preview-head { --preview-action-size: max(2rem, 36px); grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; padding: .32rem .62rem; }
     .preview-close { grid-column: 2; grid-row: 1; }
     .preview-tools { grid-column: 1 / -1; }
   }

@@ -1,5 +1,8 @@
 <script lang="ts">
   import {onDestroy,untrack} from 'svelte';
+  import Search from '@lucide/svelte/icons/search';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import X from '@lucide/svelte/icons/x';
   import {loadWorkflow,loadWorkQueue,type WorkflowConfiguration,type WorkQueue} from '../api/workflows';
   import {focusDialog} from '../util/focusDialog';
 
@@ -148,8 +151,8 @@
   <div class="queue-body">
     <form class="queue-filters" role="search" aria-label="Search approval queue" onsubmit={event=>{event.preventDefault();query=search.trim();filtersChanged();}}>
       <label>Search by title<input type="search" bind:value={search} maxlength="200"/></label>
-      <button class="button" type="submit">Search</button>
-      {#if query}<button class="button" type="button" onclick={()=>{query='';search='';filtersChanged();}}>Clear search</button>{/if}
+      <button class="button module-action-icon" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/></button>
+      {#if query}<button class="button module-action-icon" type="button" aria-label="Clear search" title="Clear search" onclick={()=>{query='';search='';filtersChanged();}}><X size={17} aria-hidden="true"/></button>{/if}
       <label>Stage
         <select bind:value={stageFilter} onchange={filtersChanged}>
           <option value="">All stages</option>
@@ -157,7 +160,7 @@
         </select>
       </label>
       <label class="checkbox"><input type="checkbox" bind:checked={actionable} onchange={filtersChanged}/>Only records where I may act</label>
-      {#if !inline}<button class="button" type="button" disabled={loading} onclick={reload}>Refresh queue</button>{/if}
+      {#if !inline}<button class="button module-action-icon" type="button" aria-label="Refresh queue" title="Refresh queue" disabled={loading} onclick={reload}><RefreshCw size={17} aria-hidden="true"/></button>{/if}
     </form>
     {#if error}<p class="notice error" role="alert">{error}</p>{/if}
     {#if loading}<p class="muted" role="status">Loading approval queue…</p>{/if}

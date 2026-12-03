@@ -1,5 +1,7 @@
 <script lang="ts">
  import {onDestroy,untrack} from 'svelte';
+ import Search from '@lucide/svelte/icons/search';
+ import RefreshCw from '@lucide/svelte/icons/refresh-cw';
  import {loadWorkflow,loadWorkQueue,type WorkflowConfiguration,type WorkflowState,type WorkQueue} from '../api/workflows';
  let {moduleUid,revision=0,onOpen}:{moduleUid:string;revision?:number;onOpen:(uid:string)=>void}=$props();
  type Lane=WorkflowState&{total:number;data:WorkQueue|null;after:string;previous:string[];loading:boolean;error:string};
@@ -18,7 +20,15 @@
  function previous(lane:Lane){if(!lane.previous.length)return;lane.after=lane.previous.pop()!;void loadLane(lane);}
  function filter(event?:SubmitEvent){event?.preventDefault();applied=search.trim();void initialize();}
 </script>
-<div class="pipeline-tools"><form role="search" onsubmit={filter}><label class="sr-only" for="pipeline-search">Search pipeline titles</label><input id="pipeline-search" type="search" maxlength="200" bind:value={search} placeholder="Find an opportunity or request…"/><button class="button" type="submit">Search</button></form><label class="checkbox"><input type="checkbox" bind:checked={actionable} onchange={()=>filter()}/>Needs my action</label><button class="button" type="button" disabled={loading} onclick={()=>void initialize()}>Refresh pipeline</button></div>
+<div class="pipeline-tools">
+ <form role="search" onsubmit={filter}>
+  <label class="sr-only" for="pipeline-search">Search pipeline titles</label>
+  <input id="pipeline-search" type="search" maxlength="200" bind:value={search} placeholder="Find an opportunity or request…"/>
+  <button class="button module-action-icon" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/></button>
+ </form>
+ <label class="checkbox"><input type="checkbox" bind:checked={actionable} onchange={()=>filter()}/>Needs my action</label>
+ <button class="button module-action-icon" type="button" aria-label="Refresh pipeline" title="Refresh pipeline" disabled={loading} onclick={()=>void initialize()}><RefreshCw size={17} aria-hidden="true"/></button>
+</div>
 {#if error}<p class="notice error" role="alert">{error}</p>{/if}
 {#if changed}<div class="notice" role="status">This process changed. Your position is preserved.<button class="button small" onclick={()=>void initialize()}>Load latest</button></div>{/if}
 {#if !config&&loading}<p role="status">Loading process stages…</p>{:else if config&&!config.definition.enabled}<div class="empty-state"><h2>Pipeline unavailable</h2><p>An administrator must enable this module’s Process & actions. Records and their history have not been changed.</p></div>{:else}

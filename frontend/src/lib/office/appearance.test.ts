@@ -25,6 +25,15 @@ describe('Office appearance without delaying the engine',()=>{
     initializeOfficeAppearance();await vi.waitFor(()=>expect(root.style.fontSize).toBe('150%'));
     expect(root.dataset.theme).toBe('dark');expect(style.get('--primary')).toBe('#ffffff');expect(style.get('--on-primary')).toBe('#0f172a');expect(applyBrandIcon).toHaveBeenLastCalledWith('images/org.png');
   });
+  it.each(['dark','light','system'])('keeps the workspace’s %s launch theme after stale preferences arrive',async theme=>{
+    const stale = theme === 'dark' ? 'light' : 'dark';
+    storage.set('mx_office_appearance',JSON.stringify({theme:stale,accent:'',fontPercent:100,reducedMotion:false,logo:''}));
+    vi.mocked(apiJson).mockImplementation(async path=>path.includes('/deployment/')?{config}:{preferences:{theme:stale,font_size_px:24}});
+    initializeOfficeAppearance(theme);
+    expect(root.dataset.theme).toBe(theme);
+    await vi.waitFor(()=>expect(root.style.fontSize).toBe('150%'));
+    expect(root.dataset.theme).toBe(theme);
+  });
   it('keeps the adaptive product accent unset instead of pinning the light-mode color',async()=>{
     vi.mocked(apiJson).mockImplementation(async path=>path.includes('/deployment/')?{config}:{preferences:{theme:'dark'}});
     initializeOfficeAppearance();await vi.waitFor(()=>expect(root.dataset.theme).toBe('dark'));expect(style.has('--primary')).toBe(false);

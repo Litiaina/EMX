@@ -4,6 +4,8 @@
  import type {FieldDefinition,ModuleReadingMap,MxRecord,RecordPage} from '../api/domain';
  import type {ModuleView,RecordSection} from '../api/moduleViews';
  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+ import Search from '@lucide/svelte/icons/search';
+ import RefreshCw from '@lucide/svelte/icons/refresh-cw';
  import RecordDetails from './RecordDetails.svelte';
  import RecordPhoto from './RecordPhoto.svelte';
  import {isRecordPhotoField,recordPhotoFile} from '../util/recordPhoto';
@@ -32,7 +34,15 @@
  const photoField=$derived(canAttachments?fields.find(isRecordPhotoField):undefined);
  const cardFields=$derived(view.fields.map(key=>fields.find(f=>f.key===key)).filter((f):f is FieldDefinition=>!!f&&f.field_type!=='attachments'));
 </script>
-<div class="collection-tools"><form role="search" onsubmit={e=>{e.preventDefault();applied=search.trim();page=1;void reload();}}><label class="sr-only" for="collection-search">Search this collection</label><input id="collection-search" type="search" bind:value={search} placeholder={view.kind==='documents'?'Search document names and record fields…':view.kind==='profiles'?'Search records and attachments…':'Search this directory…'}/><button class="button" type="submit">Search</button></form><span role="status">{loading?'Loading…':`${result?.total.toLocaleString()??0} ${view.kind==='documents'?'records with files':'results'}`}</span><button class="button" disabled={loading} onclick={reload}>Refresh</button></div>
+<div class="collection-tools">
+ <form role="search" onsubmit={e=>{e.preventDefault();applied=search.trim();page=1;void reload();}}>
+  <label class="sr-only" for="collection-search">Search this collection</label>
+  <input id="collection-search" type="search" bind:value={search} placeholder={view.kind==='documents'?'Search document names and record fields…':view.kind==='profiles'?'Search records and attachments…':'Search this directory…'}/>
+  <button class="button module-action-icon" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/></button>
+ </form>
+ <span role="status">{loading?'Loading…':`${result?.total.toLocaleString()??0} ${view.kind==='documents'?'records with files':'results'}`}</span>
+ <button class="button module-action-icon" type="button" aria-label="Refresh" title="Refresh collection" disabled={loading} onclick={reload}><RefreshCw size={17} aria-hidden="true"/></button>
+</div>
 {#if error}<p class="notice error" role="alert">{error}</p>{/if}
 {#if view.kind==='documents'&&!canAttachments}<p class="notice">Your account does not have attachment access for this module. Ask its administrator for permission.</p>{:else}
 <div class="collection-grid" class:profile-grid={view.kind==='profiles'} class:document-grid={view.kind==='documents'} aria-busy={loading}>

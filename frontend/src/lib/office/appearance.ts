@@ -5,6 +5,9 @@ import { applyBrandIcon } from '../util/branding';
 
 const KEY = 'mx_office_appearance';
 interface OfficeAppearance { theme:'light'|'dark'|'system'; accent:string; fontPercent:number; fontFamily?:string; radius?:string; reducedMotion:boolean; logo:string }
+function officeTheme(value: unknown): OfficeAppearance['theme'] | undefined {
+  if (value === 'light' || value === 'dark' || value === 'system') return value;
+}
 function valid(value: unknown): OfficeAppearance | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as Partial<OfficeAppearance>;
@@ -25,12 +28,14 @@ function apply(snapshot: OfficeAppearance): void {
   root.style.setProperty('--corner-radius', cornerSizes[snapshot.radius || ''] || cornerSizes.subtle);
   applyBrandIcon(snapshot.logo);
 }
-export function initializeOfficeAppearance(): void {
+export function initializeOfficeAppearance(launchTheme: string | null = null): void {
+  const inheritedTheme = officeTheme(launchTheme);
   let cached:OfficeAppearance|null = null;
   try { cached = valid(JSON.parse(sessionStorage.getItem(KEY) || 'null')); } catch { /* Invalid or unavailable cache: use product defaults. */ }
-  let theme:OfficeAppearance['theme'] = 'light';
-  try { const hint=sessionStorage.getItem('mx_office_theme');if(hint==='dark'||hint==='system')theme=hint; } catch { /* Optional legacy hint. */ }
-  apply(cached || {theme,accent:'',fontPercent:100,reducedMotion:false,logo:''});
+  let legacyTheme: OfficeAppearance['theme'] | undefined;
+  try { legacyTheme = officeTheme(sessionStorage.getItem('mx_office_theme')); } catch { /* Optional legacy hint. */ }
+  const theme = inheritedTheme ?? cached?.theme ?? legacyTheme ?? 'light';
+  apply({ accent:'',fontPercent:100,reducedMotion:false,logo:'', ...cached, theme });
   // Refresh independently of document loading. Offline/cached editors must not
   // wait for these requests or lose their appearance when the LAN is down.
   void Promise.allSettled([
@@ -61,6 +66,9 @@ export function initializeOfficeAppearance(): void {
       if (!preferences.radius) snapshot.radius=cached.radius;
       if (preferences.font_size_px == null && preferences.font_scale_percent == null) snapshot.fontPercent=cached.fontPercent;
     }
+    // A theme chosen in the workspace can be newer than the saved preferences.
+    // Keep the launch theme even when the asynchronous preferences arrive.
+    if (inheritedTheme) snapshot.theme = inheritedTheme;
     apply(snapshot);
     try { sessionStorage.setItem(KEY,JSON.stringify(snapshot)); } catch { /* Non-fatal. */ }
   });

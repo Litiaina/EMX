@@ -173,6 +173,13 @@
   .profile-photo-actions label { width: auto; }
   .profile-photo-actions input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 
+  .button.module-action-icon {
+    flex: none;
+    inline-size: max(2.25rem, 36px);
+    min-block-size: max(2.25rem, 36px);
+    padding: 0;
+  }
+
   /* Collaboration */
   .workspace-page.collaboration-page { width: 100%; max-width: none; min-height: 0; padding: 0; }
   .collaboration-shell {
@@ -221,6 +228,25 @@
   .conversation-list-heading button { color: var(--collab-muted); }
   .conversation-list-heading button:hover { background: var(--collab-hover); color: var(--collab-text); }
   .conversation-list { padding: .15rem .75rem .75rem; }
+  .conversation-list-empty {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    align-items: start;
+    gap: .68rem;
+    margin: .65rem 0 0;
+    padding: .72rem .25rem;
+  }
+  .conversation-list-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--control-radius);
+    background: var(--collab-hover);
+    color: var(--collab-icon);
+  }
+  .conversation-list-empty strong { color: var(--collab-text); font-size: .81rem; line-height: 1.25; }
+  .conversation-list-empty p { margin: .18rem 0 0; color: var(--collab-muted); font-size: .75rem; line-height: 1.4; }
   .conversation-list > button { grid-template-columns: 2rem minmax(0, 1fr) auto; gap: .58rem; min-height: calc(3.15rem * var(--interface-factor)); margin: .08rem 0; padding: .42rem .48rem; border: 1px solid transparent; border-radius: .48rem; color: var(--collab-text); }
   .conversation-list > button:hover { background: var(--collab-hover); }
   .conversation-list > button.active { border-color: var(--collab-selected-border); background: var(--collab-selected); box-shadow: none; }
@@ -442,7 +468,7 @@
   .details-file-search input { padding-left: 1.6rem; }
   .details-identity, .details-files, .details-records, .details-members { border-color: var(--line); }
   .shared-file-item, .shared-records a { border-color: var(--line); border-radius: .48rem; background: var(--surface); }
-  .collaboration-empty-mark { border-radius: .8rem; background: var(--primary); box-shadow: none; }
+  .collaboration-empty-mark { border-radius: .8rem; background: var(--surface-2); color: var(--primary-text); box-shadow: none; }
 
   .notification-popover .notification-title { gap: .75rem; }
   .notification-list,

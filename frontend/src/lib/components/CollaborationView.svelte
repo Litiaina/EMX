@@ -889,7 +889,7 @@
         <div class="collaboration-sidebar-actions">
           {#if section === 'direct'}<button class="collaboration-icon-button" onclick={refreshPeople} title="Refresh coworker directory" aria-label="Refresh coworker directory"><RefreshCw size={16} /></button>{/if}
           <div class="collaboration-new" data-new-collaboration>
-            <button class:active={newMenuOpen} class="collaboration-icon-button new-conversation-button" type="button" onclick={() => newMenuOpen = !newMenuOpen} aria-label="Create new" aria-expanded={newMenuOpen}><Plus size={18} /></button>
+            <button class:active={newMenuOpen} class="collaboration-icon-button new-conversation-button" type="button" onclick={() => newMenuOpen = !newMenuOpen} aria-label="Create new" title="New message or space" aria-expanded={newMenuOpen}><Plus size={18} /></button>
             {#if newMenuOpen}
               <div class="collaboration-new-menu" role="menu" aria-label="Create new">
                 <header><strong>Start something new</strong><small>Choose a private conversation or a shared space.</small></header>
@@ -909,7 +909,9 @@
         <label class="conversation-search"><span><Search size={14} /></span><input bind:this={sidebarSearch} bind:value={conversationSearch} placeholder={section === 'direct' ? 'Search people…' : section === 'spaces' ? 'Search spaces…' : 'Search conversations…'} aria-label={section === 'direct' ? 'Search people' : section === 'spaces' ? 'Search spaces' : 'Search conversations'} /></label>
         {#if section === 'direct'}<p class="conversation-privacy-note"><LockKeyhole size={12} /><span>Coworkers are discoverable; private chats are participant-only.</span></p>{/if}
       </div>
-      <div class="conversation-list-heading"><span>{section === 'direct' ? `People · ${directoryPeople.length}` : `Recent · ${visibleChannels.length}`}</span>{#if section !== 'direct'}<button onclick={() => void refreshLive()} aria-label="Refresh conversations" title="Refresh"><RefreshCw size={13} /></button>{/if}</div>
+      {#if section === 'direct' || visibleChannels.length}
+        <div class="conversation-list-heading"><span>{section === 'direct' ? `People · ${directoryPeople.length}` : 'Recent'}</span>{#if section !== 'direct'}<button onclick={() => void refreshLive()} aria-label="Refresh conversations" title="Refresh"><RefreshCw size={13} /></button>{/if}</div>
+      {/if}
       {#if section === 'direct'}
         <div class="conversation-list people-directory" aria-label="Coworker directory">
           {#if peopleLoading}<div class="conversation-skeleton" aria-label="Loading coworkers"><i></i><i></i><i></i></div>
@@ -921,11 +923,12 @@
         <nav class="conversation-list" aria-label="Conversations">
           {#if loading}<div class="conversation-skeleton" aria-label="Loading conversations"><i></i><i></i><i></i></div>
           {:else if !visibleChannels.length}
-            <div class="empty-state compact">
-              <strong>{conversationSearch ? 'No matches' : section === 'spaces' ? 'No spaces yet' : 'No conversations yet'}</strong>
-              {#if conversationSearch}<p>Try a different search.</p>
-              {:else if section === 'spaces'}<button class="button small" type="button" onclick={chooseNewSpace}>Create a space</button>
-              {:else}<button class="button small" type="button" onclick={chooseNewPrivateMessage}>New message</button>{/if}
+            <div class="conversation-list-empty">
+              <span class="conversation-list-empty-icon" aria-hidden="true">{#if conversationSearch.trim()}<Search size={17}/>{:else if section === 'spaces'}<UsersRound size={17}/>{:else}<MessagesSquare size={17}/>{/if}</span>
+              <div role="status">
+                <strong>{conversationSearch.trim() ? 'No matches' : section === 'spaces' ? 'No spaces yet' : 'No conversations yet'}</strong>
+                <p>{conversationSearch.trim() ? 'Try a different search.' : section === 'spaces' ? 'Use + to create a space.' : 'Use + to start a chat.'}</p>
+              </div>
             </div>
           {:else}{#each visibleChannels as channel}{@const directUser = channel.kind === 'direct' ? personByUid(channel.direct_user_uid) : null}{@const channelCall = activeCalls.find((call) => call.channel_uid === channel.uid)}<button class:active={selected?.uid === channel.uid} class:call-active={!!channelCall} onclick={() => openConversation(channel)}><span class:direct={channel.kind === 'direct'} class="channel-glyph">{#if directUser}<ProfileAvatar userUid={directUser.uid} name={directUser.name} updatedAt={directUser.profile_photo_updated_at} online={isDirectOnline(channel)} />{:else if channel.kind === 'direct'}{initials(channel.name)}{:else if channel.kind === 'channel'}<Hash size={15} />{:else}<UsersRound size={15} />{/if}</span><span class="channel-summary"><strong>{channel.name}</strong><small class:online={isDirectOnline(channel)}>{channelCall ? `${channelCall.participants.length} in call` : channelKind(channel)}</small></span><span class="channel-state">{#if channelCall}<b class="channel-call-badge" title="Call in progress"><Phone size={11} /> {channelCall.participants.length}</b>{:else if channel.unread_count}<b>{channel.unread_count > 99 ? '99+' : channel.unread_count}</b>{:else if channel.last_message_at}<time>{clock(channel.last_message_at)}</time>{/if}</span></button>{/each}{/if}
         </nav>
@@ -1055,7 +1058,14 @@
               <div class="composer-commandbar"><div><button class="composer-action" type="button" disabled={sending || !!pendingSend || driveCopying} onclick={() => drivePickerOpen = true} aria-label="Attach a copy from EMX Drive" title="Attach a copy from EMX Drive"><span><HardDrive size={14}/></span><span class="composer-action-label">{driveCopying ? 'Copying Drive file…' : 'EMX Drive'}</span></button><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
             </div>
           </form>
-        {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark"><MessageCircle size={24}/></div><h2>Choose a conversation</h2><div class="button-row"><button class="button primary" type="button" onclick={chooseNewPrivateMessage}><MessageCircle size={16}/>New message</button><button class="button" type="button" onclick={chooseNewSpace}>Create a space</button></div></div>{/if}
+        {:else if !loading}
+          <div class="collaboration-empty">
+            <div class="collaboration-empty-mark"><MessagesSquare size={25} aria-hidden="true"/></div>
+            <h2>{channels.length ? 'Choose a conversation' : 'Start a conversation'}</h2>
+            {#if !channels.length}<p>Find a coworker and send your first message.</p>{/if}
+            <button class="button primary" type="button" onclick={chooseNewPrivateMessage}><MessageCircle size={16} aria-hidden="true"/>New message</button>
+          </div>
+        {/if}
       </main>
 
       {#if detailsOpen && selected}

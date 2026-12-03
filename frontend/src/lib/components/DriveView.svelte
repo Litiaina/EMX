@@ -127,7 +127,7 @@
   }
   function pageTo(next:number){closePreview();offset=next;chosen=new Set();anchor=null;menu=null;void load();fileArea?.scrollTo({top:0});}
   function open(item: DriveItem) { if (tab === 'trash') return; if (item.kind === 'folder') navigate(item.uid, item.permission === 'owner' ? 'mine' : 'shared'); else { closePreview(); if(canOpenOffice(item))launchOffice(item);else preview = item; } }
-  function launchOffice(item: DriveItem) { sessionStorage.setItem('mx_office_theme',document.documentElement.dataset.theme || 'light'); if(!openOffice(item)) error='The browser blocked the editor tab. Allow popups for EMX and try again.'; }
+  function launchOffice(item: DriveItem) { if(!openOffice(item)) error='The browser blocked the editor tab. Allow popups for EMX and try again.'; }
   async function action(operation: () => Promise<unknown>, message = '') { busy = true; error = ''; try { await operation(); if (message) notice = message; await load(true); } catch (reason) { error = reason instanceof Error ? reason.message : 'This operation failed.'; } finally { busy = false; } }
   function edit(item: DriveItem) { selected = item; label = item.name; dialogError = ''; dialog = 'rename'; }
   async function saveName() { busy = true; dialogError = ''; try { if (dialog === 'folder') await driveFolder(label, parent); else if (selected) await driveChange(selected, 'rename', label); dialog = null; await load(true); } catch (reason) { dialogError = reason instanceof Error ? reason.message : 'Could not save.'; } finally { busy = false; } }

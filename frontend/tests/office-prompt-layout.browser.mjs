@@ -65,7 +65,10 @@ try{
    const stream=await(await downloaded).createReadStream(),chunks=[];for await(const chunk of stream)chunks.push(chunk);assert.deepEqual(Buffer.concat(chunks),bytes);
    if(!guest){
     const popup=context.waitForEvent('page');await prompt.getByRole('button',{name:'Open in EMX Office',exact:true}).click();const tab=await popup;
-    await tab.waitForURL(`**/office/index.html#file=${item.uid}`);assert.equal(await page.locator('.preview-dialog').count(),0);await tab.close();
+    await tab.waitForURL(url=>{
+      const params=new URLSearchParams(url.hash.slice(1));
+      return url.pathname==='/office/index.html'&&params.get('file')===item.uid&&params.get('theme')==='dark';
+    });assert.equal(await page.locator('.preview-dialog').count(),0);await tab.close();
    }else await page.getByRole('button',{name:'Close preview',exact:true}).click();
    assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.deepEqual(conversions,[]);await context.close();
   }
