@@ -2,6 +2,12 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Download from '@lucide/svelte/icons/download';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import FileDown from '@lucide/svelte/icons/file-down';
+  import Link2 from '@lucide/svelte/icons/link-2';
+  import Send from '@lucide/svelte/icons/send';
+  import Scan from '@lucide/svelte/icons/scan';
   import FileText from '@lucide/svelte/icons/file-text';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import MapPin from '@lucide/svelte/icons/map-pin';
@@ -71,6 +77,9 @@
   const pdfZoomLabel = $derived(pdfZoom === 'page-width' ? 'Fit width' : `${pdfZoom}%`);
   const pdfSource = $derived(previewUrl ? `${previewUrl}#toolbar=1&navpanes=0&zoom=${pdfZoom}` : '');
   const hasNavigation = $derived(!!externalNavigation || navigationItems.length > 1);
+  const showZoom = $derived(stage === 'ready' && ['image', 'pdf', 'text'].includes(previewKind));
+  const downloadLabel = $derived(previewName !== fileName ? 'Download preview' : 'Download');
+  const downloadOriginalLabel = $derived(downloadingOriginal ? 'Preparing download…' : 'Download original');
   const showNavigator = $derived(!externalNavigation && navigationItems.length > 1);
   let textTruncated=$state(false);
   const previewController=new AbortController();let disposed=false;
@@ -264,60 +273,68 @@
 
 <div class="overlay preview-overlay" role="presentation" onclick={(event) => event.target === event.currentTarget && onClose()}>
   <div class="dialog preview-dialog" use:focusDialog role="dialog" aria-modal="true" aria-labelledby="collaboration-preview-title" tabindex="-1">
-    <header class:has-navigation={hasNavigation} class="dialog-head preview-head">
+    <header class="preview-head">
       <div class="preview-heading">
-        <h2 id="collaboration-preview-title">{fileName}</h2>
+        <h2 id="collaboration-preview-title" title={fileName}>{fileName}</h2>
         <p class="muted preview-meta">{stage === 'office'?'Office document':stage === 'loading' ? status : previewMime}{stage === 'ready' && previewName !== fileName ? ` · generated preview: ${previewName}` : ''}</p>
-        {#if locationHref}<a class="preview-location" href={locationHref}><MapPin size={15}/> Go to location</a>{/if}
       </div>
-      {#if hasNavigation}
-        <div class="preview-navigation" role="toolbar" aria-label="Attachment navigation">
-          <button type="button" onclick={() => step(-1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.previous : activeIndex<=0} aria-label={`Previous ${navigationNoun}`} title={`Previous ${navigationNoun} (Left arrow)`}><ChevronLeft size={16} /></button>
-          <output aria-live="polite">{externalNavigation?.busy ? 'Loading…' : externalNavigation ? `${externalNavigation.position} of ${externalNavigation.total}` : `${activeIndex+1} of ${navigationItems.length}`}</output>
-          <button type="button" onclick={() => step(1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.next : activeIndex>=navigationItems.length-1} aria-label={`Next ${navigationNoun}`} title={`Next ${navigationNoun} (Right arrow)`}><ChevronRight size={16} /></button>
-        </div>
-      {/if}
-      {#if stage === 'ready' && (previewKind === 'image' || previewKind === 'pdf' || previewKind === 'text')}
-        <div class="preview-view-controls" role="toolbar" aria-label={`${previewKind} preview controls`}>
-          {#if previewKind === 'image'}
-            <button type="button" onclick={() => void setImageZoom(imageZoom - .25)} disabled={imageZoom <= .1} aria-label="Zoom out" title="Zoom out (-)"><Minus size={15} /></button>
-            <output aria-label="Current zoom">{imageZoomLabel}</output>
-            <button type="button" onclick={() => void setImageZoom(imageZoom + .25)} disabled={imageZoom >= 4} aria-label="Zoom in" title="Zoom in (+)"><Plus size={15} /></button>
-            <i></i>
-            <button class:active={imageFitted} type="button" onclick={() => void fitImage()} aria-label="Fit image to window" title="Fit to window (0)"><Maximize2 size={14} /><span>Fit</span></button>
-            <button class:active={!imageFitted && imageZoom === 1} type="button" onclick={() => void setImageZoom(1)} aria-label="View image at actual size" title="Actual size (1)"><span>1:1</span></button>
-          {:else if previewKind === 'pdf'}
-            <button type="button" onclick={() => changePdfZoom(-25)} disabled={pdfZoom === 50} aria-label="Zoom PDF out" title="Zoom out (-)"><Minus size={15} /></button>
-            <button class="preview-zoom-label" type="button" onclick={() => pdfZoom = 'page-width'} title="Fit PDF to width (0)">{pdfZoomLabel}</button>
-            <button type="button" onclick={() => changePdfZoom(25)} disabled={pdfZoom === 300} aria-label="Zoom PDF in" title="Zoom in (+)"><Plus size={15} /></button>
-          {:else}
-            <button type="button" onclick={() => changeTextZoom(-.1)} disabled={textZoom <= .7} aria-label="Decrease text size" title="Decrease text size (-)"><Minus size={15} /></button>
-            <button class="preview-zoom-label" type="button" onclick={() => textZoom = 1} title="Reset text size (0)">{Math.round(textZoom * 100)}%</button>
-            <button type="button" onclick={() => changeTextZoom(.1)} disabled={textZoom >= 2} aria-label="Increase text size" title="Increase text size (+)"><Plus size={15} /></button>
+      {#if hasNavigation || showZoom || stage === 'ready' || link || locationHref}
+        <div class="preview-tools">
+          {#if hasNavigation}
+            <div class="preview-navigation" role="toolbar" aria-label="Attachment navigation">
+              <button type="button" onclick={() => step(-1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.previous : activeIndex<=0} aria-label={`Previous ${navigationNoun}`} title={`Previous ${navigationNoun} (Left arrow)`}><ChevronLeft size={16} /></button>
+              <output aria-live="polite">{externalNavigation?.busy ? 'Loading…' : externalNavigation ? `${externalNavigation.position} of ${externalNavigation.total}` : `${activeIndex+1} of ${navigationItems.length}`}</output>
+              <button type="button" onclick={() => step(1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.next : activeIndex>=navigationItems.length-1} aria-label={`Next ${navigationNoun}`} title={`Next ${navigationNoun} (Right arrow)`}><ChevronRight size={16} /></button>
+            </div>
+          {/if}
+          {#if showZoom}
+            <div class="preview-view-controls" role="toolbar" aria-label={`${previewKind} preview controls`}>
+              {#if previewKind === 'image'}
+                <button type="button" onclick={() => void setImageZoom(imageZoom - .25)} disabled={imageZoom <= .1} aria-label="Zoom out" title="Zoom out (-)"><Minus size={15} /></button>
+                <output aria-label="Current zoom">{imageZoomLabel}</output>
+                <button type="button" onclick={() => void setImageZoom(imageZoom + .25)} disabled={imageZoom >= 4} aria-label="Zoom in" title="Zoom in (+)"><Plus size={15} /></button>
+                <i></i>
+                <button class:active={imageFitted} type="button" onclick={() => void fitImage()} aria-label="Fit image to window" title="Fit to window (0)"><Maximize2 size={15} aria-hidden="true"/></button>
+                <button class:active={!imageFitted && imageZoom === 1} type="button" onclick={() => void setImageZoom(1)} aria-label="View image at actual size" title="Actual size (1)"><Scan size={15} aria-hidden="true"/></button>
+              {:else if previewKind === 'pdf'}
+                <button type="button" onclick={() => changePdfZoom(-25)} disabled={pdfZoom === 50} aria-label="Zoom PDF out" title="Zoom out (-)"><Minus size={15} /></button>
+                <button class="preview-zoom-label" type="button" onclick={() => pdfZoom = 'page-width'} title="Fit PDF to width (0)">{pdfZoomLabel}</button>
+                <button type="button" onclick={() => changePdfZoom(25)} disabled={pdfZoom === 300} aria-label="Zoom PDF in" title="Zoom in (+)"><Plus size={15} /></button>
+              {:else}
+                <button type="button" onclick={() => changeTextZoom(-.1)} disabled={textZoom <= .7} aria-label="Decrease text size" title="Decrease text size (-)"><Minus size={15} /></button>
+                <button class="preview-zoom-label" type="button" onclick={() => textZoom = 1} title="Reset text size (0)">{Math.round(textZoom * 100)}%</button>
+                <button type="button" onclick={() => changeTextZoom(.1)} disabled={textZoom >= 2} aria-label="Increase text size" title="Increase text size (+)"><Plus size={15} /></button>
+              {/if}
+            </div>
+          {/if}
+          {#if stage === 'ready' || link || locationHref}
+            <div class="preview-file-actions" role="group" aria-label="File actions">
+              {#if stage === 'ready'}
+                <button class="preview-tool" type="button" aria-label="Open in new tab" title="Open in new tab" onclick={openPreview}><ExternalLink size={18} aria-hidden="true"/></button>
+                <button class="preview-tool" type="button" aria-label={downloadLabel} title={downloadLabel} onclick={downloadPreview}><Download size={18} aria-hidden="true"/></button>
+                {#if onDownloadOriginal && previewName !== fileName}
+                  <button class="preview-tool" type="button" aria-label={downloadOriginalLabel} title={downloadOriginalLabel} disabled={downloadingOriginal} onclick={() => void downloadOriginal()}><FileDown size={18} aria-hidden="true"/></button>
+                {/if}
+              {/if}
+              {#if locationHref}<a class="preview-tool" aria-label="Go to location" title="Go to location" href={locationHref}><MapPin size={18} aria-hidden="true"/></a>{/if}
+              {#if link}
+                <button class="preview-tool" type="button" aria-label="Copy link" title="Copy link" onclick={() => void copyLink()}><Link2 size={18} aria-hidden="true"/></button>
+                <button class="preview-tool" type="button" aria-label="Send file" title="Send file" onclick={() => sendOpen = true}><Send size={18} aria-hidden="true"/></button>
+              {/if}
+            </div>
           {/if}
         </div>
       {/if}
-      {#if stage === 'ready'}
-        <div class="inline-actions preview-file-actions">
-          <button class="button small" type="button" onclick={openPreview}>Open in new tab</button>
-          <button class="button small" type="button" onclick={downloadPreview}>{previewName !== fileName ? 'Download preview' : 'Download'}</button>
-          {#if onDownloadOriginal && previewName !== fileName}
-            <button class="button small" type="button" disabled={downloadingOriginal} onclick={() => void downloadOriginal()}>{downloadingOriginal ? 'Preparing download…' : 'Download original'}</button>
-          {/if}
-        </div>
-      {/if}
-      <button class="icon-button preview-close" type="button" aria-label="Close preview" onclick={onClose}><X size={18} /></button>
-      {#if link}
-        <div class="inline-actions preview-sharing">
-          <button class="button small" type="button" onclick={() => void copyLink()}>Copy link</button>
-          <button class="button small" type="button" onclick={() => sendOpen = true}>Send file</button>
-          {#if copyStatus}<small role="status">{copyStatus}</small>{/if}
+      <button class="preview-tool preview-close" type="button" aria-label="Close preview" title="Close preview" onclick={onClose}><X size={18} aria-hidden="true"/></button>
+      {#if link && copyStatus}
+        <div class="preview-feedback">
+          <small role="status">{copyStatus}</small>
           {#if showCopyField}<input aria-label="File link" readonly value={link} onclick={event => event.currentTarget.select()} />{/if}
         </div>
       {/if}
-      {#if externalNavigation?.error}<p role="alert" class="preview-navigation-error" style="grid-column:1/-1">{externalNavigation.error}</p>{/if}
+      {#if externalNavigation?.error}<p role="alert" class="preview-navigation-error">{externalNavigation.error}</p>{/if}
       {#if stage === 'ready' && error}<p class="preview-navigation-error" role="alert">{error}</p>{/if}
-      {#if textTruncated}<p role="status" class="preview-navigation-error" style="grid-column:1/-1">Showing the first 256 KiB. Download or open the file separately to read the rest.</p>{/if}
+      {#if textTruncated}<p role="status" class="preview-navigation-error">Showing the first 256 KiB. Download or open the file separately to read the rest.</p>{/if}
       {#if mediaState.message}<div class="preview-media-notice" role={mediaState.phase==='failed'?'alert':'status'}><span>{mediaState.message}</span>{#if mediaState.retryable}<button class="button small" type="button" disabled={mediaState.phase==='loading'} onclick={()=>mediaRecovery?.retry()}>Retry playback</button>{/if}</div>{/if}
     </header>
     <div class:with-navigator={showNavigator} class="preview-workspace">
@@ -374,8 +391,39 @@
 {/if}
 
 <style>
-  .preview-sharing { grid-column: 1 / -1; flex-wrap: wrap; }
-  .preview-sharing input { width: 100%; }
+  .preview-dialog { container: preview-dialog / inline-size; }
+  .preview-head {
+    --preview-action-size: 2.25rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+    gap: .55rem; min-width: 0; max-height: 60dvh; overflow: auto;
+    padding: .65rem .85rem; border-bottom: 1px solid var(--line); background: var(--surface-raised);
+  }
+  .preview-heading { grid-column: 1; min-width: 0; }
+  .preview-heading h2 { margin: 0; line-height: 1.3; }
+  .preview-tools, .preview-file-actions {
+    display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; min-width: 0;
+  }
+  .preview-tools { grid-column: 2; gap: .55rem; }
+  .preview-view-controls, .preview-navigation { max-width: 100%; overflow: auto; }
+  .preview-tool {
+    display: grid; place-items: center; flex: none;
+    width: var(--preview-action-size); height: var(--preview-action-size);
+    padding: 0; border: 1px solid transparent; border-radius: var(--control-radius);
+    color: var(--text-2); background: transparent; cursor: pointer; text-decoration: none;
+  }
+  .preview-file-actions { padding: .125rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); }
+  .preview-tool:hover:not(:disabled), .preview-tool:focus-visible { color: var(--text); background: var(--surface-3); border-color: var(--line); }
+  .preview-tool:focus-visible { outline-offset: -2px; }
+  .preview-tool:disabled { opacity: .55; cursor: default; }
+  .preview-close { grid-column: 3; }
+  .preview-feedback, .preview-navigation-error { grid-column: 1 / -1; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .preview-feedback { display: grid; justify-items: end; gap: .35rem; color: var(--muted); }
+  .preview-feedback input { width: 100%; min-width: 0; }
+  @container preview-dialog (max-width: 48rem) {
+    .preview-head { --preview-action-size: 44px; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; padding: .5rem .65rem; }
+    .preview-close { grid-column: 2; grid-row: 1; }
+    .preview-tools { grid-column: 1 / -1; }
+  }
   .preview-fallback {
     display: grid;
     justify-items: center;
@@ -397,8 +445,7 @@
     margin-top: .25rem;
   }
   .preview-fallback-actions .button { max-width: 100%; white-space: normal; text-align: center; }
-  .preview-location { display: inline-flex; align-items: center; gap: .3rem; margin-top: .3rem; color: var(--primary-text); font-size: .85em; }
   .preview-media-notice{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding:.6rem .75rem;border:1px solid var(--line);border-radius:.5rem;font-size:.85rem;}
-  .preview-media-notice span{flex:1;min-width:12rem;overflow-wrap:anywhere;}
+  .preview-media-notice span{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere;}
   .preview-media-notice button{flex:none;}
 </style>

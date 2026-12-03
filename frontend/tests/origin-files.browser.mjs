@@ -44,7 +44,7 @@ const server=await createServer({root,appType:'custom',server:{host:'127.0.0.1',
      return res.end(pdf);
     }
     res.setHeader('Content-Type','image/png');
-    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4xkAAAAASUVORK5CYII=','base64'));
+    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAMklEQVR4nGO4/fwHSYhhVAMxGmL7+0lC+DQ4J09CRgQ0oKmG68GuAatqCMKiAY9qIAIAJzWfwzqvq7EAAAAASUVORK5CYII=','base64'));
    }
    res.setHeader('Content-Type','application/zip');res.setHeader('Content-Disposition','attachment; filename="mx-origin-files.zip"');return res.end('PK Origin controlled browser download fixture');
   }res.statusCode=501;res.end('Unmocked controlled UI request');
@@ -98,6 +98,12 @@ try {
   browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{firefoxUserPrefs:{'pdfjs.disabled':false}}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let enabled=true,scope='own',revision=1,accessLevel=0;let ticketCounter=0, previewDenied=false;const requests=[];
+  const timingPath='/mx/v1/modules/timing-fixture';
+  const timingModule={uid:'timing-fixture',slug:'timing-fixture',name:'Timing records',singular_name:'Timing record',
+   active:true,position:0,icon:'file-text',color:'slate',config:{},permissions:[],description:''};
+  const timingViews=['Primary records','Other records'].map((name,index)=>({id:`records-${index}`,name,
+   kind:'records',title_field:'subject',fields:['subject'],summary_fields:[],description:''}));
+  let checkModuleLoading=false;
   let fileLinkDenied = false;
   let pauseListing;
   const direct = {uid:'file-link-chat',kind:'direct',name:'Sam Rivera',description:'',
@@ -111,7 +117,16 @@ try {
    else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:accessLevel,access_name:accessLevel===0?'Administrator':'Editor',totp_enabled:false};
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
    else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
-   else if(url.pathname==='/mx/v1/modules')body={modules:[]};
+   else if(url.pathname==='/mx/v1/modules')body={modules:checkModuleLoading?[timingModule]:[]};
+   else if(url.pathname===`${timingPath}/workspace`)body={revision:1,layout:{default_view:timingViews[0].id,views:timingViews,sections:[]}};
+   else if(url.pathname===`${timingPath}/schema`)body={revision:1,viewer_access_level:0,system_fields:[],fields:[{
+    uid:'field-subject',key:'subject',label:'Subject',field_type:'text',required:false,unique_value:false,
+    searchable:true,sortable:true,table_visible:true,table_priority:0,position:0,active:true,config:{},
+   }]};
+   else if(url.pathname===`${timingPath}/records`)body={data:[{uid:'timed-record',revision:1,
+    values:{subject:'Module record loaded'},attached_files:[]}],page:1,total_pages:1,total:1};
+   else if(url.pathname===`${timingPath}/workflow`)body={revision:0,definition:{enabled:false}};
+   else if(url.pathname===`${timingPath}/books`)body={revision:0,can_operate:false,can_configure:false};
    else if(url.pathname==='/mx/v1/modules/module-fixture/records/record-fixture/discussion')body={
     assignment:{revision:1,person:null},editable:false,has_more:false,anchored:false,
     replies:[{uid:'reply-fixture',sequence:1,author_name:'Alex Chen',created_at:Date.now(),
@@ -331,6 +346,65 @@ try {
    assert.ok(await table.getByRole('checkbox',{name:'Select Quarterly summary.png',exact:true}).isChecked());
    await page.getByRole('button',{name:'Clear selection',exact:true}).click();
 
+   const hasOneSearchFocusRing = async search => {
+    await search.focus();
+    return search.evaluate(input => {
+     const field = input.closest('.file-search');
+     const inner = getComputedStyle(input);
+     const outer = getComputedStyle(field);
+     return inner.outlineStyle === 'none' && inner.boxShadow === 'none' &&
+      parseFloat(inner.borderTopWidth) === 0 && outer.outlineStyle === 'solid' &&
+      outer.outlineWidth === '2px' && field.scrollWidth <= field.clientWidth + 1;
+    });
+   };
+   for (const {width,height,scale} of [
+    {width:960,height:640,scale:'100%'}, {width:628,height:480,scale:'150%'}, {width:390,height:520,scale:'150%'}
+   ]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(scale => {
+     document.documentElement.style.fontSize=scale;
+     document.querySelector('.main-stage').style.transform='translateZ(0)';
+    },scale);
+    const locationSearch=page.getByRole('searchbox',{name:'Search files in this location'});
+    assert.ok(await hasOneSearchFocusRing(locationSearch), 'Files has one focus ring at narrow widths');
+    const trigger=table.getByRole('button',{name:'Actions for Quarterly summary.png',exact:true});
+    await trigger.evaluate(button=>button.scrollIntoView({block:'center'}));
+    await trigger.click();
+    const fileMenu=page.getByRole('group',{name:'File actions'});
+    await fileMenu.getByRole('button',{name:'Send file',exact:true}).waitFor();
+    const anchor=await trigger.boundingBox();
+    const menu=await fileMenu.boundingBox();
+    const viewport=await page.evaluate(()=>({width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}));
+    assert.ok(anchor&&menu);
+    assert.ok(menu.x>=7 && menu.y>=7 && menu.x+menu.width<=viewport.width-7 && menu.y+menu.height<=viewport.height-7,
+     `File actions stay inside the viewport at ${width} × ${height}, ${scale}`);
+    assert.ok(Math.abs(menu.x+menu.width-(anchor.x+anchor.width))<2,
+     'The menu aligns with the action button’s trailing edge');
+    assert.ok(menu.y>=anchor.y+anchor.height+3 || menu.y+menu.height<=anchor.y-3,
+     'The menu opens clear of the action button');
+    await page.screenshot({path:join(artifacts,`${engine}-file-actions-${width}.png`)});
+    await fileMenu.getByRole('button',{name:'Send file',exact:true}).click();
+    await page.evaluate(()=>document.querySelector('.main-stage').style.removeProperty('transform'));
+    const dialog=page.getByRole('dialog',{name:'Send file',exact:true});
+    await dialog.getByRole('searchbox',{name:'Send to',exact:true}).waitFor();
+    const fits=await dialog.evaluate(node=>{
+     const {left,top,right,bottom}=node.getBoundingClientRect();
+     const body=node.querySelector('.send-body').getBoundingClientRect();
+     const footer=node.querySelector('footer').getBoundingClientRect();
+     return left>=0 && right<=document.documentElement.clientWidth+1 && top>=0 &&
+      bottom<=innerHeight+1 && body.bottom<=footer.top+1 && footer.bottom<=bottom+1 &&
+      node.scrollWidth<=node.clientWidth+1;
+    });
+    assert.ok(fits,`Send file body and footer fit at ${width} × ${height}, ${scale}`);
+    await dialog.getByRole('button',{name:'Sam Rivera',exact:true}).click();
+    assert.ok(await dialog.getByRole('textbox',{name:/Message/}).evaluate(input=>document.activeElement===input));
+    await dialog.getByRole('button',{name:'Change person',exact:true}).click();
+    assert.ok(await dialog.getByRole('searchbox',{name:'Send to',exact:true}).evaluate(input=>document.activeElement===input));
+    await page.screenshot({path:join(artifacts,`${engine}-send-file-${width}.png`)});
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   }
+   await page.evaluate(()=>document.documentElement.style.fontSize='100%');
+   await page.setViewportSize({width:1440,height:950});
    const settingsButton=sidebar.getByRole('button',{name:'Personal settings',exact:true});
    await settingsButton.click();
    const settingsDialog=page.getByRole('dialog',{name:'Display and refresh',exact:true});
@@ -356,6 +430,54 @@ try {
 
    await page.getByRole('region',{name:'Recently added'}).getByRole('button',{name:/Quarterly summary/}).click();
    const linkedPreview=page.getByRole('dialog',{name:'Quarterly summary.png',exact:true});
+   await linkedPreview.getByRole('button',{name:'Download',exact:true}).waitFor();
+   await linkedPreview.locator('img').evaluate(image=>image.decode());
+   for (const label of ['Open in new tab','Download','Copy link','Send file','Close preview']) {
+    const action=linkedPreview.getByRole('button',{name:label,exact:true});
+    assert.equal(await action.getAttribute('title'),label,'Each icon has a native hover label');
+    assert.equal((await action.textContent()).trim(),'','File toolbar actions use icons');
+    assert.equal(await action.locator('svg[aria-hidden="true"]').count(),1);
+   }
+   for (const {width,height,scale,theme} of [
+    {width:1440,height:950,scale:'100%',theme:'light'},
+    {width:960,height:640,scale:'100%',theme:'dark'},
+    {width:628,height:480,scale:'150%',theme:'light'},
+    {width:390,height:520,scale:'150%',theme:'dark'},
+    {width:320,height:440,scale:'200%',theme:'light'},
+   ]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(({scale,theme})=>{
+     document.documentElement.style.fontSize=scale;
+     document.documentElement.dataset.theme=theme;
+     return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    },{scale,theme});
+    const geometry=await linkedPreview.evaluate(node=>{
+     const header=node.querySelector('.preview-head');
+     const heading=node.querySelector('.preview-heading h2');
+     const preview=node.querySelector('.preview-workspace');
+     const bounds=header.getBoundingClientRect();
+     const dialog=node.getBoundingClientRect();
+     const content=preview.getBoundingClientRect();
+     const targets=[...header.querySelectorAll('.preview-tool')].map(action=>action.getBoundingClientRect());
+     const close=targets.at(-1);
+     return {
+      contained:bounds.bottom<=innerHeight && bounds.right<=document.documentElement.clientWidth+1 &&
+       header.scrollWidth<=header.clientWidth+1 && targets.every(action=>
+        action.width>=32 && action.height>=32 && action.left>=bounds.left && action.right<=bounds.right &&
+        action.top>=bounds.top && action.bottom<=bounds.bottom),
+      oneActionRow:targets.slice(0,-1).every(action=>Math.abs(action.top-targets[0].top)<1),
+      titleAligned:Math.abs(heading.getBoundingClientRect().y-close.y)<Math.max(close.height,24),
+      contentFits:content.top>=bounds.bottom-1 && content.bottom<=dialog.bottom+1 &&
+       content.height>=Math.min(180,dialog.height*.4),
+      contentHeight:content.height,
+     };
+    });
+    assert.ok(geometry.contained&&geometry.titleAligned&&geometry.oneActionRow&&geometry.contentFits,
+     `Preview and icon actions stay aligned at ${width} × ${height}, ${scale}: ${JSON.stringify(geometry)}`);
+    await page.screenshot({path:join(artifacts,`${engine}-preview-toolbar-${width}.png`)});
+   }
+   await page.setViewportSize({width:1440,height:950});
+   await page.evaluate(()=>{document.documentElement.style.fontSize='100%';document.documentElement.dataset.theme='light';});
    const url=base+'/__origin-workspace-review#file?id=record%3A1';
    await linkedPreview.getByRole('button',{name:'Copy link',exact:true}).click();
    await linkedPreview.getByText('File link copied.').waitFor();
@@ -431,6 +553,11 @@ try {
    await navigation.getByRole('button',{name:'EMX Drive',exact:true}).click();
    await page.getByRole('heading',{name:'EMX Drive',exact:true}).waitFor();
    await page.getByRole('navigation',{name:'Drive views',exact:true}).waitFor();
+   await page.setViewportSize({width:960,height:640});
+   const driveSearch=page.getByRole('searchbox',{name:'Search EMX Drive',exact:true});
+   assert.ok(await hasOneSearchFocusRing(driveSearch), 'EMX Drive has the same single focus ring');
+   await page.screenshot({path:join(artifacts,`${engine}-drive-search-960.png`)});
+   await page.setViewportSize({width:1440,height:950});
    await page.getByRole('button',{name:'More actions for Drive sample.txt',exact:true}).click();
    await page.getByRole('menuitem',{name:'Send file',exact:true}).click();
    const driveSend=page.getByRole('dialog',{name:'Send file',exact:true});
@@ -475,6 +602,26 @@ try {
    await sidebar.waitFor({state:'hidden'});
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'full workspace fits on mobile');
    await page.screenshot({path:join(artifacts,`${engine}-origin-mobile.png`),fullPage:true});
+   checkModuleLoading=true;
+   await page.setViewportSize({width:1440,height:950});
+   const firstModuleRequest=requests.length;
+   await page.goto(base+'/__origin-workspace-review?fixture=module#module/timing-fixture');
+   const moduleTable=page.getByRole('table',{name:'Timing records',exact:true});
+   await moduleTable.getByText('Module record loaded',{exact:true}).waitFor();
+   const moduleRequests=()=>requests.slice(firstModuleRequest).map(request=>request.path);
+   const requestCount=path=>moduleRequests().filter(request=>request===`${timingPath}/${path}`).length;
+   assert.equal(requestCount('workspace'),1);
+   assert.equal(requestCount('schema'),1,'Opening a module shares its authenticated schema with the records tab');
+   assert.equal(requestCount('records'),1);
+   await page.getByRole('button',{name:'Other records',exact:true}).click();
+   await moduleTable.getByText('Module record loaded',{exact:true}).waitFor();
+   assert.equal(requestCount('schema'),1,'Another records tab reuses the schema from the same module');
+   assert.equal(requestCount('records'),2);
+   await page.getByRole('button',{name:'Refresh',exact:true}).click();
+   await page.locator('.records-table[aria-busy="false"]').waitFor();
+   assert.equal(requestCount('schema'),2,'Manual refresh still reads the current schema');
+   assert.equal(requestCount('records'),3);
+   checkModuleLoading=false;
    accessLevel=2;
    const policyRequests=requests.filter(request=>request.path==='/mx/v1/files/policy').length;
    await page.goto(base+'/__origin-workspace-review?role=editor#admin?section=files-access');

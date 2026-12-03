@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, Send, SlidersHorizontal, X } from '@lucide/svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, ExternalLink, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, Send, SlidersHorizontal, X } from '@lucide/svelte';
   import { browseFiles, recentBrowserFiles, renameBrowserAttachment, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
+  import FileSearchField from './FileSearchField.svelte';
   import RenameAttachmentDialog from './RenameAttachmentDialog.svelte';
   import SendRecordDialog from './SendRecordDialog.svelte';
   import { fileLinkHash } from '../api/fileLinks';
+  import { floatingMenu } from '../util/floating';
 
   let { isAdmin = false, revision = 0 }: {
     isAdmin?: boolean;
@@ -54,8 +56,7 @@
   let sendingFile = $state<BrowserFile | null>(null);
   let preview = $state<BrowserFile | null>(null);
   let menu = $state<HTMLDivElement>(null!);
-  let context = $state<{ entry: BrowserEntry; x: number; y: number } | null>(null);
-  let menuTrigger: HTMLElement | null = null;
+  let context = $state<{ entry: BrowserEntry; trigger: HTMLElement; pointerOffset?: { x: number; y: number } } | null>(null);
   let controller: AbortController | undefined;
   let generation = 0;
   let disposed = false;
@@ -267,32 +268,29 @@
       open(entry);
     } else if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
       event.preventDefault();
-      void showMenu(entry, event.currentTarget as HTMLElement);
+      showMenu(entry, event.currentTarget as HTMLElement);
     }
   }
-  async function showMenu(entry: BrowserEntry, trigger: HTMLElement, event?: MouseEvent) {
+  function showMenu(entry: BrowserEntry, trigger: HTMLElement, event?: MouseEvent) {
     event?.preventDefault();
     event?.stopPropagation();
+    const key = entryKey(entry);
     // Keep the current range if a selected file is right-clicked.
-    if (!selectedIds.includes(entryKey(entry))) selectedIds = [entryKey(entry)];
-    anchor = entryKey(entry);
-    menuTrigger = trigger;
+    if (!selectedIds.includes(key)) selectedIds = [key];
+    anchor = key;
     const box = trigger.getBoundingClientRect();
-    context = { entry, x: event?.clientX ?? box.left, y: event?.clientY ?? box.bottom };
-    await tick();
-    if (!context || !menu) return;
-    const bounds = menu.getBoundingClientRect();
-    context = {
-      ...context,
-      x: Math.max(8, Math.min(context.x, innerWidth - bounds.width - 8)),
-      y: Math.max(8, Math.min(context.y, innerHeight - bounds.height - 8))
-    };
-    menu.querySelector<HTMLElement>('button:not([disabled]), a')?.focus();
+    const pointerOffset = event ? { x: event.clientX - box.left, y: event.clientY - box.top } : undefined;
+    context = { entry, trigger, pointerOffset };
+  }
+  function showPointerMenu(entry: BrowserEntry, event: MouseEvent & { currentTarget: HTMLElement }) {
+    const trigger = event.currentTarget.querySelector<HTMLElement>('.more');
+    if (trigger) showMenu(entry, trigger, event);
   }
   function closeMenu(restoreFocus = false) {
     if (!context) return;
+    const trigger = context.trigger;
     context = null;
-    if (restoreFocus) menuTrigger?.focus();
+    if (restoreFocus) trigger.focus({ preventScroll: true });
   }
   async function download(ids: string[], archive = false, fromPreview = false) {
     if (transfer) return;
@@ -337,7 +335,7 @@
   function toggleMenu(entry: BrowserEntry, event: MouseEvent & { currentTarget: HTMLButtonElement }) {
     event.stopPropagation();
     if (context?.entry === entry) closeMenu();
-    else void showMenu(entry, event.currentTarget);
+    else showMenu(entry, event.currentTarget);
   }
   function selectPage(event: Event & { currentTarget: HTMLInputElement }) {
     selectedIds = event.currentTarget.checked ? filesOnPage.map(entryKey) : [];
@@ -345,7 +343,7 @@
   }
 </script>
 
-<svelte:window onclick={() => closeMenu()} onkeydown={event => { if (event.key === 'Escape') closeMenu(true); }} onresize={() => closeMenu()} />
+<svelte:window onclick={event => { if (!(event.target instanceof Node) || !menu?.contains(event.target)) closeMenu(); }} onkeydown={event => { if (event.key === 'Escape') closeMenu(true); }} />
 
 <section class="files-workspace" aria-labelledby="workspace-files-title" inert={!!renaming}>
   <header class="heading">
@@ -451,11 +449,11 @@
           {/if}
         </div>
         <div class="search-tools">
-          <form class="search" onsubmit={event => { event.preventDefault(); navigate(location.prefix, search.trim(), location.kind); }}>
-            <Search size={16} aria-hidden="true"/>
-            <input type="search" maxlength={120} aria-label="Search files in this location" placeholder={location.prefix ? 'Search this location' : 'Search files'} bind:value={search}/>
-            <button class="tool" type="submit" aria-label="Search" title="Search"><ArrowRight size={16}/></button>
-          </form>
+          <div class="library-search">
+            <FileSearchField bind:value={search} label="Search files in this location"
+              placeholder={location.prefix ? 'Search this location' : 'Search files'} maxLength={120}
+              onSearch={() => navigate(location.prefix, search.trim(), location.kind)}/>
+          </div>
           <button class="button" type="button" aria-expanded={filtersOpen} aria-controls="file-view-options" onclick={() => filtersOpen = !filtersOpen}><SlidersHorizontal size={16}/> Filters</button>
         </div>
       </div>
@@ -475,7 +473,7 @@
 
       <div class="browser" class:with-inspector={detailsOpen}>
         <div class="listing">
-          <div class="files-table" aria-busy={busy} onscroll={() => closeMenu()}>
+          <div class="files-table" aria-busy={busy}>
             {#if error}
               <div class="empty" role="alert"><h3>This location couldn’t be loaded</h3><p>{error}</p><button class="button" onclick={resetPage}>Try again</button></div>
             {:else if busy && !entries.length}
@@ -493,7 +491,7 @@
                   {@const name = entryLabel(entry)}
                   {@const marked = selectedIds.includes(entryKey(entry))}
                   {@const Icon = tileIcon(entry)}
-                  <li class:marked class:folder-tile={entry.kind === 'folder'} oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
+                  <li class:marked class:folder-tile={entry.kind === 'folder'} oncontextmenu={event => showPointerMenu(entry, event)}>
                     {#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}
                     <button class="tool more" aria-label={`Actions for ${name}`} aria-expanded={context?.entry === entry} onclick={event => toggleMenu(entry, event)}><MoreHorizontal size={18}/></button>
                     <button class="entry tile-entry" onclick={event => activate(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
@@ -518,7 +516,7 @@
                     {@const name = entryLabel(entry)}
                     {@const marked = selectedIds.includes(entryKey(entry))}
                     {@const Icon = tileIcon(entry)}
-                    <tr class:marked oncontextmenu={event => void showMenu(entry, event.currentTarget, event)}>
+                    <tr class:marked oncontextmenu={event => showPointerMenu(entry, event)}>
                       <td>{#if entry.kind === 'file'}<input type="checkbox" aria-label={`Select ${name}`} checked={marked} onchange={event => toggleFile(entry.file.id, event.currentTarget.checked)}/>{/if}</td>
                       <td>
                         <button class="entry" onclick={event => activate(entry, event)} ondblclick={() => open(entry)} onkeydown={event => onNameKey(event, entry)} aria-label={name} title={name}>
@@ -587,15 +585,16 @@
 
 {#if context}
   {@const entry = context.entry}
-  <div class="context-menu" bind:this={menu} style:left={context.x + 'px'} style:top={context.y + 'px'} aria-label="File actions">
+  <div class="context-menu" bind:this={menu} role="group" aria-label="File actions"
+    use:floatingMenu={{ anchor: context.trigger, pointerOffset: context.pointerOffset, close: () => closeMenu() }}>
     <button class="tool" onclick={() => open(entry)}>{#if entry.kind === 'folder'}<Folder size={16}/> Open folder{:else}<Eye size={16}/> Preview{/if}</button>
     {#if entry.kind === 'file'}
       <button class="tool" disabled={transfer} onclick={() => void download([entry.file.id])}><ArrowDownToLine size={16}/> Download file</button>
       <button class="tool" type="button" onclick={() => { sendingFile = entry.file; closeMenu(true); }}><Send size={16}/> Send file</button>
       {#if canArchive}<button class="tool" disabled={transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={16}/> Export selected ZIP</button>{/if}
-      {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => renaming = entry.file}><Pencil size={16}/> Rename</button>{/if}
+      {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => { closeMenu(true); renaming = entry.file; }}><Pencil size={16}/> Rename</button>{/if}
       {@const source = fileSourceLink(entry.file)}
-      {#if source}<a class="tool" href={source}>Open source</a>{/if}
+      {#if source}<a class="tool" href={source} onclick={() => closeMenu()}><ExternalLink size={16}/> Open source</a>{/if}
     {/if}
   </div>
 {/if}
@@ -644,9 +643,7 @@
   .library-controls { margin-bottom: .95rem; gap: .8rem; }
   .search-tools { flex: 0 1 23rem; }
   .search-tools > .button { flex: none; }
-  .search { display: flex; align-items: center; flex: 1; gap: .3rem; min-width: 0; padding: 0 .15rem 0 .6rem; border: 1px solid var(--line-strong); border-radius: var(--control-radius); color: var(--muted); background: var(--surface); }
-  .search input { flex: 1; width: 0; min-width: 0; padding: .35rem .15rem; border: 0; box-shadow: none; color: var(--text); background: transparent; font: inherit; font-size: .85rem; }
-  .search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .library-search { flex: 1; min-width: 0; }
   .address-row, .query-status, .listing-options { display: flex; align-items: center; gap: .6rem; min-width: 0; margin-bottom: .75rem; }
   .breadcrumbs { flex: 1; overflow: auto; scrollbar-width: thin; white-space: nowrap; }
   .breadcrumbs :global(svg) { flex: none; color: var(--muted); }
@@ -732,8 +729,14 @@
   .loading-files .loader { width: 1.05rem; height: 1.05rem; flex: none; }
   .feedback { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-2); margin-bottom: .7rem; overflow-wrap: anywhere; }
   .feedback.error { border-color: var(--danger); color: var(--danger); background: var(--danger-surface); }
-  .context-menu { position: fixed; z-index: 100; display: grid; min-width: 12rem; max-width: calc(100vw - 1rem); padding: .32rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-popover); }
-  .context-menu .tool { justify-content: flex-start; padding-inline: .6rem; }
+  .context-menu {
+    position: fixed; z-index: 150; display: grid; align-content: start; visibility: hidden;
+    width: 12rem; overflow: auto; overscroll-behavior: contain; padding: .32rem;
+    border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-raised);
+    color: var(--text); box-shadow: var(--shadow-popover);
+  }
+  .context-menu .tool { justify-content: flex-start; padding-inline: .6rem; text-align: start; }
+  .context-menu .tool :global(svg) { flex: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (max-width: 1100px) { .browser.with-inspector { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 850px) { .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent-grid { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); } }

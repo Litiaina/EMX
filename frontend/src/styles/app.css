@@ -1518,27 +1518,6 @@ input[type="checkbox"], input[type="radio"] {
 .message-action-trigger svg { display: block; }
 .message-action-menu { top: calc(100% + .3rem); }
 
-/* Preview headers must remain usable with long filenames and narrow screens. */
-.preview-dialog > .dialog-head { min-width: 0; align-items: flex-start; padding-bottom: .75rem; }
-.preview-dialog { container: preview-dialog / inline-size; }
-.preview-heading,
-.preview-dialog > .dialog-head > div:first-child { min-width: 0; flex: 1 1 auto; }
-.preview-dialog > .dialog-head h2 { margin-bottom: .2rem; line-height: 1.2; overflow-wrap: anywhere; word-break: break-word; }
-.preview-dialog .preview-meta { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
-.preview-actions,
-.preview-dialog > .dialog-head > .inline-actions:not(.preview-file-actions) { flex: none; justify-content: flex-end; }
-.preview-dialog > .preview-head { display: grid; grid-template-columns: minmax(12rem, 1fr) auto auto auto; align-items: center; }
-.preview-view-controls,
-.preview-file-actions { min-width: 0; }
-.preview-file-actions { align-self: start; }
-
-@container preview-dialog (max-width: 50rem) {
-  .preview-dialog > .preview-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .preview-head > .preview-close { grid-column: 2; grid-row: 1; }
-  .preview-view-controls { grid-column: 1; grid-row: 2; justify-self: start; }
-  .preview-file-actions { grid-column: 2; grid-row: 2; }
-}
-
 /* Shared MX confirmation dialog replaces browser-owned alert boxes. */
 .confirmation-overlay { z-index: 180; }
 .confirmation-dialog { width: min(100%, 29rem); overflow: hidden; padding: 0; }
@@ -1557,28 +1536,6 @@ input[type="checkbox"], input[type="radio"] {
 .confirmation-dialog .icon-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 68%, white); outline-offset: 2px; }
 
 @media (max-width: 720px) {
-  .preview-overlay { padding: .35rem; }
-  .preview-dialog {
-    width: calc(100vw - .7rem);
-    height: calc(100dvh - .7rem);
-    max-height: none;
-    padding: .65rem;
-    border-radius: .72rem;
-  }
-  .preview-dialog > .dialog-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
-  .preview-dialog > .dialog-head h2 { font-size: calc(.92rem * var(--font-scale)); }
-  .preview-dialog > .preview-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .preview-view-controls { grid-column: 1 / -1; grid-row: 2; justify-self: start; max-width: 100%; overflow-x: auto; }
-  .preview-file-actions { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
-  .preview-file-actions .button { min-width: 0; white-space: normal; line-height: 1.2; }
-  .preview-head > .preview-close { grid-column: 2; grid-row: 1; }
-  .preview-actions,
-  .preview-dialog > .dialog-head > .inline-actions:not(.preview-file-actions) { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; width: 100%; }
-  .preview-actions .button,
-  .preview-dialog > .dialog-head > .inline-actions:not(.preview-file-actions) .button { min-width: 0; white-space: normal; line-height: 1.2; }
-  .preview-actions .preview-close,
-  .preview-dialog > .dialog-head > .inline-actions:not(.preview-file-actions) .icon-button:last-child { grid-column: 3; }
-  .preview-content { border-radius: .5rem; }
   .confirmation-overlay { padding: .5rem; }
   .confirmation-dialog > .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; }
 }

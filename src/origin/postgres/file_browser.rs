@@ -593,19 +593,37 @@ impl Database {
             let needle = search_key_sql("$7", collation);
             format!("AND (strpos({filename}, {needle})>0 OR strpos({folder}, {needle})>0)")
         };
+        // A flat listing only consumes the file branch. Folder navigation
+        // shares the authorized candidates between file and folder entries.
+        let materialization = if flat || !q.q.is_empty() {
+            "NOT MATERIALIZED"
+        } else {
+            "MATERIALIZED"
+        };
         let sql = format!(
-            r#"WITH allowed AS (SELECT b.*, {RENAME_REVISION} AS rename_revision FROM mx_workspace.browser_files b WHERE {SCOPE}
-   AND ($4='' OR b.source=$4) AND ($5 OR b.current_version) AND starts_with(b.folder,$6)
-   {matches_text} {matches_kind}),
+            r#"WITH allowed AS {materialization} (
+  SELECT b AS item FROM mx_workspace.browser_files b WHERE {SCOPE}
+    AND ($4='' OR b.source=$4) AND ($5 OR b.current_version) AND starts_with(b.folder,$6)
+    {matches_text} {matches_kind}),
   entries AS (
-   SELECT DISTINCT 0 AS type,split_part(substr(folder,char_length($6)+1),'/',1) AS name,
-    $6||split_part(substr(folder,char_length($6)+1),'/',1)||'/' AS id,NULL::jsonb AS file
-    FROM allowed WHERE NOT {flat} AND $7='' AND folder<>$6
-   UNION ALL
-   SELECT 1,file_name,id,jsonb_build_object('id',id,'source',source,'file_name',file_name,'folder',folder,'mime_type',mime_type,'size',size,'created_at',created_at,'current_version',current_version,'record_uid',record_uid,'module_uid',module_uid,'drive_uid',drive_uid,'channel_uid',channel_uid,'rename_revision',rename_revision)
-    FROM allowed WHERE {flat} OR $7<>'' OR folder=$6)
-  SELECT * FROM entries WHERE (type,lower(name COLLATE "C"),id COLLATE "C")>($8,lower($9 COLLATE "C"),$10 COLLATE "C")
-  ORDER BY type,lower(name COLLATE "C"),id COLLATE "C" LIMIT $11"#
+    SELECT DISTINCT 0 AS type,split_part(substr((item).folder,char_length($6)+1),'/',1) AS name,
+      $6||split_part(substr((item).folder,char_length($6)+1),'/',1)||'/' AS id,
+      NULL::mx_workspace.browser_files AS item
+    FROM allowed WHERE NOT {flat} AND $7='' AND (item).folder<>$6
+    UNION ALL
+    SELECT 1,(item).file_name,(item).id,item
+    FROM allowed WHERE {flat} OR $7<>'' OR (item).folder=$6),
+  page AS MATERIALIZED (
+    SELECT * FROM entries WHERE (type,lower(name COLLATE "C"),id COLLATE "C")>($8,lower($9 COLLATE "C"),$10 COLLATE "C")
+    ORDER BY type,lower(name COLLATE "C"),id COLLATE "C" LIMIT $11)
+  SELECT p.type,p.name,p.id, CASE WHEN p.type=1 THEN
+    jsonb_build_object('id',b.id,'source',b.source,'file_name',b.file_name,'folder',b.folder,
+      'mime_type',b.mime_type,'size',b.size,'created_at',b.created_at,'current_version',b.current_version,
+      'record_uid',b.record_uid,'module_uid',b.module_uid,'drive_uid',b.drive_uid,'channel_uid',b.channel_uid,
+      'rename_revision',{RENAME_REVISION})
+    END AS file
+  FROM page p CROSS JOIN LATERAL (SELECT (p.item).*) b
+  ORDER BY p.type,lower(p.name COLLATE "C"),p.id COLLATE "C""#
         );
         let mut statement = query(&sql)
             .bind(&claims.uid)

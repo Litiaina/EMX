@@ -54,7 +54,7 @@ async function pageFor(browser,user){
   return page;
 }
 async function shareUi(page,item,query,target,group=false){
-  await page.getByRole('textbox',{name:'Search EMX Drive',exact:true}).fill(item.name);
+  await page.getByRole('searchbox',{name:'Search EMX Drive',exact:true}).fill(item.name);
   await page.getByRole('button',{name:'Search Drive',exact:true}).click();
   await page.getByRole('button',{name:`More actions for ${item.name}`,exact:true}).click();
   await page.getByRole('menuitem',{name:'Share',exact:true}).click();

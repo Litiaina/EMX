@@ -85,7 +85,7 @@
 {#if error}<div class="workspace-page"><div class="notice error" role="alert">{error}<button class="button" onclick={load}>Retry workspace</button></div></div>{/if}
 {#if loading&&!layout}<div class="workspace-page" role="status">Loading module workspace…</div>
 {:else if layout&&!layout.views.length}
- <RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name}/>
+ <RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} workspaceSchema={preview ? null : schema} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name}/>
 {:else if layout&&active}
 <div class="module-workspace" class:layout-preview={!!preview} style={`--module-color:${module.color}`}>
  <header class="module-workspace-heading">
@@ -115,7 +115,7 @@
  <div class="tab-panel" use:tabPanel={layout.views.indexOf(active)}>
  {#key active.id + ':' + active.kind}
  <div class="module-view-body">
-  {#if active.kind==='records'}<RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} revision={revision+recordRevision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} recordSections={layout.sections} viewColumns={active.fields} viewId={active.id} previewOnly={!!preview}/>
+  {#if active.kind==='records'}<RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} workspaceSchema={preview ? null : schema} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} revision={revision+recordRevision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} recordSections={layout.sections} viewColumns={active.fields} viewId={active.id} previewOnly={!!preview}/>
   {:else if active.kind==='board'}<ModulePipeline moduleUid={module.uid} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='overview'}<ModuleOverview moduleUid={module.uid} view={active} {fields} revision={revision+recordRevision} onOpen={uid=>void open(uid)}/>
   {:else if active.kind==='ledger'||active.kind==='inventory'}<ModuleBooks moduleUid={module.uid} moduleName={module.name} revision={revision+recordRevision} inline title={active.name} initialTab={active.kind==='ledger'?'journals':'items'}/>

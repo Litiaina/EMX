@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import X from '@lucide/svelte/icons/x';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import Search from '@lucide/svelte/icons/search';
+  import FileSearchField from './FileSearchField.svelte';
   import DriveFileIcon from './DriveFileIcon.svelte';
   import DrivePagination from './DrivePagination.svelte';
   import { focusDialog } from '../util/focusDialog';
@@ -17,7 +17,7 @@
   <div class="drive-picker" use:focusDialog role="dialog" aria-modal="true" aria-label={foldersOnly ? 'Move to folder' : 'Choose from EMX Drive'} tabindex="-1" onkeydown={(event) => { if (event.key === 'Escape') onClose(); }}>
     <header><div><h2>{foldersOnly ? 'Move to folder' : 'Choose from EMX Drive'}</h2><p>{foldersOnly ? 'Choose the destination in your Drive.' : 'A separate copy will be attached. The original stays in Drive.'}</p></div><button type="button" aria-label="Close Drive picker" onclick={onClose}><X size={18} /></button></header>
     {#if !foldersOnly}<nav aria-label="Drive source"><button class:active={tab === 'mine'} onclick={() => { tab = 'mine'; navigate(null); }}>My Drive</button><button class:active={tab === 'shared'} onclick={() => { tab = 'shared'; navigate(null); }}>Shared with me</button></nav>{/if}
-    <form onsubmit={(event) => { event.preventDefault(); offset = 0; void load(); }}><Search size={16} /><input aria-label="Search Drive files" placeholder="Search files…" bind:value={query} /><button type="submit">Search</button></form>
+    <div class="picker-search"><FileSearchField bind:value={query} label="Search Drive files" onSearch={() => { offset = 0; void load(); }}/></div>
     <div class="breadcrumbs"><button onclick={() => navigate(null)}>My Drive</button>{#each page?.breadcrumbs || [] as crumb}<ChevronRight size={12} /><button onclick={() => navigate(crumb.uid)}>{crumb.name}</button>{/each}</div>
     {#if error}<p role="alert">{error}</p><button onclick={() => void load()}>Retry</button>{/if}
     <div class="picker-files" aria-busy={loading}>
@@ -34,7 +34,7 @@
   .drive-picker { width: min(40rem, 100%); max-height: 90dvh; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .8rem; box-shadow: 0 1rem 4rem #0004; overflow: hidden; }
   header, footer { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 1rem; flex-shrink: 0; } h2 { margin: 0; font-size: 1.15rem; } p { color: var(--muted); font-size: .85rem; margin: .4rem 0 0; }
   nav { display: flex; padding: 0 1rem; gap: .5rem; } button { border: 1px solid var(--line); border-radius: .4rem; background: var(--surface); color: var(--text); padding: .5rem .7rem; display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; } button:hover { background: var(--surface-2); } button.active, button.choose { background: var(--collab-selected); color: var(--collab-selected-text); border-color: var(--collab-selected-border); } button:disabled { opacity: .45; cursor: default; }
-  form { display: flex; align-items: center; gap: .5rem; padding: .8rem 1rem; } input { min-width: 0; width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); padding: .5rem; border-radius: .4rem; }
+  .picker-search { padding: .8rem 1rem; }
   .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; padding: 0 1rem .5rem; font-size: .8rem; } .breadcrumbs button { border: 0; padding: .3rem; }
   .picker-files { overflow: auto; min-height: 10rem; padding: .5rem 1rem; } .picker-file { width: 100%; text-align: left; margin: .2rem 0; } .picker-file span { flex: 1; min-width: 0; } strong { display: block; overflow-wrap: anywhere; } small { display: block; color: var(--muted); margin-top: .2rem; } .empty { padding: 2rem; text-align: center; }
   footer { border-top: 1px solid var(--line); }

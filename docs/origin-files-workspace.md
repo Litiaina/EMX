@@ -61,7 +61,8 @@ values are not exposed as discovery paths.
   **Include past Drive versions** to browse previous versions.
 - Select files using checkboxes, Ctrl/Cmd-click or Shift-click, then choose
   **Export ZIP**. Folder, search and page changes clear the selection.
-- Close a preview with Escape, the close button or by clicking outside it.
+- Hover over a preview icon to see the action name. Close a preview with
+  Escape, the close icon or by clicking outside it.
   Browser codecs and Office conversion limits still apply. Download the original
   when a format cannot be previewed.
 
@@ -92,9 +93,11 @@ ZIP preparation:
 
 The resource guard is **100 selected files / 8 GiB uncompressed data** and two
 simultaneous exports per application process. These are not upload limits.
-The UI uses fifty entries per page; the API allows up to one hundred. Individual
-large-file downloads do not have the archive-size cap. Provide scratch capacity
-for complete concurrent archives plus the file currently being added.
+The server uses cursors and returns fifty entries per page by default. The API
+accepts a page size up to one hundred. Search and virtual-folder grouping can
+still examine many authorized matches before the server selects a page.
+Individual large-file downloads have no archive-size cap. Provide scratch
+capacity for complete concurrent archives plus the file currently being added.
 
 The browser download manager owns delivery progress. The UI reports handoff,
 not completed delivery, and does not invent an archive-preparation percentage.

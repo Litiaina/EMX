@@ -39,7 +39,7 @@
   import { windowPieces, mergeWindow, windowAnchor, type RecordViewPosition } from '../util/recordWindow';
   import { recordColumnWidths, snapshotRecordColumns, validColumnSnapshot, type RecordColumnSnapshot } from '../util/recordColumns';
 
-  let { session, accessLevel, moduleUid = '', modulePermission = null, openRecordUid = '', openRequestRevision = 0, focusLinkedAttachments = false, focusReplyUid = '', revision = 0, liveMessage = null, recordSingular = 'Record', recordPlural = 'Records',recordSections=[],viewColumns=[],viewId='',previewOnly=false }: { session: Session; accessLevel: number; moduleUid?: string; modulePermission?: ModulePermission | null; openRecordUid?: string; openRequestRevision?: number; focusLinkedAttachments?: boolean; focusReplyUid?:string; revision?: number; liveMessage?: LiveMessage | null; recordSingular?: string; recordPlural?: string;recordSections?:RecordSection[];viewColumns?:string[];viewId?:string;previewOnly?:boolean } = $props();
+  let { session, accessLevel, moduleUid = '', modulePermission = null, workspaceSchema = null, openRecordUid = '', openRequestRevision = 0, focusLinkedAttachments = false, focusReplyUid = '', revision = 0, liveMessage = null, recordSingular = 'Record', recordPlural = 'Records',recordSections=[],viewColumns=[],viewId='',previewOnly=false }: { session: Session; accessLevel: number; moduleUid?: string; modulePermission?: ModulePermission | null; workspaceSchema?: SchemaResponse | null; openRecordUid?: string; openRequestRevision?: number; focusLinkedAttachments?: boolean; focusReplyUid?:string; revision?: number; liveMessage?: LiveMessage | null; recordSingular?: string; recordPlural?: string;recordSections?:RecordSection[];viewColumns?:string[];viewId?:string;previewOnly?:boolean } = $props();
   let schema = $state<SchemaResponse | null>(null);
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let readingOpen = $state(false);
@@ -91,7 +91,7 @@
   let destroyed=false;let pageLeaving=false;
   onDestroy(()=>{ destroyed=true;refreshSequence++;recordOpenSequence++;rememberPosition(); requestController?.abort(); edgeController?.abort(); cancelAnimationFrame(importFocusFrame); cancelAnimationFrame(scrollFrame);cancelAnimationFrame(measureFrame); clearTimeout(positionTimer);window.clearTimeout(searchTimer); });
   let focusAttachments = $state(false);
-  let lastRevision = $state(0);
+  let lastRevision = $state(untrack(() => revision));
   let columnOverrides = $state<{ shown: string[]; hidden: string[] }>({ shown: [], hidden: [] });
   let legacyColumns: string[] | null = null;
   let searchTimer: number | undefined;
@@ -150,7 +150,7 @@
     };
     const restored=()=>{if(!pageLeaving||destroyed)return;pageLeaving=false;void refresh();};
     window.addEventListener('beforeunload',leaving);window.addEventListener('pagehide',leaving);window.addEventListener('pageshow',restored);
-    void refresh(true);
+    void refresh(true, workspaceSchema);
     return () => { window.clearTimeout(searchTimer);window.removeEventListener('pagehide',rememberPosition);window.removeEventListener('beforeunload',leaving);window.removeEventListener('pagehide',leaving);window.removeEventListener('pageshow',restored); document.removeEventListener('pointerdown', closeRowMenu); document.removeEventListener('keydown', closeRowMenuWithKeyboard); document.removeEventListener('focusin', closeImportMenuOnFocus); };
   });
   $effect(() => {
@@ -395,7 +395,7 @@
     void refresh();
   }
   function rowNumber(index:number){return (continuous?baseIndex:(page-1)*pageSize)+index+1;}
-  async function refresh(withSchema = false) {
+  async function refresh(withSchema = false, initialSchema: SchemaResponse | null = null) {
     if(destroyed||pageLeaving)return;
     const request = ++refreshSequence;
     requestController?.abort();edgeController?.abort();edgeLoading=false;edgeError='';
@@ -404,7 +404,9 @@
     loading = true; error = '';
     try {
       if (withSchema || !schema) {
-        const nextSchema = moduleUid ? await loadModuleSchema(moduleUid,controller.signal) : await loadSchema(false,controller.signal);
+        const nextSchema = initialSchema ?? (moduleUid
+          ? await loadModuleSchema(moduleUid,controller.signal)
+          : await loadSchema(false,controller.signal));
         if (destroyed||pageLeaving||controller.signal.aborted||request !== refreshSequence) return;
         schema = nextSchema;
         if (sortBy && !nextSchema.fields.some(field => field.key === sortBy && field.active && field.sortable)
