@@ -494,7 +494,7 @@
   .preview-feedback { display: grid; justify-items: end; gap: .35rem; color: var(--muted); }
   .preview-feedback input { width: 100%; min-width: 0; }
   @container preview-dialog (max-width: 42rem) {
-    .preview-head { --preview-action-size: max(2rem, 36px); grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; padding: .32rem .62rem; }
+    .preview-head { --preview-action-size: clamp(36px, 10vw, 40px); grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; padding: .32rem .62rem; }
     .preview-close { grid-column: 2; grid-row: 1; }
     .preview-tools { grid-column: 1 / -1; }
   }
