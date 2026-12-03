@@ -2,6 +2,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import X from '@lucide/svelte/icons/x';
   import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
+  import Table2 from '@lucide/svelte/icons/table-2';
   import { ApiError } from '../api/client';
   import { operationUid } from '../api/operation';
   import type { SchemaResponse, JsonValue } from '../api/domain';
@@ -16,7 +17,7 @@
   let mappings = $state<ImportMapping[]>([]), selected = $state<number[]>([]), sheetIndex = $state(0);
   let file = $state<File | null>(null), delimiter = $state('comma'), uploadUid = $state(operationUid());
   let busy = $state(false), running = $state(false), keepRunning = $state(false), error = $state(''), status = $state(''), transferred = $state(0);
-  let result = $state<ImportRows>({ rows: [], total: 0, page: 1, limit: 20 }), rowState = $state('pending'), rowPage = $state(1), correction = $state<ImportRow | null>(null);
+  let result = $state<ImportRows | null>(null), rowsLoading = $state(false), rowState = $state('pending'), rowPage = $state(1), correction = $state<ImportRow | null>(null);
   let gone = false, retryTimer: ReturnType<typeof setTimeout> | undefined, dialog: HTMLDivElement;
   const fields = $derived(schema.fields.filter(field=>importWritable(field)&&(schema.viewer_access_level===0||field.config.access_scope!=='administrators')));
   const attachmentFields = $derived(importAttachmentFields(schema.fields));
@@ -27,10 +28,16 @@
   const columns = $derived([...new Set([...(mapping?.columns.map(c => c.column) || []), ...Object.keys(header?.cells || {}).map(Number)])].sort((a, b) => a - b));
   const percent = $derived(job?.total ? Math.floor(job.processed / job.total * 100) : 0);
   const canClose = $derived(!busy && !correction);
+  const resultFilter = (data: ImportJob) => data.failed ? 'failed' : data.imported ? 'imported' : 'pending';
   const message = (reason: unknown) => reason instanceof Error ? reason.message : 'Import could not continue.';
   onMount(() => { dialog.focus(); if (history) void loadHistory(); });
   onDestroy(() => { gone = true; keepRunning = false; clearTimeout(retryTimer); });
   function close() { if (!canClose) return; keepRunning = false; clearTimeout(retryTimer); onClose(); }
+  function viewModuleRecords() {
+    if (!canClose) return;
+    close();
+    void onChanged();
+  }
   async function loadHistory() { if (running) return; keepRunning = false; clearTimeout(retryTimer); busy = true; error = ''; try { const data = await importHistory(moduleUid, historyPage); if (!gone) { jobs = data.jobs; historyTotal = data.total; stage = 'history'; } } catch (e) { error = message(e); } finally { busy = false; } }
   async function readFile() {
     if (!file) return; if (file.size > 64 * 1024 * 1024) { error = 'Spreadsheet imports accept up to 64 MiB compressed. Split this workbook into smaller imports; Drive uploads are not affected.'; return; } busy = true; error = ''; transferred = 0; status = 'Transferring spreadsheet to EMX…';
@@ -47,14 +54,35 @@
     try { job = await configureImport(moduleUid, job.uid, mappings.filter(m => selected.includes(m.index)).map(m => ({ ...m, columns: m.columns.filter(c => c.key) }))); stage = 'review'; rowState = job.validation?.invalid ? 'issues' : 'pending'; rowPage = 1; await loadRows(); } catch (e) { error = message(e); } finally { busy = false; status = ''; }
   }
   let loadSequence = 0;
-  async function loadRows() { if (!job) return; const sequence = ++loadSequence; const data = await importRows(moduleUid, job.uid, rowState, rowPage); if (!gone && sequence === loadSequence) result = data; }
+  async function loadRows() {
+    if (!job) return;
+    const sequence = ++loadSequence;
+    const uid = job.uid, filter = rowState, page = rowPage;
+    rowsLoading = true;
+    result = null;
+    try {
+      let data = await importRows(moduleUid, uid, filter, page);
+      if (gone || sequence !== loadSequence) return;
+      const lastPage = Math.max(1, Math.ceil(data.total / data.limit));
+      if (page > lastPage) {
+        data = await importRows(moduleUid, uid, filter, lastPage);
+        if (gone || sequence !== loadSequence) return;
+        rowPage = lastPage;
+      }
+      result = data;
+    } finally {
+      if (!gone && sequence === loadSequence) rowsLoading = false;
+    }
+  }
   async function changeRows(state: string) { rowState = state; rowPage = 1; error = ''; try { await loadRows(); } catch (e) { error = message(e); } }
   async function openJob(data: ImportJob) {
-    busy = true; error = '';
+    busy = true; error = ''; status = '';
     try {
       data = await importJob(moduleUid, data.uid); if (gone) return;
       job = data; const saved = data.config.sheets; mappings = data.sheets.map(s => { const existing = saved?.find(m => m.index === s.index); return existing ? restoreImportMapping(s, existing) : guessMapping(s, fields); }); const first = data.sheets.find(s => !s.error && s.row_count > 0); selected = saved ? saved.map(m => m.index) : first ? [first.index] : []; sheetIndex = selected[0] || 0;
-      stage = data.state === 'draft' ? 'mapping' : data.processed ? 'results' : 'review'; rowState = data.failed ? 'failed' : data.validation?.invalid ? 'issues' : data.processed ? 'imported' : 'pending'; rowPage = 1;
+      stage = data.state === 'draft' ? 'mapping' : data.processed ? 'results' : 'review';
+      rowState = stage === 'results' ? resultFilter(data) : data.validation?.invalid ? 'issues' : 'pending';
+      rowPage = 1;
       if (stage !== 'mapping') await loadRows();
     } catch (e) { error = message(e); } finally { busy = false; }
   }
@@ -66,7 +94,7 @@
       if (gone) return;
       keepRunning = false; job = await importJob(moduleUid, job.uid);
       status = job.pending ? 'Paused. Saved rows are safe; resume here or from Import history.' : job.failed ? 'Completed with issues. Inspect and correct the skipped rows below.' : 'Import complete. Every selected data row was saved.';
-      rowState = job.failed ? 'failed' : 'imported'; rowPage = 1; await loadRows(); await onChanged();
+      rowState = resultFilter(job); rowPage = 1; await loadRows(); await onChanged();
     } catch (e) {
       if (gone) return; error = message(e); status = 'Connection or service interrupted. Confirming committed progress before retrying…';
       try { job = await importJob(moduleUid, job.uid); } catch { /* persisted progress is reconciled on reconnect */ }
@@ -77,7 +105,20 @@
   }
   function pause() { keepRunning = false; clearTimeout(retryTimer); status = 'Pausing after the current batch. Committed rows remain saved.'; }
   async function saveCorrection(values: Record<string, JsonValue>) { if (!job || !correction) throw Error('Select a failed row first.'); const saved = await correctImport(moduleUid, job.uid, correction, values); return getRecord(saved.record_uid, moduleUid); }
-  async function corrected() { correction = null; if (!job) return; job = await importJob(moduleUid, job.uid); status = job.pending ? 'Paused. Resume to process the remaining rows.' : job.failed ? 'Completed with issues. Inspect and correct the remaining skipped rows.' : 'Import complete. Every selected data row was saved.'; await loadRows(); await onChanged(); }
+  async function corrected() {
+    correction = null;
+    if (!job) return;
+    busy = true;
+    error = '';
+    try {
+      job = await importJob(moduleUid, job.uid);
+      status = job.pending ? 'Paused. Resume to process the remaining rows.' : job.failed ? 'Completed with issues. Inspect and correct the remaining skipped rows.' : 'Import complete. Every selected data row was saved.';
+      if (!job.failed) { rowState = resultFilter(job); rowPage = 1; }
+      await loadRows();
+      await onChanged();
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
+  }
   function downloadText(name: string, text: string) { const url = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   function template() { downloadText('mx-import-template.csv', fields.map(f => csvCell(`mx:${f.key}`)).join(',') + '\r\n' + fields.map(f => csvCell(f.label)).join(',') + '\r\n'); }
   async function exportFailed() {
@@ -121,18 +162,41 @@
         {#if !running && job.validation?.invalid}
           <section class="import-warning" role="alert" aria-label="Import validation problems">
             <strong>{stage === 'review' && noValidRows ? 'No rows can be imported yet' : !job.imported && !job.pending ? 'No records were saved' : 'Some rows need correction'}</strong>
-            <p>{job.validation.ready.toLocaleString()} ready to import · {job.validation.invalid.toLocaleString()} need attention. {stage === 'review' ? 'These are validation problems, not a storage or connection failure.' : 'These are the saved validation results from this import attempt.'}</p>
+            {#if stage === 'review'}<p>{job.validation.ready.toLocaleString()} ready to import · {job.validation.invalid.toLocaleString()} need attention</p>{/if}
             <ul>{#each job.validation.issues as issue}<li><strong>{issue.rows.toLocaleString()} {issue.rows === 1 ? 'row' : 'rows'}:</strong> {issue.message}</li>{/each}</ul>
-            <p>{job.imported ? 'Saved records are unchanged; correct the skipped rows individually below.' : 'No need to upload again: review the mapping and validate this same job using the current import rules. Revalidation replaces old errors without creating records.'}</p>
+            <p>{job.imported ? 'Use Correct and retry to fix individual rows.' : 'Review the mapping to correct validation errors before importing.'}</p>
           </section>
         {/if}
-        <p class="help">{stage === 'review' ? `${job.total.toLocaleString()} mapped data rows. Rows with invalid values will be skipped and kept in the results log. Unique values and current permissions are checked again when saving.` : status || 'Saved progress is kept by EMX. Resume pending rows or inspect skipped rows below.'}</p>
+        {#if stage === 'review'}
+          <p class="help">Invalid rows will be skipped and kept in the results log. EMX checks unique values and current permissions again when saving.</p>
+        {:else if status || job.pending}
+          <p class="help">{status || 'Resume the import to process the remaining rows.'}</p>
+        {/if}
         {#if stage !== 'review'}<progress max={job.total || 1} value={job.processed} aria-label="Import progress"></progress>{/if}
         <div class="counts" aria-live="polite">{#if stage === 'review' && job.validation}<strong>{job.total.toLocaleString()} rows checked · no records saved yet</strong><span>{job.validation.ready.toLocaleString()} ready to import</span><span>{job.validation.invalid.toLocaleString()} need attention</span>{:else}<strong>{percent}% · {job.processed.toLocaleString()} / {job.total.toLocaleString()} processed</strong><span>{job.imported.toLocaleString()} saved</span><span>{job.failed.toLocaleString()} need attention</span><span>{job.pending.toLocaleString()} pending</span>{/if}</div>
-        <div class="actions">{#if running || keepRunning}<button class="button" onclick={pause}>Pause import</button>{:else if job.pending}<button class="button primary" disabled={busy || noValidRows} onclick={start}>{job.processed ? 'Resume import' : 'Start import'}</button>{/if}{#if !job.imported}<button class="button" disabled={busy || running} onclick={reviewMapping}>{stage === 'review' ? 'Back to mapping' : 'Review mapping and revalidate'}</button>{/if}<button class="button" disabled={busy || running} onclick={loadHistory}>Import history</button>{#if job.failed}<button class="button" disabled={busy || running} onclick={exportFailed}>Download failed-row log</button>{/if}</div>
-        <div class="result-tabs" aria-label="Import result filters">{#each stage === 'review' ? ['issues','pending'] : ['failed','pending','imported'] as state}<button class="button" class:primary={rowState === state} disabled={busy || running} onclick={() => changeRows(state)}>{state === 'failed' || state === 'issues' ? 'Needs attention' : state === 'pending' ? 'Pending / preview' : 'Saved records'}</button>{/each}</div>
-        <section class="import-results" aria-label="Import row results">
+        <div class="actions">
+          {#if !job.imported}<button class="button" disabled={busy || running} onclick={reviewMapping}>{stage === 'review' ? 'Back to mapping' : 'Review mapping and revalidate'}</button>{/if}
+          <button class="button" disabled={busy || running} onclick={loadHistory}>Import history</button>
+          {#if job.failed}<button class="button" disabled={busy || running} onclick={exportFailed}>Download failed-row log</button>{/if}
+          {#if running || keepRunning}
+            <button class="button" onclick={pause}>Pause import</button>
+          {:else if job.pending}
+            <button class="button primary" disabled={busy || noValidRows} onclick={start}>{job.processed ? 'Resume import' : 'Start import'}</button>
+          {/if}
+          {#if job.imported > 0 && !running && !keepRunning}
+            <button class="button" class:primary={!job.pending} type="button" disabled={busy} onclick={viewModuleRecords}><Table2 size={16} aria-hidden="true"/> View module records</button>
+          {/if}
+        </div>
+        <div class="result-tabs" role="group" aria-label="Import result filters">
+          {#each stage === 'review' ? ['issues','pending'] : ['failed','pending','imported'] as state}
+            <button class="button" class:primary={rowState === state} aria-pressed={rowState === state} disabled={busy || running || rowsLoading} onclick={() => changeRows(state)}>{state === 'failed' || state === 'issues' ? 'Needs attention' : state === 'pending' ? 'Pending / preview' : 'Saved records'}</button>
+          {/each}
+        </div>
+        <section class="import-results" aria-label="Import row results" aria-busy={rowsLoading || running}>
           <div class="import-result-grid import-results-head" aria-hidden="true"><span>Source</span><span>Mapped values / issue</span><span>Action</span></div>
+          {#if running || rowsLoading}
+            <p class="import-results-empty" role="status">{running ? 'Saving rows…' : 'Loading rows…'}</p>
+          {:else if result}
           <ul class="import-result-list">
             {#each result.rows as row (`${row.sheet}:${row.row}`)}
               <li class="import-result-grid import-result-row" data-import-row={row.row}>
@@ -155,10 +219,17 @@
                   {:else}<small>{rowState === 'issues' ? 'Fix the mapping or field configuration, then validate again.' : 'Not saved yet'}</small>{/if}
                 </div>
               </li>
-            {:else}<li class="import-results-empty">No rows in this view.</li>{/each}
+            {:else}<li class="import-results-empty">{rowState === 'failed' || rowState === 'issues' ? 'No rows need attention.' : rowState === 'imported' ? 'No records saved yet.' : 'No rows pending.'}</li>{/each}
           </ul>
+          {/if}
         </section>
-        <div class="pagination"><span>{result.total.toLocaleString()} rows · Page {rowPage} of {Math.max(1,Math.ceil(result.total / result.limit))}</span><button class="button" disabled={rowPage <= 1 || running} onclick={async () => { rowPage--; try { await loadRows(); } catch (e) { error = message(e); } }}>Previous</button><button class="button" disabled={rowPage * result.limit >= result.total || running} onclick={async () => { rowPage++; try { await loadRows(); } catch (e) { error = message(e); } }}>Next</button></div>
+        {#if result && result.total > result.limit && !running}
+          <div class="pagination">
+            <span>{result.total.toLocaleString()} rows · Page {rowPage} of {Math.ceil(result.total / result.limit)}</span>
+            <button class="button" disabled={busy || rowPage <= 1} onclick={async () => { rowPage--; try { await loadRows(); } catch (e) { error = message(e); } }}>Previous</button>
+            <button class="button" disabled={busy || rowPage * result.limit >= result.total} onclick={async () => { rowPage++; try { await loadRows(); } catch (e) { error = message(e); } }}>Next</button>
+          </div>
+        {/if}
         <details><summary>Import log storage</summary><p class="help">EMX keeps source values so skipped rows can be inspected later. Remove this log when it is no longer needed; imported records remain.</p><button class="button danger" disabled={busy || running} onclick={forget}>Remove import log</button></details>
       {:else if stage === 'history'}
         <p class="help">Your imports for this module. Reopen a job to resume pending rows or correct skipped rows, including after an EMX restart.</p>
@@ -173,22 +244,27 @@
 <style>
   .import-backdrop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; grid-template-columns: minmax(0,1fr); padding: 24px; background: #0008; }
   .import-dialog { width: min(1100px,100%); min-width: 0; max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 20px 60px #0005; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--line); } h2 { font-size: 20px; margin: 0 0 4px; } h3 { font-size: 16px; margin: 0 0 12px; } header p { margin: 0; color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  header > div { min-width: 0; }
+  header > .button { flex: none; }
+  h2 { font-size: 1.25rem; margin: 0 0 4px; }
+  h3 { font-size: 1rem; margin: 0 0 12px; }
+  header p { margin: 0; color: var(--muted); overflow-wrap: anywhere; font-size: .8125rem; }
   .import-body { padding: 24px; overflow: auto; min-height: 0; min-width: 0; } .import-body > * + * { margin-top: 16px; }
-  label:not(.sheet-choice):not(.check) { display: grid; gap: 6px; font-size: 13px; } input:not([type=checkbox]),select { min-height: 38px; width: 100%; min-width: 0; } .import-intro { text-align: center; max-width: 650px; margin: 0 auto 24px; } .import-intro :global(svg) { margin-bottom: 12px; } .help,small { color: var(--muted); font-size: 12px; line-height: 1.6; } small { display: block; margin-top: 4px; overflow-wrap: anywhere; } .help { margin-bottom: 0; }
-  .actions,.counts,.result-tabs,.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .actions { justify-content: flex-end; } .counts { font-size: 13px; } .counts strong { margin-right: auto; } .pagination span { margin-right: auto; font-size: 12px; color: var(--muted); }
+  label:not(.sheet-choice):not(.check) { display: grid; gap: 6px; font-size: .8125rem; } input:not([type=checkbox]),select { min-height: 38px; width: 100%; min-width: 0; } .import-intro { text-align: center; max-width: 650px; margin: 0 auto 24px; } .import-intro :global(svg) { margin-bottom: 12px; } .help,small { color: var(--muted); font-size: .75rem; line-height: 1.6; } small { display: block; margin-top: 4px; overflow-wrap: anywhere; } .help { margin-bottom: 0; }
+  .actions,.counts,.result-tabs,.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .actions { justify-content: flex-end; } .counts { font-size: .8125rem; } .counts strong { margin-right: auto; } .pagination span { margin-right: auto; font-size: .75rem; color: var(--muted); }
   .sheets { display: flex; flex-wrap: wrap; gap: 8px; } .sheet-choice { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; } .sheet-choice button { text-align: left; padding: 6px; border: 0; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; } .sheet-choice button.active { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; } .row-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 376px; gap: 16px; }
   .import-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; } table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; } th,td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } th { color: var(--muted); font-size: 12px; background: var(--surface-2); } td:first-child { width: 28%; } .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; } progress { display: block; width: 100%; height: 12px; accent-color: var(--primary); } ul { margin: 0 0 8px; padding-left: 16px; } li + li { margin-top: 8px; } dl { display: grid; grid-template-columns: 35px 1fr; gap: 6px; margin: 12px 0; } .mapped-values { grid-template-columns: minmax(90px,1fr) minmax(0,2fr); } dt { color: var(--muted); } dd { margin: 0; white-space: pre-wrap; } .source-preview { max-height: 220px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; } details summary { cursor: pointer; font-size: 12px; }
   .history-list { display: grid; gap: 8px; } .history-list > button { display: block; width: 100%; padding: 14px; text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; } .notice { white-space: pre-wrap; }
-  .import-warning,.import-info{padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:13px;line-height:1.6;overflow-wrap:anywhere}.import-warning{border-left:3px solid #c58a24}.import-warning p,.import-info p{margin:8px 0 0}.import-warning ul{margin:8px 0 0}
-  .import-results{border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px;line-height:1.6;min-width:0}
+  .import-warning,.import-info{padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:.8125rem;line-height:1.6;overflow-wrap:anywhere}.import-warning{border-left:3px solid #c58a24}.import-warning p,.import-info p{margin:8px 0 0}.import-warning ul{margin:8px 0 0}
+  .import-results{border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:.8125rem;line-height:1.6;min-width:0}
   .import-result-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr) 9rem;gap:16px;align-items:start;padding:12px}
   .import-result-grid>div{min-width:0;white-space:normal;overflow-wrap:anywhere}
-  .import-results-head{background:var(--surface-2);color:var(--muted);font-size:12px;font-weight:600}
+  .import-results-head{background:var(--surface-2);color:var(--muted);font-size:.75rem;font-weight:600}
   .import-result-list{margin:0;padding:0;list-style:none}.import-result-list>.import-result-row{margin:0;border-top:1px solid var(--line)}
   .import-row-errors{margin:0 0 8px;padding-left:16px;white-space:normal;overflow-wrap:anywhere}
   .import-row-action{display:flex;justify-content:flex-end}.import-row-action .button{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
-  .import-results-empty{padding:16px}.import-row-issues details,.import-row-issues summary,.import-row-issues dt,.import-row-issues dd{min-width:0;overflow-wrap:anywhere;white-space:normal}
+  .import-results-empty{margin:0;padding:16px;color:var(--muted)}.import-row-issues details,.import-row-issues summary,.import-row-issues dt,.import-row-issues dd{min-width:0;overflow-wrap:anywhere;white-space:normal}
   @media(max-width:700px){.import-results-head{display:none}.import-result-row{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}.import-row-source{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}.import-row-source small{margin:0}.import-row-action{justify-content:flex-start}.import-row-action .button{min-height:38px}.mapped-values{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}}
   @media(max-width:700px) { .import-backdrop { padding: 8px; } .import-dialog { max-height: calc(100dvh - 16px); } header,.import-body { padding: 16px; } .import-table table { min-width: 680px; } .actions .button { flex: 1; } }
 </style>
