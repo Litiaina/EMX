@@ -65,7 +65,40 @@ pub(crate) struct PlanImage {
 pub(crate) struct PlanArea {
     pub location_uid: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
     pub points: Vec<[u16; 2]>,
+}
+impl PlanArea {
+    pub(crate) fn group_name(&self) -> String {
+        if !self.group.is_empty() {
+            return self.group.clone();
+        }
+        let label = self.label.trim();
+        let mut words = label
+            .split(|ch: char| ch.is_whitespace() || ch == ',')
+            .filter(|word| !word.is_empty());
+        if words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("block"))
+            && let Some(code) = words.next()
+            && !code.is_empty()
+            && code.len() <= 12
+            && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        {
+            return format!("Block {}", code.to_ascii_uppercase());
+        }
+        if let Some((prefix, number)) = label.split_once('-')
+            && !prefix.is_empty()
+            && prefix.len() <= 4
+            && prefix.bytes().all(|byte| byte.is_ascii_alphabetic())
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return format!("Block {}", prefix.to_ascii_uppercase());
+        }
+        "Ungrouped".into()
+    }
 }
 impl Plan {
     fn validate(&self) -> bool {
@@ -96,6 +129,7 @@ impl Plan {
                 uuid::Uuid::parse_str(&area.location_uid).is_ok()
                     && locations.insert(&area.location_uid)
                     && text(&area.label, 80)
+                    && (area.group.is_empty() || text(&area.group, 80))
                     && (3..=32).contains(&area.points.len())
                     && area.points.iter().all(|p| p[0] <= 10_000 && p[1] <= 10_000)
                     && area.points.iter().collect::<BTreeSet<_>>().len() == area.points.len()

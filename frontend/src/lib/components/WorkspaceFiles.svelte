@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { tabPanel } from '../util/tabIndicator';
   import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, CircleHelp, Database, ExternalLink, Eye, File, FileSpreadsheet, FileText, Film, Folder, HardDrive, Home, Image, Info, LayoutGrid, List, MessageSquare, MoreHorizontal, Music, Pencil, RefreshCw, Search, Send, SlidersHorizontal, X } from '@lucide/svelte';
   import { browseFiles, recentBrowserFiles, renameBrowserAttachment, fileBrowserAccess, browserFileTicket, loadBrowserFilePreview, fileSourceLink, type BrowserFile, type BrowserFileKind, type BrowserEntry, type BrowserAccess } from '../api/fileBrowser';
   import FilePreview from './FilePreview.svelte';
@@ -407,7 +408,8 @@
       </section>
     {/if}
 
-    <section class="file-library" aria-labelledby="file-library-title">
+    <section class="file-library" aria-labelledby="file-library-title"
+      use:tabPanel={{index:0,key:location.prefix,childSelector:':scope > .files-table'}}>
       <div class="library-heading">
         <h2 id="file-library-title">{locationName}</h2>
         <span>{access.scope === 'own' ? 'Your files' : 'Files you can access'}</span>
@@ -599,7 +601,7 @@
       <button class="tool" disabled={transfer} onclick={() => void download([entry.file.id])}><ArrowDownToLine size={16}/> Download file</button>
       <button class="tool" type="button" onclick={() => { sendingFile = entry.file; closeMenu(true); }}><Send size={16}/> Send file</button>
       {#if canArchive}<button class="tool" disabled={transfer || archiveTooLarge} onclick={() => void download(selectedFiles.map(file => file.id), true)}><Archive size={16}/> Export selected ZIP</button>{/if}
-      {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => { closeMenu(true); renaming = entry.file; }}><Pencil size={16}/> Rename</button>{/if}
+      {#if entry.file.rename_revision}<button class="tool" type="button" onclick={() => { renaming = entry.file; closeMenu(true); }}><Pencil size={16}/> Rename</button>{/if}
       {@const source = fileSourceLink(entry.file)}
       {#if source}<a class="tool" href={source} onclick={() => closeMenu()}><ExternalLink size={16}/> Open source</a>{/if}
     {/if}

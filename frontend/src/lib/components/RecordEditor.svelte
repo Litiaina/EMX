@@ -49,6 +49,7 @@
   import type {RecordSection} from '../api/moduleViews';
   import {orderedRecordFields,sectionHeading} from '../util/moduleViews';
   import {focusDialog} from '../util/focusDialog';
+  import {visibleRecordAttachments} from '../util/recordAttachments';
 
   let { schema, moduleUid = '', record, canWrite, canDelete, canAttachments = true, allowEdit = false, liveMessage = null, focusAttachments = false, focusReplyUid = '', previewOnly = false, recordLabel = 'Record', initialChanges = null, submitCreate, draftScope = '', recordSections=[], formTitle, formDescription, onEdit = () => undefined, onClose, onSaved }:
     { schema: SchemaResponse; moduleUid?: string; record: MxRecord | null; canWrite: boolean; canDelete: boolean; canAttachments?: boolean; allowEdit?: boolean; liveMessage?: LiveMessage | null; focusAttachments?: boolean; focusReplyUid?:string; previewOnly?:boolean; recordLabel?: string; initialChanges?:Record<string,JsonValue>|null; submitCreate?: (values: Record<string, JsonValue>) => Promise<MxRecord>; draftScope?: string; recordSections?:RecordSection[]; formTitle?:string; formDescription?:string; onEdit?: () => void; onClose: () => void; onSaved: (uid?:string) => Promise<void> } = $props();
@@ -79,6 +80,7 @@
   let renaming = $state<{ file: FileAttachment; revision: number } | null>(null);
   let previewOpen = $state(false);
   let previewKey = $state('');
+  let previewOpener: HTMLElement | null = null;
   let persisted = $state<MxRecord | null>(null);
   let conflicts = $state<FieldConflict[]>([]);
   let liveNotice = $state('');
@@ -104,15 +106,6 @@
   let focusedAttachments = false;
   const current = $derived(persisted || record);
   $effect(()=>{if(focusReplyUid)discussionOpen=true;});
-  const attachmentCount = $derived(current?.attached_files.length || 0);
-  const previewEntries = $derived.by(() => {
-    const entries: PreviewEntry[] = [];
-    for (const file of current?.attached_files || []) entries.push({ key: `stored:${file.uid}`, name: file.file_name, mimeType: file.mime_type || 'application/octet-stream', detail: `${file.attachment_field_label || 'Attachment'} · ${file.mime_type || 'application/octet-stream'} · ${bytes(file.size)}`, storedUid: file.uid });
-    for (const files of Object.values(pending)) for (const file of files) entries.push({ key: `pending:${fileKey(file)}`, name: file.name, mimeType: file.type || 'application/octet-stream', detail: `Queued · ${file.type || 'application/octet-stream'} · ${bytes(file.size)}`, pendingFile: file });
-    return entries;
-  });
-  const previewIndex = $derived(Math.max(0, previewEntries.findIndex((item) => item.key === previewKey)));
-  const activePreview = $derived(previewEntries[previewIndex] || null);
   let officePreviewNotice = $state('');
   let attachmentMaxBytes = $state<number | null>(null);
   let attachmentProblem = $state('');
@@ -216,6 +209,19 @@
   const fields = $derived(orderedRecordFields(schema.fields.filter((field) => field.active && !current?.restricted_fields?.includes(field.key) && (schema.viewer_access_level===0||field.config.access_scope!=='administrators') && (canAttachments || field.field_type !== 'attachments')).sort((a, b) => a.position - b.position),recordSections));
   const photoField=$derived(fields.find(isRecordPhotoField));
   const states=$derived(Object.fromEntries(fields.map(field=>[field.key,fieldState(field,values)])));
+  const visibleFiles = $derived(visibleRecordAttachments(current, fields, canAttachments, canWrite ? values : current?.values));
+  const attachmentCount = $derived(visibleFiles.length);
+  const previewEntries = $derived.by(() => {
+    const entries: PreviewEntry[] = [];
+    for (const file of visibleFiles) entries.push({ key: `stored:${file.uid}`, name: file.file_name, mimeType: file.mime_type || 'application/octet-stream', detail: `${file.attachment_field_label || 'Attachment'} · ${bytes(file.size)}`, storedUid: file.uid });
+    for (const field of fields) {
+      if (!canAttachments || field.field_type !== 'attachments' || !states[field.key]?.visible) continue;
+      for (const file of pending[field.uid] || []) entries.push({ key: `pending:${fileKey(file)}`, name: file.name, mimeType: file.type || 'application/octet-stream', detail: `Queued · ${bytes(file.size)}`, pendingFile: file });
+    }
+    return entries;
+  });
+  const previewIndex = $derived(previewEntries.findIndex((item) => item.key === previewKey));
+  const activePreview = $derived(previewEntries[previewIndex] || null);
   const unassignedFiles = $derived(current?.attached_files.filter((file) => !file.attachment_field_uid) || []);
 
   function fieldValue(field: FieldDefinition): string | number | boolean {
@@ -665,25 +671,31 @@
   }
 
   function showPreview(uid: string) {
-    const file = current?.attached_files.find(file => file.uid === uid);
+    if (!visibleFiles.some(file => file.uid === uid)) return;
     officePreviewNotice = '';
-    if (current && file && officeExtension(file.file_name)) {
-      if (openRecordOffice(current.uid, uid, moduleUid)) return;
-      officePreviewNotice = 'The browser blocked the viewer tab. Allow popups for EMX, or download the original.';
-    }
+    previewOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     previewKey = `stored:${uid}`; previewOpen = true;
   }
-  function showPending(file: File) { previewKey = `pending:${fileKey(file)}`; previewOpen = true; }
-  function closePreview() { previewOpen = false; previewKey = ''; officePreviewNotice = ''; }
+  function showPending(file: File) {
+    previewOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previewKey = `pending:${fileKey(file)}`; previewOpen = true;
+  }
+  function closePreview() {
+    previewOpen = false; previewKey = ''; officePreviewNotice = '';
+    const opener = previewOpener;
+    previewOpener = null;
+    void tick().then(() => { if (opener?.isConnected && !opener.closest('[inert]')) opener.focus(); });
+  }
+  $effect(() => { if (previewOpen && !activePreview) closePreview(); });
   function navigatePreview(index: number) {
     officePreviewNotice = '';
     const entry = previewEntries[index];
     if (entry) previewKey = entry.key;
   }
-  async function loadPreview(entry: PreviewEntry) {
+  async function loadPreview(entry: PreviewEntry, signal?: AbortSignal) {
     if (entry.pendingFile) return { blob: entry.pendingFile, fileName: entry.name, mimeType: entry.pendingFile.type || 'application/octet-stream' };
     if (!current || !entry.storedUid) throw new Error('This attachment is no longer available.');
-    const result = await previewAttachment(current.uid, entry.storedUid, entry.name, entry.mimeType);
+    const result = await previewAttachment(current.uid, entry.storedUid, entry.name, entry.mimeType, signal);
     return { blob: result.blob, url: result.url, fileName: result.fileName || entry.name, mimeType: result.mimeType };
   }
   function launchOfficePreview(entry: PreviewEntry) {
@@ -845,7 +857,7 @@
   <SendRecordDialog file={{name: sendingFile.file_name, href: fileLinkHash(`record:${sendingFile.uid}`)}} onClose={() => sendingFile = null}/>
 {:else if sendOpen && current}<SendRecordDialog recordUid={current.uid} recordLabel={recordIdentity(current)} hasUnsavedChanges={fields.some(field=>isDirty(field.key)) || Object.values(pending).some(files=>files.length>0)} onClose={() => sendOpen = false}/>{/if}
 {#if previewOpen && activePreview}
-  {#key activePreview.key}<FilePreview fileName={activePreview.name} fileReference={activePreview.storedUid ? `record:${activePreview.storedUid}` : undefined} load={() => loadPreview(activePreview)} onDownloadOriginal={() => downloadPreviewOriginal(activePreview)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(activePreview.name) ? {open:activePreview.storedUid && officeExtension(activePreview.name)?()=>launchOfficePreview(activePreview):undefined,download:()=>void downloadPreviewOriginal(activePreview).catch(reason=>officePreviewNotice=reason instanceof Error?reason.message:String(reason)),description:officePreviewNotice || (activePreview.pendingFile?'This document is not uploaded yet. Save the record, then open its attachment in EMX Office. You can download the queued file now.':officeExtension(activePreview.name)?'View the original attachment read-only in a new tab. No changes are made to the record.':'This Office format cannot be opened safely in the browser. Download the original to open locally.')} : undefined} navigationItems={previewEntries} activeIndex={previewIndex} onNavigate={navigatePreview} onClose={closePreview} />{/key}
+  <FilePreview fileKey={activePreview.key} fileName={activePreview.name} fileReference={activePreview.storedUid ? `record:${activePreview.storedUid}` : undefined} load={signal => loadPreview(activePreview, signal)} onDownloadOriginal={() => downloadPreviewOriginal(activePreview)} officeActions={/\.(docx?|docm|xlsx?|xlsm|pptx?|pptm|odt|ods|odp|rtf)$/i.test(activePreview.name) ? {open:activePreview.storedUid && officeExtension(activePreview.name)?()=>launchOfficePreview(activePreview):undefined,download:()=>void downloadPreviewOriginal(activePreview).catch(reason=>officePreviewNotice=reason instanceof Error?reason.message:String(reason)),description:officePreviewNotice || (activePreview.pendingFile?'This document is not uploaded yet. Save the record, then open its attachment in EMX Office. You can download the queued file now.':officeExtension(activePreview.name)?'View the original attachment read-only in a new tab. No changes are made to the record.':'This Office format cannot be opened safely in the browser. Download the original to open locally.')} : undefined} navigationItems={previewEntries} activeIndex={previewIndex} onNavigate={navigatePreview} onClose={closePreview} />
 {/if}
 
 {#if historyOpen}

@@ -805,7 +805,7 @@
   <main class="main-stage" inert={mobileNavigationOpen} use:tabPanel={{
     index: viewOrder.indexOf(view),
     key: view === 'records' ? `records:${selectedModuleUid}` : view,
-    childSelector: ':scope > :is(.workspace-page,.module-workspace,.account-page,.module-access-empty,.drive,.files-workspace)'
+    childSelector: ':scope > :is(.workspace-page,.search-page,.module-workspace,.account-page,.module-access-empty,.drive,.files-workspace)'
   }}>
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={() => { location.hash = 'admin?section=updates'; }} />

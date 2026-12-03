@@ -82,9 +82,9 @@ export const tabPanel: Action<HTMLElement, TabPosition> = (container, position) 
         // Wide panels reach the edge of the viewport even on desktop.
         // Keep movement on the scroll axis to avoid a transient scrollbar.
         animation = panel.animate([
-          { transform: `translateY(${direction * 8}px)`, opacity: .72 },
+          { transform: `translateY(${direction * 4}px)`, opacity: .83 },
           { transform: 'none', opacity: 1 }
-        ], { duration: 240, easing: 'cubic-bezier(.22,.75,.24,1)' });
+        ], { duration: 180, easing: 'cubic-bezier(.22,.75,.24,1)' });
       });
     },
     destroy() {

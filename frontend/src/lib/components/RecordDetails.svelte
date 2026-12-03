@@ -4,12 +4,16 @@
   import Download from '@lucide/svelte/icons/download';
   import FileText from '@lucide/svelte/icons/file-text';
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { FieldDefinition, FileAttachment, ModuleReadingMap, MxRecord } from '../api/domain';
   import type { RecordSection } from '../api/moduleViews';
   import { download } from '../api/workspace';
   import { fieldState } from '../util/formRules';
   import { recordFieldText } from '../util/moduleViews';
   import { columnPresentation, columnTone, fieldIsBold, moduleReadingContext, optionTone } from '../util/readingPreferences';
+  import FileSearchField from './FileSearchField.svelte';
+  import { attachmentSearchTerms, matchesAttachmentName, visibleRecordAttachments } from '../util/recordAttachments';
 
   let { record, fields, moduleUid, sections = [], canAttachments, onPreview }:
     { record: MxRecord; fields: FieldDefinition[]; moduleUid: string; sections?: RecordSection[];
@@ -19,8 +23,15 @@
   const permitted = $derived(fields.filter(field => field.active && !record.restricted_fields?.includes(field.key) && fieldState(field, record.values).visible));
   const details = $derived(permitted.filter(field => field.field_type !== 'attachments'));
   const attachments = $derived(permitted.filter(field => field.field_type === 'attachments'));
-  const files = $derived(canAttachments ? record.attached_files.filter(file =>
-    !file.attachment_field_uid || attachments.some(field => field.uid === file.attachment_field_uid)) : []);
+  const files = $derived(visibleRecordAttachments(record, fields, canAttachments));
+  const batchSize = 12;
+  let search = $state('');
+  let page = $state(0);
+  const terms = $derived(attachmentSearchTerms(search));
+  const matches = $derived(files.filter(file => matchesAttachmentName(file.file_name, terms)));
+  const first = $derived(Math.min(page, Math.max(0, Math.ceil(matches.length / batchSize) - 1)) * batchSize);
+  const shownFiles = $derived(matches.slice(first, first + batchSize));
+  $effect.pre(() => { search; record.uid; page = 0; });
   const groups = $derived.by(() => {
     const remaining = new Map(details.map(field => [field.key,field]));
     const configured = sections.map(section => ({
@@ -78,9 +89,12 @@
   {#if canAttachments && (attachments.length || files.length)}
     <section class="detail-section attachment-section" aria-label="Attachments">
       <h3><Paperclip size={16} aria-hidden="true"/> Attachments <span class="file-count">{files.length}</span></h3>
+      {#if files.length > 1}
+        <div class="attachment-search"><FileSearchField label="Search record attachments" placeholder="Search attachments" bind:value={search} /></div>
+      {/if}
       {#if files.length}
-        <ul>
-          {#each files as file (file.uid)}
+        <ul aria-label="Matching attachments">
+          {#each shownFiles as file (file.uid)}
             <li>
               <span class="file-icon"><FileText size={18} aria-hidden="true"/></span>
               <div class="file-description">
@@ -91,6 +105,16 @@
             </li>
           {/each}
         </ul>
+        {#if !matches.length}<p class="empty-details" role="status">No attachments match your search.</p>
+        {:else if matches.length > batchSize || terms.length}
+          <div class="attachment-pages">
+            <output>{first + 1}–{first + shownFiles.length} of {matches.length}{terms.length ? ' matching' : ''}</output>
+            {#if matches.length > batchSize}
+              <button class="icon-button" type="button" title="Earlier attachments" aria-label="Earlier attachments" disabled={!first} onclick={() => page = first / batchSize - 1}><ChevronLeft size={17}/></button>
+              <button class="icon-button" type="button" title="More attachments" aria-label="More attachments" disabled={first + batchSize >= matches.length} onclick={() => page = first / batchSize + 1}><ChevronRight size={17}/></button>
+            {/if}
+          </div>
+        {/if}
       {:else}<p class="empty-details">No attachments on this record.</p>{/if}
       {#if downloadError}<p class="notice error" role="alert">{downloadError}</p>{/if}
     </section>
@@ -112,6 +136,9 @@
   dd .column-value{max-inline-size:100%;white-space:inherit;overflow-wrap:anywhere}
   .bold{font-weight:750}
   .file-count{color:var(--muted);font-variant-numeric:tabular-nums;font-weight:500}
+  .attachment-search{width:min(100%,26rem);padding:.65rem 1rem}
+  .attachment-pages{display:flex;align-items:center;gap:.25rem;padding:.4rem 1rem;border-top:1px solid var(--line);font-size:.82em;color:var(--muted)}
+  .attachment-pages output{margin-inline-end:auto}
   ul{list-style:none;padding:0;margin:0}
   li{display:flex;align-items:center;gap:.7rem;padding:.65rem 1rem;min-width:0}
   li+li{border-top:1px solid var(--line)}

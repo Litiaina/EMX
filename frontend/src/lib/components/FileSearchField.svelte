@@ -8,14 +8,14 @@
     placeholder?: string;
     submitLabel?: string;
     maxLength?: number;
-    onSearch: () => void;
+    onSearch?: () => void;
   } = $props();
 </script>
 
-<form class="file-search" onsubmit={event => { event.preventDefault(); onSearch(); }}>
+<form class="file-search" class:live-search={!onSearch} onsubmit={event => { event.preventDefault(); onSearch?.(); }}>
   <Search size={16} aria-hidden="true"/>
   <input type="search" aria-label={label} {placeholder} maxlength={maxLength} bind:value autocomplete="off"/>
-  <button type="submit" aria-label={submitLabel} title={submitLabel}><ArrowRight size={16} aria-hidden="true"/></button>
+  {#if onSearch}<button type="submit" aria-label={submitLabel} title={submitLabel}><ArrowRight size={16} aria-hidden="true"/></button>{/if}
 </form>
 
 <style>
@@ -26,6 +26,7 @@
     border-radius: var(--control-radius);
   }
   .file-search:has(input:focus) { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .file-search.live-search { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: .65rem; }
   .file-search input {
     display: block; min-width: 0; width: 100%; padding: .45rem 0; font: inherit; font-size: .86rem;
     color: var(--text); background: transparent; border: 0; border-radius: 0;

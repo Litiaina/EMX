@@ -104,6 +104,12 @@ try {
   const timingViews=['Primary records','Other records'].map((name,index)=>({id:`records-${index}`,name,
    kind:'records',title_field:'subject',fields:['subject'],summary_fields:[],description:''}));
   let checkModuleLoading=false;
+  let attachmentFixture=false;
+  const attachmentName = number => `Sample attachment ${String(number).padStart(3,'0')}.png`;
+  const attachmentFiles = Array.from({length:101},(_,index)=>({
+   uid:`attachment-${index+1}`,file_name:attachmentName(index+1),size:1200,mime_type:'image/png',
+   attachment_field_uid:index===100?'hidden-attachments':'timing-attachments',attachment_field_label:'Supporting files'
+  }));
   let pauseModules;
   let failModuleList = false;
   let fileLinkDenied = false;
@@ -118,7 +124,8 @@ try {
    if(url.pathname==='/mx/v1/files/access')body={can_browse:enabled,can_export:enabled,scope,revision};
    else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:accessLevel,access_name:accessLevel===0?'Administrator':'Editor',totp_enabled:false};
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
-   else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
+   else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{},
+    module_reading:attachmentFixture?{[timingModule.uid]:{bold_fields:[],layout:'form'}}:{}},revision:1};
    else if(url.pathname==='/mx/v1/modules'){
     if (pauseModules) await pauseModules;
     if (failModuleList) { status=400; body={error:'Module list unavailable'}; }
@@ -128,9 +135,16 @@ try {
    else if(url.pathname===`${timingPath}/schema`)body={revision:1,viewer_access_level:0,system_fields:[],fields:[{
     uid:'field-subject',key:'subject',label:'Subject',field_type:'text',required:false,unique_value:false,
     searchable:true,sortable:true,table_visible:true,table_priority:0,position:0,active:true,config:{},
-   }]};
+   },...(attachmentFixture?[{
+    uid:'timing-attachments',key:'files',label:'Supporting files',field_type:'attachments',active:true,config:{},
+   }]:[])]};
    else if(url.pathname===`${timingPath}/records`)body={data:[{uid:'timed-record',revision:1,
-    values:{subject:'Module record loaded'},attached_files:[]}],page:1,total_pages:1,total:1};
+    values:{subject:'Module record loaded'},attached_files:attachmentFixture?attachmentFiles:[]}],page:1,total_pages:1,total:1};
+   else if(url.pathname.match(/^\/mx\/v1\/records\/timed-record\/attachments\/attachment-\d+\/preview-ticket$/)){
+    const number=Number(url.pathname.match(/attachment-(\d+)/)[1]);
+    assert.ok(number<=100,'Restricted attachments must never be requested');
+    body={url:`/mx/v1/files/media/${imageTicket}?preview=true`,file_name:attachmentName(number),mime_type:'image/png'};
+   }
    else if(url.pathname===`${timingPath}/workflow`)body={revision:0,definition:{enabled:false}};
    else if(url.pathname===`${timingPath}/books`)body={revision:0,can_operate:false,can_configure:false};
    else if(url.pathname==='/mx/v1/modules/module-fixture/records/record-fixture/discussion')body={
@@ -685,6 +699,56 @@ try {
    assert.match(await page.locator('.updates-heading').innerText(),/Installed version 1\.0\.0/);
    await page.goBack();
    await page.getByText('Backups are managed by the deployment operator').waitFor();
+   attachmentFixture=true;
+   await page.goto(base+'/__origin-workspace-review?fixture=attachments#module/timing-fixture');
+   const attachments=page.getByRole('region',{name:'Attachments',exact:true});
+   const attachmentSearch=attachments.getByRole('searchbox',{name:'Search record attachments',exact:true});
+   await attachmentSearch.waitFor();
+   const pages=attachments.getByRole('list',{name:'Matching attachments'});
+   assert.equal(await pages.getByRole('listitem').count(),12);
+   await attachments.getByRole('button',{name:'More attachments',exact:true}).click();
+   await pages.getByRole('button',{name:`Preview ${attachmentName(13)}`,exact:true}).waitFor();
+   await attachmentSearch.fill('100 SAMPLE');
+   const lastAttachment = pages.getByRole('button',{name:`Preview ${attachmentName(100)}`,exact:true});
+   await lastAttachment.click();
+   const previewDialog=page.getByRole('dialog',{name:attachmentName(100),exact:true});
+   await previewDialog.getByRole('img').waitFor();
+   assert.ok(await previewDialog.getByRole('button',{name:'Next attachment',exact:true}).isDisabled());
+   await previewDialog.getByRole('button',{name:'Browse attachments',exact:true}).click();
+   const picker=page.getByRole('complementary',{name:'Record attachments',exact:true});
+   const pickerSearch=picker.getByRole('searchbox',{name:'Search attachments in preview'});
+   await pickerSearch.fill('101');
+   await picker.getByText('No attachments match.').waitFor();
+   await pickerSearch.fill('077');
+   await picker.getByRole('button',{name:/Sample attachment 077/}).click();
+   const selection=page.getByRole('dialog',{name:attachmentName(77),exact:true});
+   await selection.getByRole('img').waitFor();
+   assert.equal(await pickerSearch.inputValue(),'077','The preview search survives switching attachments');
+   await selection.getByRole('button',{name:'Next attachment',exact:true}).click();
+   const nextPreview=page.getByRole('dialog',{name:attachmentName(78),exact:true});
+   await nextPreview.getByRole('img').waitFor();
+   assert.equal(await pickerSearch.inputValue(),'077');
+   await page.keyboard.press('Escape');
+   await picker.waitFor({state:'hidden'});
+   await page.keyboard.press('Escape');
+   await nextPreview.waitFor({state:'hidden'});
+   assert.ok(await lastAttachment.evaluate(node=>node===document.activeElement),'Closing the preview restores focus to the file that opened it');
+   await page.emulateMedia({reducedMotion:'reduce'});
+   await page.setViewportSize({width:390,height:740});
+   await lastAttachment.click();
+   const phonePreview=page.getByRole('dialog',{name:attachmentName(100),exact:true});
+   await phonePreview.getByRole('button',{name:'Browse attachments',exact:true}).click();
+   await pickerSearch.fill('005');
+   await picker.getByRole('button',{name:/Sample attachment 005/}).click();
+   const phoneSelection=page.getByRole('dialog',{name:attachmentName(5),exact:true});
+   await phoneSelection.getByRole('img').waitFor();
+   assert.equal(await picker.count(),0,'Choosing a file returns the mobile viewport to the preview');
+   assert.ok(await phoneSelection.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+   assert.ok(await phoneSelection.locator('.preview-content').evaluate(node=>parseFloat(getComputedStyle(node).animationDuration)<0.01));
+   await phoneSelection.getByRole('button',{name:'Close preview',exact:true}).click();
+   attachmentFixture=false;
+   await page.emulateMedia({reducedMotion:'no-preference'});
+   await page.setViewportSize({width:1440,height:950});
    checkModuleLoading=false;
    accessLevel=2;
    const policyRequests=requests.filter(request=>request.path==='/mx/v1/files/policy').length;

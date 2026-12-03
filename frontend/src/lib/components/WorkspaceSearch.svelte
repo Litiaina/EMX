@@ -151,7 +151,7 @@
   });
 </script>
 
-<section class:landing={!query} class="search-page" aria-labelledby="workspace-search-title">
+<section class:landing={!query} class="search-page workspace-enter" aria-labelledby="workspace-search-title">
   <header>
     <h1 id="workspace-search-title">Search workspace</h1>
     {#if !query}<p>Find modules, records, files, and messages across EMX.</p>{/if}

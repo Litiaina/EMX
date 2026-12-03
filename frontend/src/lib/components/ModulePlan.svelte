@@ -1,6 +1,6 @@
 <script lang="ts">
   import {ApiError} from '../api/client';
-  import {loadPlanImage,searchPlan,type ModuleView,type PlanMatch,type PlanMatches} from '../api/moduleViews';
+  import {loadPlanImage,searchPlan,type ModuleView,type PlanMatch,type PlanMatches,type PlanSummary} from '../api/moduleViews';
   import {recordFieldText} from '../util/moduleViews';
   import {optionLabel} from '../util/formRules';
   import {optionTone} from '../util/readingPreferences';
@@ -34,6 +34,7 @@
   const highlights=$derived(new Set([...namedAreas.map(area=>area.location_uid),...(result?.items.map(item=>item.area_uid)||[])]));
   const visibleImage=$derived(imageOverride||image);
   const selectedTitle=$derived(areaNames.get(areaFilter)||'Search results');
+  const overviewMode=$derived(!areaFilter&&!query.trim());
 
   $effect(()=>{
     const module=moduleUid,id=view.id,version=plan?.image?.version_uid;
@@ -53,13 +54,13 @@
   $effect(()=>{
     const params={module:moduleUid,id:view.id,q:query.trim(),area:areaFilter};
     plan;revision;searchAgain;
-    if(preview||(!params.q&&!params.area)){result=null;searching=false;searchError='';changed=false;currentScope='';return;}
+    if(preview||!plan){result=null;searching=false;searchError='';changed=false;currentScope='';return;}
     const scope=JSON.stringify(params);
     if(scope!==currentScope){result=null;changed=false;currentScope=scope;}
     const request=new AbortController();
     currentSearch=request;
     searchError='';searching=true;
-    const timer=window.setTimeout(()=>void perform(params,null,request),params.area?60:180);
+    const timer=window.setTimeout(()=>void perform(params,null,request),params.q?180:0);
     return()=>{window.clearTimeout(timer);request.abort();currentSearch?.abort();};
   });
 
@@ -67,7 +68,8 @@
     try{
       const value=await searchPlan(params.module,params.id,params.q,params.area,next,request.signal);
       if(request.signal.aborted)return;
-      if(!next&&result&&JSON.stringify(result.summary)!==JSON.stringify(value.summary))changed=true;
+      if(!next&&result&&(JSON.stringify(result.summary)!==JSON.stringify(value.summary) ||
+        JSON.stringify(result.overview)!==JSON.stringify(value.overview)))changed=true;
       result=next&&result?{...value,items:[...result.items,...value.items]}:value;
       if(!next)selected=params.area||(value.items.some(item=>item.area_uid===selected)?selected:'')
         || value.items[0]?.area_uid || namedAreas[0]?.location_uid || '';
@@ -96,6 +98,16 @@
     return result?.status_field&&status?optionTone(result.status_field,status):undefined;
   }
 </script>
+
+{#snippet counts(summary:PlanSummary, label:string)}
+  <dl class="area-summary" aria-label={label}>
+    <div><dt>{query.trim()?'Matching records':'Linked records'}</dt><dd>{summary.total.toLocaleString()}</dd></div>
+    {#if plan?.active_statuses?.length}<div><dt>Active records</dt><dd>{summary.active.toLocaleString()}</dd></div>{/if}
+    {#each summary.counts as entry (entry.status)}
+      <div><dt><span class="column-value column-badge" data-tone={statusTone(entry.status)}>{statusText(entry.status)}</span></dt><dd>{entry.count.toLocaleString()}</dd></div>
+    {/each}
+  </dl>
+{/snippet}
 
 <section class="layout-view" aria-label={view.name}>
   {#if !preview}
@@ -126,23 +138,48 @@
   {#if !preview}
     <section class="plan-inspector" aria-label="Records on the plan" aria-busy={searching}>
       <header>
-        <div><h2>{areaFilter||query.trim()?selectedTitle:'Area details'}</h2>
+        <div><h2>{overviewMode?'All areas':selectedTitle}</h2>
           {#if changed}<small role="status">Counts updated</small>{/if}
         </div>
         {#if areaFilter}<button class="button small" type="button" onclick={()=>choose('')}>Clear area</button>{/if}
       </header>
       {#if searchError}<p class="notice error" role="alert">{searchError} <button class="button small" type="button" onclick={()=>searchAgain++}>Retry</button></p>{/if}
       {#if result}
-        <dl class="area-summary" aria-label="Area counts" aria-live="polite" aria-atomic="true">
-          <div><dt>{query.trim()?'Matching records':'Linked records'}</dt><dd>{result.summary.total.toLocaleString()}</dd></div>
-          {#if plan?.active_statuses?.length}<div><dt>Active records</dt><dd>{result.summary.active.toLocaleString()}</dd></div>{/if}
-          {#each result.summary.counts as entry (entry.status)}
-            <div><dt><span class="column-value column-badge" data-tone={statusTone(entry.status)}>{statusText(entry.status)}</span></dt><dd>{entry.count.toLocaleString()}</dd></div>
-          {/each}
-        </dl>
+        {@render counts(result.summary,'Area counts')}
       {/if}
       {#if searching&&!result}<p role="status">Loading area information…</p>
-      {:else if !query.trim()&&!areaFilter}<p>Select a marked area to see its counts and records.</p>
+      {:else if overviewMode && result}
+        {#if result.overview?.length}
+          <div class="area-groups workspace-enter">
+            {#each result.overview as group (group.name)}
+              <section class="area-group" aria-label={group.name}>
+                <header><h3>{group.name}</h3><small>{group.areas.length} mapped {group.areas.length===1?'area':'areas'}</small></header>
+                {@render counts(group.summary,`${group.name} counts`)}
+                <details open={group.areas.length<=12}>
+                  <summary>Areas in {group.name}</summary>
+                  <ul>
+                    {#each group.areas as area (area.area_uid)}
+                      <li>
+                        <button type="button" class="area-link" onclick={()=>choose(area.area_uid)}>
+                          <span>{area.label}</span><span>{area.summary.total.toLocaleString()} linked</span>
+                        </button>
+                        {#if plan?.active_statuses?.length || area.summary.counts.length}
+                          <ul class="area-statuses" aria-label={`${area.label} status counts`}>
+                            {#if plan?.active_statuses?.length}<li>{area.summary.active.toLocaleString()} active</li>{/if}
+                            {#each area.summary.counts as entry (entry.status)}
+                              <li class="column-value column-badge" data-tone={statusTone(entry.status)}>{statusText(entry.status)} <strong>{entry.count.toLocaleString()}</strong></li>
+                            {/each}
+                          </ul>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                </details>
+              </section>
+            {/each}
+          </div>
+        {:else if result.overview}<p role="status">No mapped areas are available to your account.</p>
+        {:else}<p role="status">Area breakdown is unavailable on this server.</p>{/if}
       {:else if !searchError&&!result?.items.length}<p role="status">No matching records you can view.</p>{/if}
       <div class="plan-results">
         {#each result?.items||[] as item (`${item.record_uid}:${item.area_uid}`)}
@@ -184,6 +221,20 @@
   .area-summary {display:flex;flex-wrap:wrap;padding-block:.3rem .75rem;border-bottom:1px solid var(--line);gap:.7rem 1.5rem;margin:0}
   .area-summary div {display:grid;gap:.25rem;min-width:5.5rem}
   .area-summary dd {font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums}
+  .area-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.8rem;align-items:start}
+  .area-group {min-width:0;padding:.85rem;border:1px solid var(--line);border-radius:var(--card-radius);background:var(--surface-raised)}
+  .area-group h3 {font-size:1rem;margin:0;overflow-wrap:anywhere}
+  .area-group .area-summary {margin-top:.6rem;gap:.55rem 1rem}
+  .area-group .area-summary div {min-width:0}
+  .area-group .area-summary dd {font-size:1.12rem}
+  .area-group details {margin-top:.55rem}
+  .area-group summary {padding:.4rem 0;color:var(--text-2);font-size:.85rem;font-weight:650;cursor:pointer}
+  .area-group ul {list-style:none;margin:0;padding:0}
+  .area-group details > ul > li {padding:.4rem 0;border-top:1px solid var(--line)}
+  .area-link {display:flex;justify-content:space-between;align-items:center;gap:.5rem;width:100%;text-align:start;background:transparent;border:0;border-radius:var(--control-radius);padding:.35rem;color:var(--text);overflow-wrap:anywhere}
+  .area-link:hover {background:var(--surface-2)}
+  .area-link > span:last-child {flex:none;font-size:.8rem;color:var(--muted)}
+  .area-statuses {display:flex;flex-wrap:wrap;gap:.3rem .45rem;align-items:center;font-size:.8rem;color:var(--muted)}
   .plan-results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.7rem}
   .plan-results:empty {display:none}
   .layout-result {display:grid;gap:.55rem;padding:.8rem;border:1px solid var(--line);border-radius:var(--card-radius);overflow-wrap:anywhere;min-width:0}

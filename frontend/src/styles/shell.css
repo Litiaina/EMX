@@ -116,8 +116,8 @@
   .workspace-tabs, .mobile-header { display: none; }
   @media (max-width: 820px) {
     .sidebar, .sidebar.open { width: min(85vw, var(--nav-width)); }
-    .sidebar { visibility: hidden; transform: translateX(-100%); }
-    .sidebar.open { visibility: visible; transform: translateX(0); }
+    .sidebar { visibility: hidden; transform: translateX(-100%); transition: transform var(--motion-enter) var(--ease-out), visibility 0s linear var(--motion-enter); }
+    .sidebar.open { visibility: visible; transform: translateX(0); transition-delay: 0s; }
     .main-stage { width: 100%; margin-inline-start: 0; }
   }
   @media (min-width: 821px) {

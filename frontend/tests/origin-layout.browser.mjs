@@ -283,15 +283,16 @@ try {
   const editor=builder.getByRole('group',{name:'Areas and locations',exact:true});
   await editor.getByRole('img',{name:'Site blueprint'}).waitFor();
   assert.equal(await editor.getByRole('img',{name:'Site blueprint'}).evaluate(image=> image.naturalWidth > image.naturalHeight),true);
-  async function area(label, location, corners) {
+  async function area(label, location, corners, group='') {
     await editor.getByRole('button',{name:'Draw an area',exact:true}).click();
     const drawing=editor.locator('.draw-surface');
     for (const [x,y] of corners) await drawing.click({position:{x,y}});
     await editor.getByLabel('Area label',{exact:true}).fill(label);
+    if(group)await editor.getByRole('textbox',{name:/Block or group/}).fill(group);
     await editor.getByLabel('Location record',{exact:true}).selectOption(location);
     await editor.getByRole('button',{name:'Add area',exact:true}).click();
   }
-  await area('Block B · B-14',first.uid,[[20,20],[90,20],[90,80],[20,80]]);
+  await area('Block B · B-14',first.uid,[[20,20],[90,20],[90,80],[20,80]],'Block B');
   await area('Block C · C-02',second.uid,[[110,20],[195,20],[195,78],[110,78]]);
   await builder.getByLabel('Record source',{exact:true}).selectOption(people.uid);
   await builder.getByLabel('Relationship to the location',{exact:true}).selectOption('location');
@@ -346,6 +347,17 @@ try {
   assert.equal(adminArea.items.length,2);
   assert.deepEqual(adminArea.summary,{total:2,active:1,counts:[{status:'Active',count:1},{status:'Pending',count:1}]});
   assert.deepEqual((await json(areaPath,{actor:'staff'})).summary,{total:1,active:1,counts:[{status:'Active',count:1}]});
+  const overviewPath=path+'/records?overview=true';
+  const wholePlan=await json(overviewPath,{actor:'admin'});
+  assert.equal(wholePlan.summary.total,3);
+  assert.deepEqual(wholePlan.items,[],'Overview requests do not load a record page');
+  assert.deepEqual(wholePlan.overview.map(group=>[group.name,group.summary.total]),[['Block B',2],['Block C',1]]);
+  assert.deepEqual(wholePlan.overview[0].summary,adminArea.summary);
+  const staffOverview=await json(overviewPath,{actor:'staff'});
+  assert.deepEqual(staffOverview.summary,{total:1,active:1,counts:[{status:'Active',count:1}]});
+  assert.deepEqual(staffOverview.overview.map(group=>[group.name,group.summary.total]),[['Block B',1],['Block C',0]]);
+  assert.equal(staffOverview.overview[1].areas[0].area_uid,second.uid);
+  await run(overviewPath,{actor:'map-only',status:403});
   assert.equal((await json(path+'/records?q=reference-778',{actor:'staff'})).items[0].area_uid,first.uid);
   const archive=await json(`/mx/v1/admin/schema/fields/${reference.uid}/archive-check`,{actor:'admin'});
   assert.equal(archive.can_archive,false);
@@ -377,6 +389,12 @@ try {
   await page.goto(origin.href+`#module/${site.uid}`);
   const map=page.getByRole('region',{name:'Layout',exact:true});
   const viewport=map.getByRole('region',{name:'Scrollable plan'});
+  const blockB=map.getByRole('region',{name:'Block B',exact:true});
+  await blockB.getByRole('button',{name:/B-14.*2 linked/}).waitFor();
+  await blockB.getByRole('button',{name:/B-14.*2 linked/}).click();
+  await map.getByText('Private Sample',{exact:true}).waitFor();
+  await map.getByRole('button',{name:'Clear area',exact:true}).click();
+  await blockB.waitFor();
   await viewport.getByRole('img',{name:'Site blueprint'}).waitFor();
   await page.waitForFunction(()=>{
     const map=document.querySelector('main .plan-viewport');

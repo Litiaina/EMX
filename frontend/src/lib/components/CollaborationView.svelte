@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fileLinkHash, fileLinkSegments, sameWorkspaceFileLink } from '../api/fileLinks';
   import { onMount, tick, untrack } from 'svelte';
+  import { tabPanel } from '../util/tabIndicator';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import AtSign from '@lucide/svelte/icons/at-sign';
   import Check from '@lucide/svelte/icons/check';
@@ -926,7 +927,8 @@
     </aside>
 
     <div class:show-details={detailsOpen && !!selected} class:thread-open={mobileThreadOpen} class="collaboration-content">
-      <main class="conversation-main" onpaste={composerPaste} ondragover={conversationDragOver} ondragenter={conversationDragEnter} ondragleave={() => fileDragDepth = Math.max(0, fileDragDepth - 1)} ondrop={conversationDrop}>
+      <main class="conversation-main" use:tabPanel={{index:0,key:selected?.uid || '',childSelector:':scope > .message-list'}}
+        onpaste={composerPaste} ondragover={conversationDragOver} ondragenter={conversationDragEnter} ondragleave={() => fileDragDepth = Math.max(0, fileDragDepth - 1)} ondrop={conversationDrop}>
         {#if fileDragDepth > 0}<div class="conversation-drop-hint" role="status"><Paperclip size={28}/><strong>{selected && !sending && !pendingSend ? `Drop files to attach to ${selected.name}` : selected ? 'Finish this send before attaching files' : 'Open a conversation first'}</strong><span>Files are sent only when you choose Send.</span></div>{/if}
         {#if error}<div class="collaboration-error notice error"><span>{error}</span><button onclick={() => error = ''} aria-label="Dismiss error"><X size={15} /></button></div>{/if}
         {#if selected}

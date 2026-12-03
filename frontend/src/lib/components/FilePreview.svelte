@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Download from '@lucide/svelte/icons/download';
@@ -9,6 +9,7 @@
   import Send from '@lucide/svelte/icons/send';
   import Scan from '@lucide/svelte/icons/scan';
   import FileText from '@lucide/svelte/icons/file-text';
+  import List from '@lucide/svelte/icons/list';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import MapPin from '@lucide/svelte/icons/map-pin';
   import Minus from '@lucide/svelte/icons/minus';
@@ -16,11 +17,14 @@
   import X from '@lucide/svelte/icons/x';
   import { fileLinkHash, fileLinkHref } from '../api/fileLinks';
   import SendRecordDialog from './SendRecordDialog.svelte';
+  import FileSearchField from './FileSearchField.svelte';
+  import { attachmentSearchTerms, matchesAttachmentName } from '../util/recordAttachments';
   import {focusDialog} from '../util/focusDialog';
   import {MediaRecovery, type MediaRecoveryState} from '../util/mediaRecovery';
 
-  let { fileName, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal, locationHref, fileReference }: {
+  let { fileName, fileKey, load, navigationItems = [], activeIndex = 0, onNavigate = (_index: number) => undefined, externalNavigation, navigationNoun = 'attachment', onStep = (_direction: -1|1) => undefined, onClose, officeActions, onDownloadOriginal, locationHref, fileReference }: {
     fileName: string;
+    fileKey?: string;
     load: (signal?: AbortSignal) => Promise<{ blob?: Blob; url?: string; fileName: string; mimeType: string }>;
     navigationItems?: { key: string; name: string; detail?: string }[];
     activeIndex?: number;
@@ -80,9 +84,19 @@
   const showZoom = $derived(stage === 'ready' && ['image', 'pdf', 'text'].includes(previewKind));
   const downloadLabel = $derived(previewName !== fileName ? 'Download preview' : 'Download');
   const downloadOriginalLabel = $derived(downloadingOriginal ? 'Preparing download…' : 'Download original');
-  const showNavigator = $derived(!externalNavigation && navigationItems.length > 1);
+  const hasPicker = $derived(!externalNavigation && navigationItems.length > 1);
+  let navigatorOpen = $state(false);
+  let navigatorToggle = $state<HTMLButtonElement>();
+  let picker = $state<HTMLElement>();
+  let navigatorQuery = $state('');
+  const showNavigator = $derived(hasPicker && navigatorOpen);
+  const matchingAttachments = $derived.by(() => {
+    const terms = attachmentSearchTerms(navigatorQuery);
+    return navigationItems.map((item, index) => ({item, index})).filter(({item}) => matchesAttachmentName(item.name, terms));
+  });
   let textTruncated=$state(false);
-  const previewController=new AbortController();let disposed=false;
+  let previewController: AbortController | undefined;
+  let disposed=false;
   let mediaState=$state<MediaRecoveryState>({phase:'idle',message:'',retryable:false});
   let mediaRecovery:MediaRecovery|undefined;
   function recoverMedia(node:HTMLMediaElement){
@@ -91,13 +105,36 @@
     return {destroy(){recovery.dispose();if(mediaRecovery===recovery)mediaRecovery=undefined;}};
   }
 
+  $effect(() => {
+    fileKey; fileName;
+    untrack(() => {
+      previewController?.abort();
+      clearPreviewUrl();
+      previewName = fileName;
+      previewMime = ''; previewText = ''; previewKind = 'unknown';
+      copyStatus = ''; showCopyField = false; error = ''; textTruncated = false;
+      mediaState = {phase:'idle',message:'',retryable:false};
+      imageZoom = 1; imageFitted = true; pdfZoom = 'page-width'; textZoom = 1;
+      if (officeActions) stage = 'office';
+      else void loadPreview();
+    });
+  });
+  async function toggleNavigator(open: boolean) {
+    navigatorOpen = open;
+    await tick();
+    if (open) picker?.querySelector('input')?.focus();
+    else navigatorToggle?.focus();
+  }
+
   onMount(() => {
-    previewName = fileName;
-    if (/\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(fileName)) status = 'Converting document to a browser preview…';
-    if(officeActions)stage='office';else void loadPreview();
     const keydown = (event: KeyboardEvent) => {
-      if (sendOpen) return;
-      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+      if (event.defaultPrevented || sendOpen) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (showNavigator) void toggleNavigator(false);
+        else onClose();
+        return;
+      }
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"],video,audio')) return;
       if (hasNavigation && event.key === 'ArrowLeft' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
@@ -146,7 +183,7 @@
   }
   onDestroy(() => {
     disposed = true;
-    previewController.abort();
+    previewController?.abort();
     clearPreviewUrl();
   });
 
@@ -160,13 +197,16 @@
     return 'unknown';
   }
   async function loadPreview() {
+    previewController?.abort();
+    const request = previewController = new AbortController();
     stage = 'loading';
+    status = /\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(fileName) ? 'Converting document to a browser preview…' : 'Loading preview…';
     error = '';
     textTruncated = false;
     clearPreviewUrl();
     try {
-      const result = await load(previewController.signal);
-      if(disposed)return;
+      const result = await load(request.signal);
+      if(disposed || request.signal.aborted)return;
       previewName = result.fileName || fileName;
       previewMime = result.mimeType || result.blob?.type || 'application/octet-stream';
       previewKind = previewType(previewMime, previewName);
@@ -181,21 +221,26 @@
       }
       if (previewKind === 'text') {
         const maximum=256*1024;
-        if(result.blob){textTruncated=result.blob.size>maximum;previewText=await result.blob.slice(0,maximum).text();}
+        if(result.blob){
+          const content = await result.blob.slice(0,maximum).text();
+          if (request.signal.aborted) return;
+          textTruncated=result.blob.size>maximum;previewText=content;
+        }
         else {
-          const response=await fetch(previewUrl,{headers:{Range:`bytes=0-${maximum-1}`},signal:previewController.signal});
+          const response=await fetch(previewUrl,{headers:{Range:`bytes=0-${maximum-1}`},signal:request.signal});
           if(!response.ok)throw new Error('The text preview could not be loaded.');
           const range=response.headers.get('content-range');const total=Number(range?.split('/')[1]||response.headers.get('content-length'));
           textTruncated=total>maximum;
           const reader=response.body?.getReader();const chunks:Uint8Array[]=[];let size=0;
           if(reader)try{while(size<maximum){const next=await reader.read();if(next.done)break;const chunk=next.value.slice(0,maximum-size);chunks.push(chunk);size+=chunk.length;if(next.value.length>chunk.length)textTruncated=true;}if(size===maximum&&!total)textTruncated=true;}finally{await reader.cancel().catch(()=>undefined);}
+          if (request.signal.aborted) return;
           const bytes=new Uint8Array(size);let cursor=0;for(const chunk of chunks){bytes.set(chunk,cursor);cursor+=chunk.length;}previewText=new TextDecoder().decode(bytes);
         }
       }
-      if(disposed)return;
+      if(disposed || request.signal.aborted)return;
       stage = 'ready';
     } catch (reason) {
-      if (disposed) return;
+      if (disposed || request.signal.aborted) return;
       clearPreviewUrl();
       error = reason instanceof Error ? reason.message : 'Preview failed.';
       stage = 'error';
@@ -285,6 +330,7 @@
               <button type="button" onclick={() => step(-1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.previous : activeIndex<=0} aria-label={`Previous ${navigationNoun}`} title={`Previous ${navigationNoun} (Left arrow)`}><ChevronLeft size={16} /></button>
               <output aria-live="polite">{externalNavigation?.busy ? 'Loading…' : externalNavigation ? `${externalNavigation.position} of ${externalNavigation.total}` : `${activeIndex+1} of ${navigationItems.length}`}</output>
               <button type="button" onclick={() => step(1)} disabled={externalNavigation ? externalNavigation.busy||!externalNavigation.next : activeIndex>=navigationItems.length-1} aria-label={`Next ${navigationNoun}`} title={`Next ${navigationNoun} (Right arrow)`}><ChevronRight size={16} /></button>
+              {#if hasPicker}<button bind:this={navigatorToggle} type="button" aria-label="Browse attachments" title="Browse attachments" aria-expanded={showNavigator} aria-controls={showNavigator ? 'preview-attachments' : undefined} onclick={() => void toggleNavigator(!showNavigator)}><List size={17}/></button>{/if}
             </div>
           {/if}
           {#if showZoom}
@@ -339,12 +385,21 @@
     </header>
     <div class:with-navigator={showNavigator} class="preview-workspace">
       {#if showNavigator}
-        <aside class="preview-navigator" aria-label="Record attachments">
-          <header><strong>Attachments</strong><span>{navigationItems.length}</span></header>
-          <div>{#each navigationItems as item, index (item.key)}<button class:active={index === activeIndex} type="button" aria-current={index === activeIndex ? 'true' : undefined} onclick={() => navigate(index)}><span><FileText size={15} /></span><span><strong>{item.name}</strong>{#if item.detail}<small>{item.detail}</small>{/if}</span><i>{index + 1}</i></button>{/each}</div>
+        <aside id="preview-attachments" bind:this={picker} class="preview-navigator workspace-enter" aria-label="Record attachments">
+          <header>
+            <div class="navigator-heading"><strong>Attachments</strong><span role="status">{matchingAttachments.length} of {navigationItems.length}</span></div>
+            <FileSearchField label="Search attachments in preview" placeholder="Find an attachment" bind:value={navigatorQuery}/>
+          </header>
+          <div>{#each matchingAttachments as {item, index} (item.key)}
+            <button class:active={index === activeIndex} type="button" aria-current={index === activeIndex ? 'true' : undefined} title={item.name} onclick={() => {
+              navigate(index);
+              if (matchMedia('(max-width: 680px)').matches) void toggleNavigator(false);
+            }}><span><FileText size={15} /></span><span><strong>{item.name}</strong>{#if item.detail}<small>{item.detail}</small>{/if}</span><i>{index + 1}</i></button>
+          {:else}<p class="navigator-empty">No attachments match.</p>{/each}</div>
         </aside>
       {/if}
-      <div class:media-preview={stage === 'ready' && ['image', 'pdf', 'video'].includes(previewKind)} class:image-preview={previewKind === 'image'} class="preview-content">
+      {#key `${fileKey ?? fileName}:${stage}`}
+      <div class:media-preview={stage === 'ready' && ['image', 'pdf', 'video'].includes(previewKind)} class:image-preview={previewKind === 'image'} class="preview-content workspace-enter">
       {#if stage === 'loading'}<div class="ghost-document" aria-live="polite"><aside><i></i><i></i><i></i><i></i></aside><main><div class="ghost-page"><b></b><span></span><span></span><span></span><em></em><span></span><span></span></div><p><strong>{status}</strong><small>You can close this preview while the file is opening.</small></p></main></div>
       {:else if stage === 'office' && officeActions}
         <div class="preview-fallback">
@@ -383,6 +438,7 @@
       {:else if previewKind === 'text'}<pre style={`font-size:${.76 * textZoom}rem`}>{previewText}</pre>
       {:else}<div class="preview-fallback"><h3>Browser preview unavailable</h3><p class="muted">This file type cannot be rendered safely in the browser. Use Download to open the original file with the appropriate application.</p></div>{/if}
       </div>
+      {/key}
     </div>
   </div>
 </div>
@@ -405,6 +461,15 @@
   }
   .preview-tools { grid-column: 2; gap: .55rem; }
   .preview-view-controls, .preview-navigation { max-width: 100%; overflow: auto; }
+  .preview-navigation button[aria-expanded='true'] { color:var(--primary-text);background:var(--surface-3); }
+  .preview-navigator > header { display:grid;gap:.55rem;padding:.7rem; }
+  .navigator-heading { display:flex;align-items:center;justify-content:space-between;gap:.4rem; }
+  .navigator-empty { margin:.5rem;color:var(--muted);font-size:.85rem; }
+  @media(max-width:680px) {
+    .preview-navigator { max-block-size:min(38dvh,19rem);grid-template-rows:auto minmax(0,1fr); }
+    .preview-navigator > div { display:grid;overflow:auto; }
+    .preview-navigator > div button { width:100%; }
+  }
   .preview-tool {
     display: grid; place-items: center; flex: none;
     width: var(--preview-action-size); height: var(--preview-action-size);

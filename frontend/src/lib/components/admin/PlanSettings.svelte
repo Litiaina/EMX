@@ -39,6 +39,7 @@
   let location = $state('');
   let locationLabel = $state('');
   let areaLabel = $state('');
+  let areaGroup = $state('');
   let editing = $state('');
   let x = $state<number | undefined>();
   let y = $state<number | undefined>();
@@ -219,7 +220,7 @@
   }
   function startDrawing(area?:PlanArea) {
     drawing = area ? area.points.map(([px,py])=>[px,py]) : [];
-    editing = area?.location_uid || ''; location = editing; locationLabel = ''; areaLabel = area?.label || '';
+    editing = area?.location_uid || ''; location = editing; locationLabel = ''; areaLabel = area?.label || ''; areaGroup = area?.group || '';
     recordQuery = ''; x = undefined; y = undefined; pointError = '';
     if (!editing) void findLocations();
   }
@@ -228,7 +229,7 @@
     drawing.push(point); pointError = '';
   }
   function endDrawing() {
-    drawing = null; editing = ''; location = ''; areaLabel = ''; pointError = '';
+    drawing = null; editing = ''; location = ''; areaLabel = ''; areaGroup = ''; pointError = '';
   }
   function keepArea() {
     if (!drawing || !location || !areaLabel.trim()) return;
@@ -237,7 +238,7 @@
       return sum + ax*by - ay*bx;
     }, 0);
     if (drawing.length < 3 || Math.abs(area) < 100) { pointError = 'Mark at least three corners around an enclosed area.'; return; }
-    const next = {location_uid:location,label:areaLabel.trim(),points:drawing.map(([px,py]):PlanPoint=>[px,py])};
+    const next = {location_uid:location,label:areaLabel.trim(),...(areaGroup.trim() ? {group:areaGroup.trim()} : {}),points:drawing.map(([px,py]):PlanPoint=>[px,py])};
     const previous = plan.areas.findIndex(value => value.location_uid === editing);
     if (previous >= 0) plan.areas[previous] = next;
     else plan.areas.push(next);
@@ -290,6 +291,9 @@
           </div>
         </details>
         <label>Area label<input bind:value={areaLabel} placeholder="Block B, Plot B-14" maxlength="80"/></label>
+        <label>Block or group <input bind:value={areaGroup} placeholder="Optional group name" maxlength="80" />
+          <small>Areas with the same group appear together. A code like B-14 is grouped under Block B when this is blank.</small>
+        </label>
         {#if !editing}
           <label>Find a location record<input type="search" bind:value={recordQuery} maxlength="150"
             onkeydown={event=>{if(event.key==='Enter'){event.preventDefault();void findLocations();}}}/></label>

@@ -36,9 +36,9 @@
   .column-value:not([data-tone='none']) { color: var(--value-text, var(--text)); }
   .column-value.column-badge { display: inline-block; vertical-align: middle; padding: .12rem .5rem; border: 1px solid color-mix(in srgb, var(--value-text) 18%, var(--value-bg)); border-radius: 999px; background: var(--value-bg, var(--surface-2)); font-size: .8125rem; line-height: 1.5; white-space: normal; text-align: start; }
 
-  /* Entry-only motion keeps the next screen interactive as soon as it mounts. */
-  @keyframes mx-content-enter { from { opacity: .45; } to { opacity: 1; } }
-  @keyframes mx-dialog-enter { from { opacity: .4; } to { opacity: 1; } }
+  @keyframes mx-content-enter { from { opacity: .78; } to { opacity: 1; } }
+  @keyframes mx-scrim-enter { from { background-color: transparent; } }
+  @keyframes mx-popover-enter { from { opacity: .65; } to { opacity: 1; } }
   .workspace-enter { animation: mx-content-enter var(--motion-enter) var(--ease-out); }
   .tab-panel { min-width: 0; }
   /* A fixed dialog must stay attached to the viewport when opened mid-transition. */
@@ -46,7 +46,15 @@
     transform: none !important;
     opacity: 1 !important;
   }
-  .overlay > .dialog, .module-browser-backdrop > .module-browser { animation: mx-dialog-enter var(--motion-enter) var(--ease-out); }
+  :where(.overlay,.module-browser-backdrop,.collaboration-modal-backdrop,.drive-modal-backdrop,.sidebar-scrim) {
+    animation: mx-scrim-enter var(--motion-enter) var(--ease-out);
+  }
+  :where(.overlay > .dialog,.module-browser-backdrop > .module-browser,.drive-modal,.collaboration-modal) {
+    animation: mx-content-enter var(--motion-enter) var(--ease-out);
+  }
+  :where([role='menu'],.notification-popover,.message-action-menu) {
+    animation: mx-popover-enter var(--motion-fast) var(--ease-out);
+  }
   .button, .icon-button, .main-nav button, .module-view-bar nav button, .module-section-nav button, .subnav button {
     transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
   }

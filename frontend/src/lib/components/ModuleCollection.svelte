@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onDestroy,untrack,getContext} from 'svelte';
  import {writable,type Writable} from 'svelte/store';
- import type {FieldDefinition,FileAttachment,ModuleReadingMap,MxRecord,RecordPage} from '../api/domain';
+ import type {FieldDefinition,ModuleReadingMap,MxRecord,RecordPage} from '../api/domain';
  import type {ModuleView,RecordSection} from '../api/moduleViews';
  import ChevronDown from '@lucide/svelte/icons/chevron-down';
  import RecordDetails from './RecordDetails.svelte';
@@ -12,12 +12,16 @@
  import {fieldState} from '../util/formRules';
  import {columnPresentation,columnTone,fieldIsBold,moduleReadingContext,optionTone} from '../util/readingPreferences';
  import RecordAttachmentPreview from './RecordAttachmentPreview.svelte';
+ import {visibleRecordAttachments} from '../util/recordAttachments';
  import RecordAttachmentThumbnail from './RecordAttachmentThumbnail.svelte';
  import {officeExtension} from '../office/formats';
  import {openRecordOffice} from '../office/launch';
  let {moduleUid,view,fields,recordSections=[],revision=0,canAttachments=true,onOpen}:{moduleUid:string;view:ModuleView;fields:FieldDefinition[];recordSections?:RecordSection[];revision?:number;canAttachments?:boolean;onOpen:(uid:string)=>void}=$props();
  const reading=getContext<Writable<ModuleReadingMap>>(moduleReadingContext)||writable<ModuleReadingMap>({});
- let result=$state<RecordPage|null>(null);let search=$state('');let applied=$state('');let page=$state(1);let loading=$state(false);let error=$state('');let preview=$state<{record:MxRecord;file:FileAttachment}|null>(null);
+ let result=$state<RecordPage|null>(null);let search=$state('');let applied=$state('');let page=$state(1);let loading=$state(false);let error=$state('');let preview=$state<{recordUid:string;fileUid:string}|null>(null);
+ const previewFiles=$derived(preview?visibleRecordAttachments(result?.data.find(record=>record.uid===preview?.recordUid),fields,canAttachments):[]);
+ const previewFile=$derived(previewFiles.find(file=>file.uid===preview?.fileUid));
+ $effect(()=>{if(preview&&!previewFile)preview=null;});
  let expandedUid=$state('');
  let controller:AbortController|undefined;let generation=0;let dead=false;
  $effect(()=>{moduleUid;view.id;revision;untrack(()=>void reload());});
@@ -32,24 +36,24 @@
 {#if error}<p class="notice error" role="alert">{error}</p>{/if}
 {#if view.kind==='documents'&&!canAttachments}<p class="notice">Your account does not have attachment access for this module. Ask its administrator for permission.</p>{:else}
 <div class="collection-grid" class:profile-grid={view.kind==='profiles'} class:document-grid={view.kind==='documents'} aria-busy={loading}>
- {#each result?.data||[] as record (record.uid)}<article data-record-uid={record.uid}>
+ {#each result?.data||[] as record (record.uid)}{@const visibleFiles=visibleRecordAttachments(record,fields,canAttachments)}<article data-record-uid={record.uid}>
   {#if view.kind==='profiles'}
     <div class="profile-heading">
       <button class="profile-toggle" type="button" aria-expanded={expandedUid===record.uid} aria-controls={`profile-${record.uid}`}
         onclick={()=>expandedUid=expandedUid===record.uid?'':record.uid}>
         <ChevronDown size={17} aria-hidden="true"/>
         {#if photoField}<RecordPhoto name={title(record)} recordUid={record.uid} file={recordPhotoFile(record,photoField)}/>{/if}
-        <span><strong>{title(record)}</strong>{#if canAttachments&&record.attached_files.length}<small>{record.attached_files.length} attachment{record.attached_files.length===1?'':'s'}</small>{/if}</span>
+        <span><strong>{title(record)}</strong>{#if canAttachments&&visibleFiles.length}<small>{visibleFiles.length} attachment{visibleFiles.length===1?'':'s'}</small>{/if}</span>
       </button>
       <button class="button small" type="button" onclick={()=>onOpen(record.uid)}>Open record</button>
     </div>
     <div id={`profile-${record.uid}`} hidden={expandedUid!==record.uid}>
       {#if expandedUid===record.uid}
-        <div class="profile-body workspace-enter"><RecordDetails {record} {fields} {moduleUid} sections={recordSections} {canAttachments} onPreview={file=>preview={record,file}}/></div>
+        <div class="profile-body workspace-enter"><RecordDetails {record} {fields} {moduleUid} sections={recordSections} {canAttachments} onPreview={file=>preview={recordUid:record.uid,fileUid:file.uid}}/></div>
       {/if}
     </div>
   {:else}
-  {#if view.kind==='documents'}<div class="document-cover">{#if record.attached_files[0]}<RecordAttachmentThumbnail recordUid={record.uid} file={record.attached_files[0]} onOpen={()=>preview={record,file:record.attached_files[0]}}/>{/if}<span>{record.attached_files.length} file{record.attached_files.length===1?'':'s'}</span></div>{/if}
+  {#if view.kind==='documents'}<div class="document-cover">{#if visibleFiles[0]}<RecordAttachmentThumbnail recordUid={record.uid} file={visibleFiles[0]} onOpen={()=>preview={recordUid:record.uid,fileUid:visibleFiles[0].uid}}/>{/if}<span>{visibleFiles.length} file{visibleFiles.length===1?'':'s'}</span></div>{/if}
   <div class="collection-card-heading">{#if view.kind!=='documents'}
     {#if photoField}<RecordPhoto name={title(record)} recordUid={record.uid} file={recordPhotoFile(record,photoField)}/>
     {:else}<div class="directory-avatar" aria-hidden="true">{title(record).slice(0,2).toLocaleUpperCase()}</div>{/if}
@@ -62,15 +66,16 @@
       <span class="column-value" class:column-badge={visible&&presentation.style==='badge'} data-tone={visible?columnTone(presentation,value,field.field_type,optionTone(field,value)):'none'}>{text(record,field.key)}</span>
     </dd></div>
   {/each}</dl>
-  {#if view.kind==='documents'}<ul class="document-files">{#each record.attached_files as file}<li><button class="file-link" onclick={()=>preview={record,file}}>{file.file_name}</button>{#if officeExtension(file.file_name)}<button class="button small" onclick={()=>{if(!openRecordOffice(record.uid,file.uid,moduleUid))error='Allow pop-ups for EMX to open this document.';}}>Open in Office</button>{/if}</li>{/each}</ul>{/if}
+  {#if view.kind==='documents'}<ul class="document-files">{#each visibleFiles as file}<li><button class="file-link" onclick={()=>preview={recordUid:record.uid,fileUid:file.uid}}>{file.file_name}</button>{#if officeExtension(file.file_name)}<button class="button small" onclick={()=>{if(!openRecordOffice(record.uid,file.uid,moduleUid))error='Allow pop-ups for EMX to open this document.';}}>Open in Office</button>{/if}</li>{/each}</ul>{/if}
   <button class="button card-open" onclick={()=>onOpen(record.uid)}>Open {view.kind==='documents'?'document record':'details'}</button>
   {/if}
  </article>{/each}
 </div>
 {#if !loading&&!result?.data.length}<div class="empty-state"><h2>{applied?'No matching results':view.kind==='documents'?'No documents yet':view.kind==='profiles'?'No records yet':'Your directory is empty'}</h2><p>{applied?'Try another search.':view.kind==='documents'?'Create a record and attach files to begin.':'Create your first entry using the New button above.'}</p></div>{/if}
 <footer><span>Page {page} of {Math.max(1,result?.total_pages||1)} · 24 records per page</span><div><button class="button" disabled={loading||page<=1} onclick={()=>{page--;void reload();}}>Previous</button><button class="button" disabled={loading||!result?.has_next} onclick={()=>{page++;void reload();}}>Next</button></div></footer>{/if}
-{#if preview}
-  {#key preview.file.uid}<RecordAttachmentPreview {moduleUid} recordUid={preview.record.uid} file={preview.file} onClose={()=>preview=null}/>{/key}
+{#if preview && previewFile}
+  <RecordAttachmentPreview {moduleUid} recordUid={preview.recordUid} file={previewFile} files={previewFiles}
+    onSelect={fileUid=>{if(preview)preview.fileUid=fileUid;}} onClose={()=>preview=null}/>
 {/if}
 <style>
  .collection-grid.profile-grid{grid-template-columns:minmax(0,1fr)}

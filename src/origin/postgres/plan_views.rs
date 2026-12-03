@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx_core::{row::Row, transaction::Transaction, types::Json};
 use sqlx_postgres::Postgres;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -22,6 +22,8 @@ pub(crate) struct PlanQuery {
     area: Option<String>,
     after_record: Option<String>,
     after_area: Option<String>,
+    #[serde(default)]
+    overview: bool,
 }
 
 fn keys(plan: &Plan) -> Vec<&str> {
@@ -297,7 +299,7 @@ impl Database {
         }
         let (fields, relationship) = plan_fields(&mut tx, module, &plan).await?;
         let allowed = visible_locations(&mut tx, claims, module, &plan).await?;
-        let (locations, labels): (Vec<&str>, Vec<&str>) = plan
+        let areas = plan
             .areas
             .iter()
             .filter(|area| {
@@ -307,8 +309,15 @@ impl Database {
                         .as_deref()
                         .is_none_or(|filter| filter == area.location_uid)
             })
+            .collect::<Vec<_>>();
+        let (locations, labels): (Vec<&str>, Vec<&str>) = areas
+            .iter()
             .map(|a| (a.location_uid.as_str(), a.label.as_str()))
             .unzip();
+        let groups = areas
+            .iter()
+            .map(|area| area.group_name())
+            .collect::<Vec<_>>();
         for uid in [
             options.area.as_deref(),
             options.after_record.as_deref(),
@@ -351,14 +360,14 @@ impl Database {
             .collect::<Vec<_>>();
         let status_field = fields.iter().find(|f| f.key == plan.status_field);
         let row = query(
-            "WITH areas AS (SELECT uid,label FROM unnest($1::text[],$2::text[]) AS a(uid,label)),
+            "WITH areas AS (SELECT uid,label,group_name FROM unnest($1::text[],$2::text[],$14::text[]) AS a(uid,label,group_name)),
              matches AS (
-                SELECT a.uid AS area_uid,a.uid AS record_uid,a.label FROM areas a WHERE $3::text IS NULL
+                SELECT a.uid AS area_uid,a.uid AS record_uid,a.label,a.group_name FROM areas a WHERE $3::text IS NULL
                 UNION ALL
-                SELECT a.uid,l.source_uid,a.label FROM areas a JOIN mx_workspace.record_links l
+                SELECT a.uid,l.source_uid,a.label,a.group_name FROM areas a JOIN mx_workspace.record_links l
                   ON l.target_uid=a.uid AND l.field_uid=$3
              ), visible AS (
-                 SELECT a.area_uid,r.uid,a.label,sv.value#>>'{}' AS status
+                 SELECT a.area_uid,r.uid,a.label,a.group_name,sv.value#>>'{}' AS status
                  FROM matches a JOIN mx_workspace.records r ON r.uid=a.record_uid AND r.module_uid=$4
                  JOIN mx_workspace.modules m ON m.uid=r.module_uid
                  LEFT JOIN mx_workspace.record_values sv ON sv.record_uid=r.uid AND sv.field_uid=$13
@@ -372,26 +381,32 @@ impl Database {
                    coalesce((SELECT jsonb_object_agg(f.key,v.value) FROM mx_workspace.record_values v
                      JOIN mx_workspace.fields f ON f.uid=v.field_uid
                      WHERE v.record_uid=a.uid AND f.module_uid=$4 AND f.active AND f.key=ANY($10)), '{}'::jsonb) AS details
-                 FROM (SELECT * FROM visible WHERE (uid,area_uid)>($11,$12) ORDER BY uid,area_uid LIMIT 41) a
+                 FROM (SELECT * FROM visible WHERE NOT $15::bool AND (uid,area_uid)>($11,$12) ORDER BY uid,area_uid LIMIT 41) a
                  LEFT JOIN mx_workspace.record_values title ON title.record_uid=a.uid AND title.field_uid=$5
              ), counts AS (
                  SELECT status,count(DISTINCT uid) AS count FROM visible GROUP BY status
+             ), overview_counts AS (
+                 SELECT group_name,area_uid,status,count(DISTINCT uid) AS count
+                 FROM visible WHERE $15::bool GROUP BY GROUPING SETS ((group_name,status),(area_uid,status))
              )
              SELECT coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY record_uid,area_uid) FROM page),'[]'::jsonb) AS items,
-               coalesce((SELECT jsonb_agg(to_jsonb(counts) ORDER BY status NULLS LAST) FROM counts),'[]'::jsonb) AS counts",
+               coalesce((SELECT jsonb_agg(to_jsonb(counts) ORDER BY status NULLS LAST) FROM counts),'[]'::jsonb) AS counts,
+               coalesce((SELECT jsonb_agg(to_jsonb(overview_counts) ORDER BY status NULLS LAST) FROM overview_counts),'[]'::jsonb) AS overview_counts",
         )
         .bind(locations).bind(labels).bind(relationship).bind(&plan.source_module_uid)
         .bind(&title.uid).bind(claims.access_level).bind(&claims.uid)
         .bind(format!("%{search}%")).bind(searchable).bind(&plan.detail_fields)
         .bind(options.after_record.unwrap_or_default()).bind(options.after_area.unwrap_or_default())
-        .bind(status_field.map(|field| field.uid.as_str())).fetch_one(&mut *tx).await?;
+        .bind(status_field.map(|field| field.uid.as_str())).bind(&groups).bind(options.overview)
+        .fetch_one(&mut *tx).await?;
         let mut items: Vec<Value> = row.try_get::<Json<Vec<Value>>, _>("items")?.0;
         let has_more = items.len() > 40;
         items.truncate(40);
-        let mut counts = row.try_get::<Json<Vec<Value>>, _>("counts")?.0;
+        let counts = row.try_get::<Json<Vec<Value>>, _>("counts")?.0;
+        let mut ranks = HashMap::new();
         if let Some(field) = status_field {
             let offset = plan.status_order.len();
-            let mut ranks = field.config["options"]
+            ranks = field.config["options"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -407,26 +422,61 @@ impl Database {
                     *rank = index;
                 }
             }
+        }
+        let summarize = |mut counts: Vec<Value>| {
             counts.sort_by_key(|count| {
                 count["status"]
                     .as_str()
                     .and_then(|status| ranks.get(status).copied())
                     .unwrap_or(usize::MAX)
             });
+            let total: i64 = counts
+                .iter()
+                .filter_map(|count| count["count"].as_i64())
+                .sum();
+            let active: i64 = counts
+                .iter()
+                .filter(|count| {
+                    count["status"].as_str().is_some_and(|status| {
+                        plan.active_statuses.iter().any(|value| value == status)
+                    })
+                })
+                .filter_map(|count| count["count"].as_i64())
+                .sum();
+            json!({"total":total,"active":active,"counts":if status_field.is_some(){counts}else{vec![]}})
+        };
+        let mut overview = None;
+        if options.overview {
+            let mut area_counts = HashMap::<String, Vec<Value>>::new();
+            let mut group_counts = HashMap::<String, Vec<Value>>::new();
+            for count in row.try_get::<Json<Vec<Value>>, _>("overview_counts")?.0 {
+                let entry = json!({"status":count["status"],"count":count["count"]});
+                if let Some(uid) = count["area_uid"].as_str() {
+                    area_counts.entry(uid.to_owned()).or_default().push(entry);
+                } else if let Some(group) = count["group_name"].as_str() {
+                    group_counts
+                        .entry(group.to_owned())
+                        .or_default()
+                        .push(entry);
+                }
+            }
+            let mut areas_by_group = BTreeMap::<_, Vec<Value>>::new();
+            for (area, group) in areas.into_iter().zip(groups) {
+                let summary = summarize(area_counts.remove(&area.location_uid).unwrap_or_default());
+                areas_by_group.entry(group).or_default().push(json!({
+                    "area_uid":area.location_uid,"label":area.label,"summary":summary
+                }));
+            }
+            overview = Some(
+                areas_by_group
+                    .into_iter()
+                    .map(|(name, areas)| {
+                        let summary = summarize(group_counts.remove(&name).unwrap_or_default());
+                        json!({"name":name,"areas":areas,"summary":summary})
+                    })
+                    .collect::<Vec<_>>(),
+            );
         }
-        let total: i64 = counts
-            .iter()
-            .filter_map(|count| count["count"].as_i64())
-            .sum();
-        let active: i64 = counts
-            .iter()
-            .filter(|count| {
-                count["status"]
-                    .as_str()
-                    .is_some_and(|status| plan.active_statuses.iter().any(|value| value == status))
-            })
-            .filter_map(|count| count["count"].as_i64())
-            .sum();
         let detail_fields = plan
             .detail_fields
             .iter()
@@ -437,8 +487,7 @@ impl Database {
             .filter(|_| has_more)
             .map(|item| json!({"after_record":item["record_uid"],"after_area":item["area_uid"]}));
         let payload = json!({"module_uid":plan.source_module_uid,"items":items,"detail_fields":detail_fields,"next":next,
-            "summary":{"total":total,"active":active,"counts":if status_field.is_some(){counts}else{vec![]}},
-            "status_field":status_field});
+            "summary":summarize(counts),"overview":overview,"status_field":status_field});
         tx.commit().await?;
         Ok(payload)
     }

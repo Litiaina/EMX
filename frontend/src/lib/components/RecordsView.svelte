@@ -20,7 +20,7 @@
   import { ApiError } from '../api/client';
   import type { LiveMessage } from '../live/client';
   import { requestConfirmation } from '../confirmation';
-  import type { ColumnSummary, FileAttachment, JsonValue, ModulePermission, MxRecord, SchemaResponse } from '../api/domain';
+  import type { ColumnSummary, JsonValue, ModulePermission, MxRecord, SchemaResponse } from '../api/domain';
   import { summaryNames, summaryValue } from '../util/columnSummaries';
   import type { Session } from '../api/types';
   import { deleteRecord, getRecord, listRecords, loadModuleSchema, loadSchema } from '../api/workspace';
@@ -29,6 +29,7 @@
   import { isRecordPhotoField, recordPhotoFile } from '../util/recordPhoto';
   import RecordDetails from './RecordDetails.svelte';
   import RecordAttachmentPreview from './RecordAttachmentPreview.svelte';
+  import { visibleRecordAttachments } from '../util/recordAttachments';
   import type {RecordSection} from '../api/moduleViews';
   import ModuleWorkQueue from './ModuleWorkQueue.svelte';
   import ModuleBooks from './ModuleBooks.svelte';
@@ -43,7 +44,7 @@
   let schema = $state<SchemaResponse | null>(null);
   const readingPreferences = getContext<Writable<ModuleReadingMap>>(moduleReadingContext) || writable<ModuleReadingMap>({});
   let readingOpen = $state(false);
-  let readerPreview = $state<{recordUid:string;file:FileAttachment}|null>(null);
+  let readerPreview = $state<{recordUid:string;fileUid:string}|null>(null);
   const formView = $derived(!previewOnly && recordReadingLayout($readingPreferences,moduleUid) === 'form');
   let sendRecord = $state<MxRecord | null>(null);
   let importer = $state<'new' | 'history' | null>(null);
@@ -109,6 +110,9 @@
   const canDelete = $derived(modulePermission ? modulePermission.can_delete : accessLevel <= 1);
   const canAttachments = $derived(modulePermission ? modulePermission.can_attachments : true);
   const eligibleFields = $derived(schema?.fields.filter((field) => field.active && (canAttachments || field.field_type !== 'attachments')).sort((a, b) => a.position - b.position) || []);
+  const readerFiles = $derived(readerPreview ? visibleRecordAttachments(rows.find(row => row.uid === readerPreview?.recordUid), eligibleFields, canAttachments) : []);
+  const readerFile = $derived(readerFiles.find(file => file.uid === readerPreview?.fileUid));
+  $effect(() => { if (readerPreview && (!readerFile || !formView)) readerPreview = null; });
   const defaultColumns = $derived(viewColumns.length ? viewColumns : eligibleFields.filter(field=>field.table_visible).map(field=>field.key));
   const selectedKeys = $derived([...defaultColumns.filter(key=>!columnOverrides.hidden.includes(key)),...columnOverrides.shown.filter(key=>!defaultColumns.includes(key))]);
   const visibleFields = $derived(viewColumns.length
@@ -625,7 +629,7 @@
                 </div>
               </header>
               <RecordDetails record={row} fields={eligibleFields} {moduleUid} sections={recordSections} {canAttachments}
-                onPreview={file=>readerPreview={recordUid:row.uid,file}}/>
+                onPreview={file=>readerPreview={recordUid:row.uid,fileUid:file.uid}}/>
             </article>
           </div>
         {/if}
@@ -699,8 +703,9 @@
 </section>
 
 {#if !formView}<TableScrollbar target={recordViewport} enabled={editor === undefined} alwaysVisible={continuous} />{/if}
-{#if readerPreview}
-  {#key readerPreview.file.uid}<RecordAttachmentPreview {moduleUid} recordUid={readerPreview.recordUid} file={readerPreview.file} onClose={()=>readerPreview=null}/>{/key}
+{#if readerPreview && readerFile}
+  <RecordAttachmentPreview {moduleUid} recordUid={readerPreview.recordUid} file={readerFile} files={readerFiles}
+    onSelect={fileUid=>{if(readerPreview)readerPreview.fileUid=fileUid;}} onClose={()=>readerPreview=null}/>
 {/if}
 
 {#if menuRow && rowMenuAnchor}
