@@ -274,6 +274,17 @@
 {#if selectedModule}
 <section class="module-workbench-scope" aria-label="Current module configuration scope"><button class="button small" type="button" disabled={loading} onclick={()=>void switchModule('')}><ArrowLeft size={16}/>All modules</button><span class="module-library-icon" style={`--module-accent:${selectedModule.color}`}><ModuleIcon name={selectedModule.icon} size={22}/></span><div><small>You are configuring</small><h2>{selectedModule.name}</h2></div><span class="scope-status">{moduleWorkspaceDirty?'Unsaved changes':'Existing module'}</span><button class="button" type="button" disabled={loading} onclick={()=>void openModuleCreate()}><Plus size={16}/>New module</button></section>
 <nav class="module-section-nav tab-track" use:tabIndicator aria-label="Module configuration sections">{#each sections as item}<button type="button" class:active={section===item.id} aria-current={section===item.id?'page':undefined} onclick={()=>void switchSection(item.id)}>{item.name}</button>{/each}</nav>
+<label class="module-section-picker">
+  Configuration section
+  <select value={section} onchange={async event => {
+    const control = event.currentTarget;
+    const next = sections.find(item => item.id === control.value);
+    if (next) await switchSection(next.id);
+    control.value = section;
+  }}>
+    {#each sections as item}<option value={item.id}>{item.name}</option>{/each}
+  </select>
+</label>
 {#if section!=='setup'}<p class="module-section-description">{sections.find(item=>item.id===section)?.description}</p>{/if}
 {#if loading}<p role="status">Loading {selectedModule.name} settings…</p>{/if}
 <div class="module-section-content tab-panel" use:tabPanel={sections.findIndex(item=>item.id===section)} inert={loading} aria-busy={loading}>
@@ -424,6 +435,12 @@
 {/if}
 
 <style>
+  .module-section-picker{display:none}
+  @media(max-width:640px){
+    nav.module-section-nav{display:none}
+    .module-section-picker{display:grid;gap:.35rem;margin-top:.85rem}
+    .module-section-picker select{width:100%;min-height:2.75rem}
+  }
   .module-appearance { grid-column: 1 / -1; min-width: 0; }
   .module-setup{max-width:65rem;margin-top:1rem;padding:clamp(1rem,3vw,1.75rem)}
   .module-setup header,.module-setup li{display:flex;align-items:center;justify-content:space-between;gap:.65rem 1.2rem;flex-wrap:wrap}

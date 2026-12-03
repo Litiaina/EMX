@@ -913,7 +913,13 @@
       {:else}
         <nav class="conversation-list" aria-label="Conversations">
           {#if loading}<div class="conversation-skeleton" aria-label="Loading conversations"><i></i><i></i><i></i></div>
-          {:else if !visibleChannels.length}<div class="empty-state compact"><strong>Nothing here yet</strong><p>{conversationSearch ? 'Try a different search.' : section === 'spaces' ? 'Create a space for a team or project.' : 'Start a private message or create a space.'}</p></div>
+          {:else if !visibleChannels.length}
+            <div class="empty-state compact">
+              <strong>{conversationSearch ? 'No matches' : section === 'spaces' ? 'No spaces yet' : 'No conversations yet'}</strong>
+              {#if conversationSearch}<p>Try a different search.</p>
+              {:else if section === 'spaces'}<button class="button small" type="button" onclick={chooseNewSpace}>Create a space</button>
+              {:else}<button class="button small" type="button" onclick={chooseNewPrivateMessage}>New message</button>{/if}
+            </div>
           {:else}{#each visibleChannels as channel}{@const directUser = channel.kind === 'direct' ? personByUid(channel.direct_user_uid) : null}{@const channelCall = activeCalls.find((call) => call.channel_uid === channel.uid)}<button class:active={selected?.uid === channel.uid} class:call-active={!!channelCall} onclick={() => openConversation(channel)}><span class:direct={channel.kind === 'direct'} class="channel-glyph">{#if directUser}<ProfileAvatar userUid={directUser.uid} name={directUser.name} updatedAt={directUser.profile_photo_updated_at} online={isDirectOnline(channel)} />{:else if channel.kind === 'direct'}{initials(channel.name)}{:else if channel.kind === 'channel'}<Hash size={15} />{:else}<UsersRound size={15} />{/if}</span><span class="channel-summary"><strong>{channel.name}</strong><small class:online={isDirectOnline(channel)}>{channelCall ? `${channelCall.participants.length} in call` : channelKind(channel)}</small></span><span class="channel-state">{#if channelCall}<b class="channel-call-badge" title="Call in progress"><Phone size={11} /> {channelCall.participants.length}</b>{:else if channel.unread_count}<b>{channel.unread_count > 99 ? '99+' : channel.unread_count}</b>{:else if channel.last_message_at}<time>{clock(channel.last_message_at)}</time>{/if}</span></button>{/each}{/if}
         </nav>
       {/if}
@@ -1038,7 +1044,7 @@
               <div class="composer-commandbar"><div><label class="composer-action" title={`Attach files up to ${sharedFileLimitLabel()}`} aria-label={`Attach files up to ${sharedFileLimitLabel()}`}><span><Paperclip size={13} /></span><span class="composer-action-label">Attach</span><input type="file" multiple disabled={sending || !!pendingSend} onchange={(event) => { if (event.currentTarget.files) queueSharedFiles(event.currentTarget.files); event.currentTarget.value = ''; }} /></label><button class:active={toolsOpen} class="composer-action" type="button" disabled={sending || !!pendingSend} onclick={() => toolsOpen = !toolsOpen} title="Add context" aria-label="Add context"><span><Link2 size={13} /></span><span class="composer-action-label">Add context</span></button></div><span class="composer-hint">Type @ to mention · Enter to send · Shift + Enter for a new line</span><button class="button primary send-message icon-label" disabled={sending || driveCopying || (!pendingSend && !body.trim() && !pendingFiles.length && !pendingRecordUids.length)}>{#if !sending}<Send size={13} />{/if}<span class="send-message-label">{sending ? 'Sending…' : pendingSend ? 'Retry send' : 'Send'}</span></button></div>
             </div>
           </form>
-        {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark"><MessageCircle size={24}/></div><h2>Choose a conversation</h2><button class="button primary" onclick={() => createOpen = true}>Create a space</button></div>{/if}
+        {:else}<div class="collaboration-empty"><div class="collaboration-empty-mark"><MessageCircle size={24}/></div><h2>Choose a conversation</h2><div class="button-row"><button class="button primary" type="button" onclick={chooseNewPrivateMessage}><MessageCircle size={16}/>New message</button><button class="button" type="button" onclick={chooseNewSpace}>Create a space</button></div></div>{/if}
       </main>
 
       {#if detailsOpen && selected}

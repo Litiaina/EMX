@@ -1,4 +1,4 @@
-import {apiJson,apiUpload,jsonRequest} from './client';
+import {ApiError,apiJson,apiUpload,jsonRequest} from './client';
 import {operationUid} from './operation';
 export interface UpdatePolicy {mode:'manual'|'automatic';start_hour:number;end_hour:number;utc_offset_minutes:number}
 export interface UpdateOperation {uid:string;action:string;phase:string;message:string;version:string|null;bytes:number;total:number;started_at:number;updated_at:number;error:string|null}
@@ -10,6 +10,12 @@ export interface UpdateStatus {
 export interface UpdateHealth {configured:boolean;version:string;ready:boolean;maintenance:boolean;scheduled_at:number|null}
 export const loadUpdateStatus=(signal?:AbortSignal)=>apiJson<UpdateStatus>('/mx/v1/admin/updates',{signal,cache:'no-store',timeoutMs:5000,maxAttempts:1});
 export const loadUpdateHealth=(signal?:AbortSignal)=>apiJson<UpdateHealth>('/mx/v1/system/update-health',{signal,cache:'no-store',timeoutMs:5000,maxAttempts:1},false);
+export function isHeldOperatorRoute(reason: unknown) {
+  // Preview builds share this response with the database-readiness gate.
+  // Confirm server readiness separately before presenting an operator-only route.
+  return reason instanceof ApiError && reason.status === 503 &&
+    reason.message === 'EMX business backend port is incomplete; this route is not active. No SQLite fallback was used.';
+}
 export const queueUpdate=(action:'check'|'stage'|'install',version?:string,operation_uid=operationUid())=>apiJson<{operation_uid:string}>(`/mx/v1/admin/updates/${action}`,{...jsonRequest('POST',{operation_uid,version:version??null}),timeoutMs:10000,maxAttempts:1});
 export const saveUpdatePolicy=(policy:UpdatePolicy)=>{
   // Switching to manual must not trap the operator behind invalid, now-hidden

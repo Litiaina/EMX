@@ -345,6 +345,14 @@
 
 <svelte:window onclick={event => { if (!(event.target instanceof Node) || !menu?.contains(event.target)) closeMenu(); }} onkeydown={event => { if (event.key === 'Escape') closeMenu(true); }} />
 
+{#snippet fileSearch()}
+  <div class="library-search">
+    <FileSearchField bind:value={search} label="Search files in this location"
+      placeholder={location.prefix ? 'Search this location' : 'Search files'} maxLength={120}
+      onSearch={() => navigate(location.prefix, search.trim(), location.kind)}/>
+  </div>
+{/snippet}
+
 <section class="files-workspace" aria-labelledby="workspace-files-title" inert={!!renaming}>
   <header class="heading">
     <h1 id="workspace-files-title">Files</h1>
@@ -369,6 +377,9 @@
     </div>
   {:else}
     {#if !location.prefix}
+      <div class="files-home-search">{@render fileSearch()}</div>
+    {/if}
+    {#if atHome}
       <nav class="source-cards" aria-label="File locations">
         {#each sources.slice(1) as source}
           <button type="button" onclick={() => navigate(source.path)}>
@@ -449,11 +460,7 @@
           {/if}
         </div>
         <div class="search-tools">
-          <div class="library-search">
-            <FileSearchField bind:value={search} label="Search files in this location"
-              placeholder={location.prefix ? 'Search this location' : 'Search files'} maxLength={120}
-              onSearch={() => navigate(location.prefix, search.trim(), location.kind)}/>
-          </div>
+          {#if location.prefix}{@render fileSearch()}{/if}
           <button class="button" type="button" aria-expanded={filtersOpen} aria-controls="file-view-options" onclick={() => filtersOpen = !filtersOpen}><SlidersHorizontal size={16}/> Filters</button>
         </div>
       </div>
@@ -641,9 +648,10 @@
   .library-heading { margin-bottom: .85rem; }
   .library-heading > span { color: var(--muted); font-size: .8rem; }
   .library-controls { margin-bottom: .95rem; gap: .8rem; }
-  .search-tools { flex: 0 1 23rem; }
+  .search-tools:has(.library-search) { flex: 0 1 23rem; }
   .search-tools > .button { flex: none; }
   .library-search { flex: 1; min-width: 0; }
+  .files-home-search { width: min(32rem, 100%); margin-bottom: 1rem; }
   .address-row, .query-status, .listing-options { display: flex; align-items: center; gap: .6rem; min-width: 0; margin-bottom: .75rem; }
   .breadcrumbs { flex: 1; overflow: auto; scrollbar-width: thin; white-space: nowrap; }
   .breadcrumbs :global(svg) { flex: none; color: var(--muted); }
@@ -744,7 +752,7 @@
     .source-cards { gap: .5rem; margin-bottom: 1.2rem; }
     .source-cards button { min-height: 4.7rem; padding: .55rem; gap: .4rem; }
     .heading { margin-bottom: .95rem; }
-    .file-command-slot, .search-tools { flex: 1 1 100%; }
+    .file-command-slot, .search-tools:has(.library-search) { flex: 1 1 100%; }
     .source-column, .date-column { display: none; }
     table { table-layout: fixed; }
     td, th { padding-inline: .22rem; }

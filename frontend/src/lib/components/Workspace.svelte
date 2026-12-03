@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tabPanel } from '../util/tabIndicator';
-  import { onMount, onDestroy, untrack, setContext } from 'svelte';
+  import { onMount, onDestroy, untrack, setContext, tick } from 'svelte';
   import { writable } from 'svelte/store';
   import type { ModuleReadingMap } from '../api/domain';
   import { moduleReadingContext } from '../util/readingPreferences';
@@ -54,7 +54,7 @@
   let disposed=false;let preferenceLoad=0;
   let notificationRequests=new AbortController();
   let pageLeaving=false;
-  onDestroy(()=>{disposed=true;preferenceLoad++;notificationRequests.abort();});
+  onDestroy(()=>{disposed=true;preferenceLoad++;notificationRequests.abort();moduleRequest?.abort();});
   setContext(moduleReadingContext, readingPreferences);
   const driveUploads = untrack(() => createDriveUploads(session.uid));
   const desktopAlerts = untrack(() => new DesktopNotifications(session.uid));
@@ -75,9 +75,19 @@
   let desktop = $state(desktopQuery.matches);
   let desktopOpen = $state(false);
   const navigationOpen = $derived(desktop ? desktopOpen : mobileOpen);
+  const mobileNavigationOpen = $derived(!desktop && mobileOpen);
+  async function closeMobileNavigation(restoreFocus = true) {
+    if (!mobileOpen) return;
+    mobileOpen = false;
+    await tick();
+    if (restoreFocus && !mobileOpen && (document.activeElement === document.body || document.getElementById('workspace-navigation')?.contains(document.activeElement))) {
+      document.getElementById('workspace-navigation-trigger')?.focus();
+    }
+  }
   function toggleNavigation() {
     if (desktop) desktopOpen = !desktopOpen;
-    else mobileOpen = !mobileOpen;
+    else if (mobileOpen) void closeMobileNavigation();
+    else mobileOpen = true;
   }
   onMount(() => {
     const resizeNavigation = (event: MediaQueryListEvent) => {
@@ -98,6 +108,13 @@
   let notificationInitialization:Promise<void>|null=null;
   let desktopTestRequested=false;
   let modules = $state<ModuleDefinition[]>([]);
+  let modulesLoaded = $state(false);
+  let modulesLoading = $state(true);
+  let moduleLoadFailed = $state(false);
+  const moduleListStatus = $derived(moduleLoadFailed ? 'error' : modulesLoading && !modulesLoaded ? 'loading' : 'ready');
+  let moduleRequest: AbortController | undefined;
+  let reloadModules = false;
+  let directModule = $state(false);
   let selectedModuleUid = $state('mx-default-records');
   let linkedRecordUid = $state('');
   let linkedRecordFocusAttachments = $state(false);
@@ -164,7 +181,7 @@
         selectModuleFromHash();
         if (linkedRecordUid) linkedRecordRequestRevision++;
         view = next;
-        mobileOpen = false;
+        void closeMobileNavigation();
       }
     };
     const handleResize = () => { if (autoScale) applyScale(); };
@@ -204,15 +221,27 @@
   });
 
   async function loadWorkspaceModules() {
-    if(disposed||pageLeaving)return;
+    if (disposed || pageLeaving) return;
+    if (moduleRequest) { reloadModules = true; return; }
+    const request = moduleRequest = new AbortController();
+    modulesLoading = true;
+    moduleLoadFailed = false;
     try {
-      const result = await loadModules();
+      const result = await loadModules(request.signal);
+      if (request.signal.aborted) return;
       modules = result.modules.filter((module) => module.active);
-      selectModuleFromHash();
-      if (!modules.some((module) => module.uid === selectedModuleUid)) selectedModuleUid = modules[0]?.uid || 'mx-default-records';
+      modulesLoaded = true;
+      if (!directModule && !modules.some((module) => module.uid === selectedModuleUid)) selectedModuleUid = modules[0]?.uid || 'mx-default-records';
     } catch {
       // Keep the last acknowledged navigation through a transient outage.
       // Every module/data request still enforces current server permissions.
+      if (!request.signal.aborted) moduleLoadFailed = true;
+    } finally {
+      moduleRequest = undefined;
+      if (!request.signal.aborted) {
+        modulesLoading = false;
+        if (reloadModules) { reloadModules = false; void loadWorkspaceModules(); }
+      }
     }
   }
 
@@ -223,7 +252,9 @@
     const [page, queryText] = location.hash.replace(/^#\/?/, '').split('?');
     showInbox = page === 'dashboard' && new URLSearchParams(queryText || '').get('inbox') === '1';
     const match = location.hash.match(/^#\/?module\/([^/?#]+)/);
+    directModule = !!match;
     if (!match) {
+      if (!modules.some((module) => module.uid === selectedModuleUid)) selectedModuleUid = modules[0]?.uid || 'mx-default-records';
       linkedRecordUid = '';
       linkedRecordFocusAttachments = false;
       linkedReplyUid = '';
@@ -239,8 +270,8 @@
     linkedMessageUid = '';
     linkedDriveItemUid = '';
     linkedDriveLocate = false;
-    const uid = decodeURIComponent(match[1]);
-    if (!modules.length || modules.some((module) => module.uid === uid)) selectedModuleUid = uid;
+    try { selectedModuleUid = decodeURIComponent(match[1]); }
+    catch { selectedModuleUid = ''; }
     const query = location.hash.split('?')[1] || '';
     const parameters = new URLSearchParams(query);
     linkedRecordUid = parameters.get('record') || '';
@@ -558,7 +589,7 @@
       linkedReplyUid = data && typeof data==='object' && !Array.isArray(data) && typeof data.reply_uid==='string' ? data.reply_uid : '';
       linkedRecordRequestRevision += 1;
       view = 'records';
-      mobileOpen = false;
+      void closeMobileNavigation();
       location.hash = `module/${encodeURIComponent(recordIntent.moduleUid)}?record=${encodeURIComponent(recordIntent.recordUid)}${recordIntent.focusAttachments ? '&attachments=1' : ''}${linkedReplyUid ? '&reply='+encodeURIComponent(linkedReplyUid) : ''}`;
     }
     else if (item.target_type === 'channel' && item.target_uid) location.hash = `collaboration?channel=${encodeURIComponent(item.target_uid)}`;
@@ -572,7 +603,7 @@
   function go(next: View, replace = false) {
     if (!allowed(next)) return;
     if (next === 'search' && view === 'search') {
-      document.getElementById('workspace-search-input')?.focus();
+      void closeMobileNavigation(false).then(() => document.getElementById('workspace-search-input')?.focus());
       return;
     }
     const url = `#${next}`;
@@ -580,7 +611,7 @@
     // pushState does not emit hashchange. Clear old route targets before the
     // destination mounts, rather than waiting for a later live resync.
     selectModuleFromHash();
-    view = next; mobileOpen = false;
+    view = next; void closeMobileNavigation();
   }
   function closeLinkedFile() {
     history.replaceState(null, '', previousFileHash || `#${view}`);
@@ -593,7 +624,7 @@
     const url = `#module/${encodeURIComponent(uid)}`;
     if (location.hash !== url) history[replace ? 'replaceState' : 'pushState'](null, '', url);
     selectModuleFromHash();
-    view = 'records'; mobileOpen = false;
+    view = 'records'; void closeMobileNavigation();
   }
   function dismissLinkedDriveItem() {
     linkedDriveItemUid = '';
@@ -610,6 +641,7 @@
     history.replaceState(null, '', `${route}${remaining ? `?${remaining}` : ''}`);
   }
   function refreshCurrent(explicit = true) {
+    if (explicit && (view === 'records' || view === 'dashboard')) void loadWorkspaceModules();
     if (view === 'records') recordRevision += 1;
     else if (view === 'dashboard') dashboardRevision += 1;
     else if (view === 'drive') dashboardRevision += 1;
@@ -766,17 +798,17 @@
   }
 </script>
 
-<svelte:window onkeydown={event => { if (event.key === 'Escape' && mobileOpen) mobileOpen = false; }} />
+<svelte:window onkeydown={event => { if (event.key === 'Escape' && !event.defaultPrevented && mobileNavigationOpen) { event.preventDefault(); void closeMobileNavigation(); } }} />
 
 <div class="application" class:expanded-navigation={desktop && desktopOpen}>
-  <WorkspaceSidebar {deployment} {session} {modules} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} onToggle={toggleNavigation} onOpenSettings={openDisplaySettings} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
-  <main class="main-stage" use:tabPanel={{
+  <WorkspaceSidebar {deployment} {session} {modules} {moduleListStatus} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} mobile={!desktop} onToggle={toggleNavigation} onRetryModules={loadWorkspaceModules} onOpenSettings={() => { void closeMobileNavigation(false); openDisplaySettings(); }} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
+  <main class="main-stage" inert={mobileNavigationOpen} use:tabPanel={{
     index: viewOrder.indexOf(view),
     key: view === 'records' ? `records:${selectedModuleUid}` : view,
     childSelector: ':scope > :is(.workspace-page,.module-workspace,.account-page,.module-access-empty,.drive,.files-workspace)'
   }}>
     <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
-    <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={()=>{localStorage.setItem('mx_admin_tab','updates');window.dispatchEvent(new Event('mx:open-updates'));go('admin');}} />
+    <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={() => { location.hash = 'admin?section=updates'; }} />
     {#if view === 'search'}
       {#await import('./WorkspaceSearch.svelte')}
         <p class="muted" role="status">Opening Search…</p>
@@ -790,9 +822,17 @@
     </DashboardView>
     {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} focusReplyUid={linkedReplyUid} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
     {:else if view === 'records'}<section class="panel module-access-empty">
-      {#if session.access_level === 0}
+      {#if moduleListStatus === 'loading'}
+        <h2 role="status">Loading modules…</h2>
+      {:else if moduleListStatus === 'error'}
+        <h2>Could not load modules</h2><p role="alert">The module list could not be refreshed. Try again to check your current access.</p>
+        <button class="button" type="button" onclick={() => void loadWorkspaceModules()}>Retry loading modules</button>
+      {:else if directModule}
+        <h2>Module unavailable</h2><p>This module may have been archived, or your account may not have access to it.</p>
+        <button class="button" type="button" onclick={() => go('records')}>Open available modules</button>
+      {:else if session.access_level === 0}
         <h2>Create your first module</h2><p>This workspace starts empty. Define your own modules and fields before entering records.</p>
-        <button class="button primary" type="button" onclick={() => { localStorage.setItem('mx_admin_tab','schema');go('admin'); }}>Open Modules &amp; fields</button>
+        <a class="button primary" href="#admin?section=schema">Open Modules &amp; fields</a>
       {:else}
         <h2>No module access</h2><p>Your account has not been granted access to any active record module. Ask an EMX administrator to assign the modules needed for your work.</p>
         <button class="button" type="button" onclick={() => go('collaboration')}>Open collaboration</button>
@@ -804,7 +844,7 @@
     {:else if view === 'admin' && session.access_level === 0}<AdminView {session} revision={adminRevision} refreshRevision={adminRefreshRevision} onFilesAccessChanged={() => { filesRevision++; void refreshFilesAccess(); }} administrationLabel={deployment.terminology.administration_label} dashboardLabel={deployment.terminology.dashboard_label} />
     {:else}<AccountSecurity {session} {onSessionChanged} {onSessionEnded} />{/if}
   </main>
-  {#if mobileOpen && !desktop}<button class="sidebar-scrim" aria-label="Close menu" onclick={() => mobileOpen = false}></button>{/if}
+  {#if mobileNavigationOpen}<button class="sidebar-scrim" aria-label="Close menu" tabindex="-1" onclick={() => void closeMobileNavigation()}></button>{/if}
 </div>
 
 {#if linkedFile}

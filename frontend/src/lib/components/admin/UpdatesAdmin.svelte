@@ -6,31 +6,44 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import {ConnectionError} from '../../api/client';
-  import {loadUpdateStatus,queueUpdate,saveUpdatePolicy,uploadUpdatePackage,updateActive,offsetLabel,type UpdateStatus,type UpdatePolicy} from '../../api/updates';
+  import {isHeldOperatorRoute,loadUpdateHealth,loadUpdateStatus,queueUpdate,saveUpdatePolicy,uploadUpdatePackage,updateActive,offsetLabel,type UpdateStatus,type UpdatePolicy} from '../../api/updates';
   import {requestConfirmation} from '../../confirmation';
   import {operationUid} from '../../api/operation';
   let {revision=0}:{revision?:number}=$props();
   let status=$state<UpdateStatus|null>(null),problem=$state(''),notice=$state(''),connection=$state(''),pending=$state(''),waiting=$state(false),polling=$state(false);
+  let installedVersion = $state('');
+  let operatorOnly = $state(false);
   let policy=$state<UpdatePolicy>({mode:'manual',start_hour:2,end_hour:3,utc_offset_minutes:480}),dirty=$state(false),file=$state<File|null>(null),uploaded=$state(0),uploadTotal=$state(0);
   let feedbackAt=$state<'actions'|'policy'|'upload'>('actions');
   let uncertain:{uid:string;action:'check'|'stage'|'install';version?:string}|undefined;
   let uncertainIdle=$state(0);
   let alive=true,controller:AbortController|undefined,uploadController:AbortController|undefined,timer:ReturnType<typeof setTimeout>|undefined;
-  const active=$derived(!!pending||waiting||!!status?.busy||updateActive(status?.operation));
+  const working=$derived(!!pending||waiting||!!status?.busy||updateActive(status?.operation));
+  const active=$derived(working||!!connection);
   const offsets=Array.from({length:105},(_,i)=>-720+i*15);
   function when(value?:number|null){return value?new Date(value).toLocaleString():'Not yet';}
   function bytes(value:number){return value>=1024**3?`${(value/1024**3).toFixed(2)} GiB`:value>=1024**2?`${(value/1024**2).toFixed(1)} MiB`:`${Math.round(value/1024)} KiB`;}
   function errorMessage(reason:unknown){return reason instanceof Error?reason.message:'The update request failed.';}
-  function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(()=>void refresh(),active?1500:30000);}
+  function schedule(){clearTimeout(timer);if(alive)timer=setTimeout(()=>void refresh(),working?1500:30000);}
   async function refresh(){
     if(!alive||polling)return;polling=true;const request=controller=new AbortController();
-    try {const result=await loadUpdateStatus(request.signal);if(!alive||request.signal.aborted)return;status=result;connection='';if(result.policy&&!dirty)policy={...result.policy};if(waiting&&uncertain){if(result.operation?.uid===uncertain.uid||result.history?.some(op=>op.uid===uncertain?.uid)){waiting=false;uncertain=undefined;problem='';notice='The queued request was confirmed from EMX’s durable job history.';}else if(!result.busy&&!updateActive(result.operation))uncertainIdle++;}}
-    catch(reason){if(alive&&!request.signal.aborted)connection=status?.maintenance||['activating','validating','rolling_back'].includes(status?.operation?.phase||'')?'EMX is restarting. This page will reconnect automatically.':errorMessage(reason);}
+    try {const result=await loadUpdateStatus(request.signal);if(!alive||request.signal.aborted)return;status=result;installedVersion=result.current_version;operatorOnly=false;connection='';if(result.policy&&!dirty)policy={...result.policy};if(waiting&&uncertain){if(result.operation?.uid===uncertain.uid||result.history?.some(op=>op.uid===uncertain?.uid)){waiting=false;uncertain=undefined;problem='';notice='The queued request was confirmed from EMX’s durable job history.';}else if(!result.busy&&!updateActive(result.operation))uncertainIdle++;}}
+    catch(reason){
+      if (!alive || request.signal.aborted) return;
+      const health = await loadUpdateHealth(request.signal).catch(() => null);
+      if (!alive || request.signal.aborted) return;
+      if (health?.version) installedVersion = health.version;
+      operatorOnly = isHeldOperatorRoute(reason) && health?.ready === true;
+      if (operatorOnly) { status = null; connection = ''; }
+      else connection = health?.maintenance || status?.maintenance || ['activating','validating','rolling_back'].includes(status?.operation?.phase||'')
+        ? 'EMX is restarting. This page will reconnect automatically.'
+        : isHeldOperatorRoute(reason) ? 'EMX could not confirm server readiness. Check again when the service reconnects.' : errorMessage(reason);
+    }
     finally{if(controller===request){polling=false;controller=undefined;schedule();}}
   }
   async function run(action:'check'|'stage'|'install'){
-    if(active)return;const version=action==='stage'?status?.available?.version:action==='install'?status?.staged?.version:undefined;
-    if(action==='install'&&!await requestConfirmation({title:`Install EMX ${version}?`,description:`EMX will warn connected clients, pause new requests, stop the service, verify a final SQLite backup and activate the matching binary/frontend. Failed activation restores the previous application and database before access reopens. The restart interrupts active calls and transfers.`,confirmLabel:'Install and restart',tone:'primary'}))return;
+    if(active||operatorOnly||connection)return;const version=action==='stage'?status?.available?.version:action==='install'?status?.staged?.version:undefined;
+    if(action==='install'&&!await requestConfirmation({title:`Install EMX ${version}?`,description:'EMX will warn connected clients and pause requests while the worker verifies a PostgreSQL and N1 recovery point and activates the new release. Failed activation triggers recovery before access reopens. The restart interrupts active calls and transfers.',confirmLabel:'Install and restart',tone:'primary'}))return;
     pending=action;feedbackAt='actions';problem='';notice='';const uid=operationUid();
     try {await queueUpdate(action,version,uid);if(alive){waiting=true;uncertain={uid,action,version};uncertainIdle=0;notice='Job queued. You can leave this page; the independent worker continues.';}}
     catch(reason){if(alive){if(reason instanceof ConnectionError){waiting=true;uncertain={uid,action,version};uncertainIdle=0;problem='EMX did not acknowledge the request. Checking its durable status; this page will not submit it again.';}else problem=errorMessage(reason);}}
@@ -46,18 +59,20 @@
 </script>
 
 <section class="panel section-panel updates-panel" aria-label="EMX updates">
-  <header class="updates-heading"><div><p class="eyebrow">Release management</p><h2>EMX updates</h2><p class="muted">Installed <strong>{status?.current_version||'Checking…'}</strong>{#if status?.configured} · {status.channel==='rc'?'Stable + release candidates':'Stable releases'}{/if}</p></div><button class="button" type="button" disabled={polling} onclick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button></header>
+  <header class="updates-heading"><div><p class="eyebrow">Release management</p><h2>EMX updates</h2><p class="muted">Installed version <strong>{installedVersion || (connection ? 'Unavailable' : 'Checking…')}</strong>{#if status?.configured} · {status.channel==='rc'?'Stable + release candidates':'Stable releases'}{/if}</p></div><button class="button" type="button" disabled={polling} onclick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button></header>
   {#if connection}<div class="notice warning" role="alert">{connection}</div>{/if}
   {#if problem&&feedbackAt==='actions'}<div class="notice error" role="alert">{problem}</div>{/if}
   {#if notice&&feedbackAt==='actions'}<div class="notice success" role="status">{notice}</div>{/if}
-  {#if waiting&&uncertainIdle>=2}<div class="notice warning"><span>No matching job is recorded in two fresh status checks. Retrying uses the same idempotent request ID.</span><button class="button" disabled={!!pending} onclick={()=>void retryUnconfirmed()}>Retry the same request</button></div>{/if}
-  {#if !status}<p class="muted">{connection?'Status could not be loaded. Use Refresh status to retry.':'Loading release and worker status…'}</p>
+  {#if waiting&&uncertainIdle>=2}<div class="notice warning"><span>No matching job is recorded in two fresh status checks. Retrying uses the same idempotent request ID.</span><button class="button" disabled={!!pending || !!connection} onclick={()=>void retryUnconfirmed()}>Retry the same request</button></div>{/if}
+  {#if operatorOnly}<div class="update-setup"><ShieldCheck size={28}/><h3>Updates are managed by the deployment operator</h3><p>This deployment does not provide update actions in EMX. The operator can check the installed version and follow the managed update procedure in <code>docs/updates.md</code>.</p></div>
+  {:else if !status}
+    {#if !connection}<p class="muted" role="status">Loading release and worker status…</p>{/if}
   {:else if !status.configured}<div class="update-setup"><ShieldCheck size={28}/><h3>One-time deployment setup required</h3><p>{status.message}</p><p>The operator provisions a release signing public key, managed binary/frontend slots and systemd worker units. See <code>docs/updates.md</code>. Private signing keys must never be installed on the EMX server.</p></div>
   {:else}
     {#if !status.managed}<div class="notice warning" role="status">Downloads and verification are available, but installation is disabled until this service runs from the managed <code>current</code> slot. Follow the one-time deployment setup.</div>{/if}
     <div class="release-grid">
       <article class="release-card"><h3>Available release</h3>{#if status.available}<strong class="release-version">{status.available.version}</strong><p>Signed release metadata verified against this deployment’s trusted key.</p>{:else}<p>No newer trusted release found.</p>{/if}<p class="muted">Last check: {when(status.last_checked_at)}</p><div class="release-actions"><button class="button" disabled={active} onclick={()=>void run('check')}><RefreshCw size={15}/> Check for updates</button>{#if status.available&&status.available.version!==status.staged?.version}<button class="button primary" disabled={active} onclick={()=>void run('stage')}><Download size={15}/> Download and verify</button>{/if}</div>{#if status.available?.notes}<details><summary>Release notes</summary><pre class="release-notes">{status.available.notes}</pre></details>{/if}</article>
-      <article class="release-card"><h3>Ready to install</h3>{#if status.staged}<strong class="release-version">{status.staged.version}</strong><p>Signature, platform and installed-file checksums verified. The previous release and final SQLite snapshot are retained for rollback.</p><button class="button primary" disabled={active||!status.managed||status.staged.version===status.current_version} onclick={()=>void run('install')}>{status.staged.version===status.current_version?'Already installed':'Install now…'}</button>{:else}<p>Download a release or upload a signed offline package. Verification finishes before installation can begin.</p>{/if}<p class="muted">Worker last seen: {when(status.worker_last_started_at)}</p></article>
+      <article class="release-card"><h3>Ready to install</h3>{#if status.staged}<strong class="release-version">{status.staged.version}</strong><p>Signature, platform and installed-file checksums verified. The worker retains the previous release and its recovery point for rollback.</p><button class="button primary" disabled={active||!status.managed||status.staged.version===status.current_version} onclick={()=>void run('install')}>{status.staged.version===status.current_version?'Already installed':'Install now…'}</button>{:else}<p>Download a release or upload a signed offline package. Verification finishes before installation can begin.</p>{/if}<p class="muted">Worker last seen: {when(status.worker_last_started_at)}</p></article>
     </div>
     {#if status.operation}
       {@const operation=status.operation}

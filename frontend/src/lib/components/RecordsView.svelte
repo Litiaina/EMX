@@ -578,7 +578,7 @@
       <button class="button record-search-submit" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/><span>Search</span></button>
     </form>
     {#if !formView}<details class="toolbar-menu"><summary class="button">Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>{/if}
-    <button class="button reading-settings-button" type="button" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={15} aria-hidden="true"/>Reading settings</button>
+    <button class="button reading-settings-button" type="button" aria-label="Reading settings" title="Reading settings" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={15} aria-hidden="true"/><span>Reading settings</span></button>
     <button class="button records-refresh-button" type="button" aria-label="Refresh" title="Refresh records" onclick={() => refresh(true)}><RefreshCw size={16} aria-hidden="true"/><span>Refresh</span></button>
     {#if moduleUid}<ModuleWorkQueue {moduleUid} moduleName={recordPlural} {revision} onOpen={uid=>void openLinkedRecord(uid)}/>{/if}
     {#if moduleUid}{#key moduleUid}<ModuleBooks {moduleUid} moduleName={recordPlural} {revision}/>{/key}{/if}
@@ -588,9 +588,12 @@
   {#if error}<div class="notice error">{error}</div>{/if}
   {#if continuous && updatesAvailable}<div class="record-updates" role="status"><span>Records changed. Your browsing position is kept.</span><button class="button small" disabled={loading} onclick={()=>void refresh(true)}>Refresh this view</button></div>{/if}
   <div class="records-view-controls">
-    <div class="records-result-summary" aria-live="polite" aria-label={`${total.toLocaleString()} ${total === 1 ? recordSingular.toLowerCase() : recordPlural.toLowerCase()}`}>
-      <span><strong>{total.toLocaleString()}</strong> {total === 1 ? 'result' : 'results'}</span>
-      <small>{loading?'Loading…':continuous?`${rows.length.toLocaleString()} cached${edgeLoading?` · Loading ${edgeDirection==='before'?'earlier':'more'}…`:!windowAfter?' · End of results':''}`:rows.length ? `Showing ${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, total).toLocaleString()}` : 'No rows in this view'}</small>
+    <div class="records-result-summary" aria-live="polite">
+      {#if loading && !rows.length}<span>Loading records…</span>
+      {:else}
+        <span><strong>{total.toLocaleString()}</strong> {total === 1 ? 'result' : 'results'}</span>
+        <small>{loading?'Refreshing…':continuous?`${rows.length.toLocaleString()} cached${edgeLoading?` · Loading ${edgeDirection==='before'?'earlier':'more'}…`:!windowAfter?' · End of results':''}`:rows.length ? `Showing ${((page - 1) * pageSize + 1).toLocaleString()}–${Math.min(page * pageSize, total).toLocaleString()}` : 'No rows in this view'}</small>
+      {/if}
     </div>
     {#if continuous}<div class="record-window-controls" role="group" aria-label="Load record windows">
       <button class="button" aria-label="Load earlier" title="Load earlier records" disabled={loading||edgeLoading||!windowBefore} onclick={()=>void loadEdge('before')}><ChevronUp size={16} aria-hidden="true" /></button>
@@ -753,6 +756,11 @@
   @media(min-width:821px){.continuous-records tfoot th,.continuous-records tfoot td{position:sticky;bottom:0;z-index:6;}}
   @media(max-width:820px){.records-table.continuous-records{overflow:auto;}.continuous-records tbody{gap:0;}.continuous-records tr.clickable-row{margin-bottom:.55rem;}.record-window-gap{display:block;}.record-window-gap>td{display:block;width:100%;}.records-view-controls{gap:.5rem;}.records-view-controls .records-result-summary{flex-basis:100%;}.continuous-records tfoot{display:none;}.record-mobile-totals{display:block;padding:.5rem;border:1px solid var(--line);border-radius:.45rem;font-size:.8rem;}.record-mobile-totals dl>div{display:flex;justify-content:space-between;gap:.5rem;padding:.3rem;}.record-mobile-totals dd{font-weight:600;}}
   .records-refresh-button { order: 4; }
+  @media(max-width:520px){
+    .records-page .reading-settings-button{min-width:2.75rem;justify-content:center;padding-inline:.45rem}
+    .reading-settings-button > span{display:none}
+    .records-page .advanced-search{margin-bottom:.35rem;padding:.45rem .65rem}
+  }
   .module-import-trigger { order: 5; flex: 0 0 auto; width: 2.2rem; padding-inline: 0; justify-content: center; }
   .module-import-menu { position: fixed; visibility: hidden; min-width: 13rem; z-index: 120; overflow: auto; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; box-shadow: var(--shadow-popover); color: var(--text); font-size: calc(.8rem * var(--font-scale)); }
   .module-import-menu button { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 2.5rem; padding: .65rem .75rem; border: 0; border-radius: .35rem; text-align: left; font: inherit; line-height: 1.35; color: inherit; background: transparent; cursor: pointer; }

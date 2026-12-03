@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tabIndicator } from '../util/tabIndicator';
+  import { focusDialog } from '../util/focusDialog';
   import Download from '@lucide/svelte/icons/download';
   import FileText from '@lucide/svelte/icons/file-text';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
@@ -27,13 +28,16 @@
     deployment,
     session,
     modules,
+    moduleListStatus,
     view,
     selectedModuleUid,
     selectedModule,
     live,
     filesAvailable = false,
     open,
+    mobile,
     onToggle,
+    onRetryModules,
     onOpenSettings,
     onSignOut,
     onNavigate,
@@ -43,13 +47,16 @@
     deployment: DeploymentConfig;
     session: Session;
     modules: ModuleDefinition[];
+    moduleListStatus: 'loading' | 'ready' | 'error';
     view: View;
     selectedModuleUid: string;
     selectedModule: ModuleDefinition | null;
     live: boolean;
     filesAvailable?: boolean;
     open: boolean;
+    mobile: boolean;
     onToggle: () => void;
+    onRetryModules: () => void;
     onOpenSettings: () => void;
     onSignOut: () => void;
     onNavigate: (view: View) => void;
@@ -69,13 +76,13 @@
   }
 </script>
 
-<aside class:open class="sidebar" aria-label="Workspace navigation">
+<aside id="workspace-navigation" class:open class="sidebar" aria-label="Workspace navigation" inert={mobile && !open} use:focusDialog={mobile && open} tabindex="-1">
   <header class="sidebar-account">
     <button class:active={view === 'account'} class="profile-button" type="button" title="My account" onclick={() => onNavigate('account')}>
       <span><ProfileAvatar userUid={session.uid} name={session.name} updatedAt={session.profile_photo_updated_at} /></span>
       <div><strong>{session.name}</strong><small>{session.email}</small></div>
     </button>
-    <button class="sidebar-toggle" type="button" aria-label="Collapse navigation" aria-expanded={open} onclick={onToggle}>
+    <button class="sidebar-toggle" type="button" aria-label={mobile ? 'Close navigation' : 'Collapse navigation'} aria-controls="workspace-navigation" aria-expanded={open} data-dialog-initial-focus onclick={onToggle}>
       <PanelLeftClose size={17}/>
     </button>
   </header>
@@ -96,12 +103,12 @@
       </button>
       {#if open && modulesExpanded}
         <section id="workspace-module-shortcuts" class="module-shortcuts" aria-label="Module shortcuts">
-          <button type="button" class="browse-modules" onclick={() => moduleBrowserOpen = true}><span><Search size={16}/></span><b>Browse all modules ({availableModules.length})</b></button>
+          <button type="button" class="browse-modules" onclick={() => moduleBrowserOpen = true}><span><Search size={16}/></span><b>Browse all modules{moduleListStatus === 'ready' ? ` (${availableModules.length})` : ''}</b></button>
           {#if availableModules.length}<input type="search" aria-label="Filter module shortcuts" placeholder="Find a module…" bind:value={moduleQuery}/>{/if}
           <div class="module-shortcut-list">
             {#each shortcuts as module (module.uid)}<button class:active={view === 'records' && selectedModuleUid === module.uid} title={module.name} onclick={() => chooseModule(module.uid)}><span style={`color:${module.color}`}><ModuleIcon name={module.icon} size={17}/></span><b>{module.name}</b></button>{/each}
           </div>
-          {#if !shortcutMatches.length}<p>{availableModules.length ? 'No matching modules.' : 'No modules available yet.'}</p>{:else if shortcutMatches.length > shortcuts.length}<p>Showing {shortcuts.length} of {shortcutMatches.length}. Browse all to see more.</p>{/if}
+          {#if !shortcutMatches.length}<p>{moduleListStatus === 'loading' ? 'Loading modules…' : moduleListStatus === 'error' ? 'Could not load modules.' : availableModules.length ? 'No matching modules.' : 'No modules available yet.'}</p>{:else if shortcutMatches.length > shortcuts.length}<p>Showing {shortcuts.length} of {shortcutMatches.length}. Browse all to see more.</p>{/if}
         </section>
       {/if}
     {/if}
@@ -150,7 +157,7 @@
   </footer>
 </aside>
 
-{#if moduleBrowserOpen}<ModuleBrowser modules={availableModules} selectedModuleUid={view === 'records' ? selectedModuleUid : ''} onChoose={chooseModule} onClose={() => moduleBrowserOpen = false}/>{/if}
+{#if moduleBrowserOpen}<ModuleBrowser modules={availableModules} status={moduleListStatus} onRetry={onRetryModules} selectedModuleUid={view === 'records' ? selectedModuleUid : ''} onChoose={chooseModule} onClose={() => moduleBrowserOpen = false}/>{/if}
 
 <style>
   .main-nav .expanded-trigger { grid-template-columns: 1.75rem minmax(0, 1fr) 1rem; padding-right: .6rem; }

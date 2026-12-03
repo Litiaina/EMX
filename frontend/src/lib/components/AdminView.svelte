@@ -20,7 +20,6 @@
   import UpdatesAdmin from './admin/UpdatesAdmin.svelte';
   import UploadLimitsSettings from './admin/UploadLimitsSettings.svelte';
   let { session, revision = 0, refreshRevision = 0, administrationLabel = 'Administration', dashboardLabel = 'Dashboard', onFilesAccessChanged = () => {} }: { session: Session; revision?: number; refreshRevision?: number; administrationLabel?: string; dashboardLabel?: string; onFilesAccessChanged?: () => void } = $props();
-  let tab = $state<'accounts' | 'files-access' | 'schema' | 'dashboard' | 'trash' | 'deployment' | 'backups' | 'updates' | 'audit'>('accounts');
   const tabs = $derived([
     { id: 'accounts', label: 'Accounts', icon: UsersRound },
     { id: 'files-access', label: 'Files access', icon: FolderKey },
@@ -32,24 +31,32 @@
     { id: 'updates', label: 'Updates', icon: RefreshCw },
     { id: 'audit', label: 'Audit', icon: ScrollText },
   ] as const);
+  let tab = $state(readTab());
   // A live reconnect is not permission to discard a form. Read-only lists may
   // reload in the background; editor panels remount only on explicit Refresh.
   const panelRevision = $derived(tab === 'audit' || tab === 'trash' ? revision : refreshRevision);
-  onMount(() => {
+  function readTab() {
     const route = new URLSearchParams(location.hash.split('?')[1] || '');
-    if (route.has('module')) { tab = 'schema'; return; }
-    const section = route.get('section');
-    if (section === 'files-access' || section === 'dashboard') { tab = section; return; }
-    const stored = localStorage.getItem('mx_admin_tab');
-    switch (stored) {
-      case 'operations': tab = 'deployment'; break;
-      case 'accounts': case 'files-access': case 'schema': case 'dashboard':
-      case 'trash': case 'deployment': case 'backups': case 'updates': case 'audit':
-        tab = stored;
+    if (route.has('module')) return 'schema';
+    let section = route.get('section');
+    if (!section) {
+      try { section = localStorage.getItem('mx_admin_tab'); } catch { /* Use the default when storage is unavailable. */ }
     }
+    return tabs.find(item => item.id === (section === 'operations' ? 'deployment' : section))?.id ?? 'accounts';
+  }
+  onMount(() => {
+    const syncTabFromHash = () => { if (/^#\/?admin(?:\?|$)/.test(location.hash)) tab = readTab(); };
+    window.addEventListener('hashchange', syncTabFromHash);
+    return () => window.removeEventListener('hashchange', syncTabFromHash);
   });
-  function setTab(next: typeof tab) { tab = next; localStorage.setItem('mx_admin_tab', next); }
-  onMount(()=>{const open=()=>setTab('updates');window.addEventListener('mx:open-updates',open);return()=>window.removeEventListener('mx:open-updates',open);});
+  function setTab(next: typeof tab) {
+    if (next === tab) return;
+    // Give the initial section a stable URL before adding a history entry.
+    if (/^#\/?admin$/.test(location.hash)) history.replaceState(null, '', `#admin?section=${tab}`);
+    tab = next;
+    try { localStorage.setItem('mx_admin_tab', next); } catch { /* The URL still preserves navigation. */ }
+    location.hash = `admin?section=${next}`;
+  }
 </script>
 
 <section class="workspace-page admin-page" aria-labelledby="administration-title">
@@ -64,7 +71,7 @@
   <div class="admin-content tab-panel" use:tabPanel={tabs.findIndex(item => item.id === tab)}>
     {#if tab === 'deployment'}<UploadLimitsSettings />{/if}
     {#if tab === 'updates'}<UpdatesAdmin {revision} />{:else}
-      {#key panelRevision}
+      {#key `${tab}:${panelRevision}`}
         {#if tab === 'accounts'}<AccountsAdmin {session} />{:else if tab === 'files-access'}<FilesAccessAdmin onChanged={onFilesAccessChanged} />{:else if tab === 'schema'}<SchemaAdmin {session} />{:else if tab === 'dashboard'}<DashboardAdmin />{:else if tab === 'trash'}<TrashAdmin />{:else}<OperationsAdmin section={tab} />{/if}
       {/key}
     {/if}

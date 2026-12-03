@@ -104,6 +104,8 @@ try {
   const timingViews=['Primary records','Other records'].map((name,index)=>({id:`records-${index}`,name,
    kind:'records',title_field:'subject',fields:['subject'],summary_fields:[],description:''}));
   let checkModuleLoading=false;
+  let pauseModules;
+  let failModuleList = false;
   let fileLinkDenied = false;
   let pauseListing;
   const direct = {uid:'file-link-chat',kind:'direct',name:'Sam Rivera',description:'',
@@ -117,7 +119,11 @@ try {
    else if(url.pathname==='/mx/v1/auth/session')body={uid:'user-fixture',name:'Alex Chen',email:'alex@example.invalid',access_level:accessLevel,access_name:accessLevel===0?'Administrator':'Editor',totp_enabled:false};
    else if(url.pathname==='/mx/v1/auth/bootstrap/status')body={setup_required:false};
    else if(url.pathname==='/mx/v1/account/preferences')body={preferences:{auto_scale:true,font_size_px:16,notifications:{}},revision:1};
-   else if(url.pathname==='/mx/v1/modules')body={modules:checkModuleLoading?[timingModule]:[]};
+   else if(url.pathname==='/mx/v1/modules'){
+    if (pauseModules) await pauseModules;
+    if (failModuleList) { status=400; body={error:'Module list unavailable'}; }
+    else body={modules:checkModuleLoading?[timingModule]:[]};
+   }
    else if(url.pathname===`${timingPath}/workspace`)body={revision:1,layout:{default_view:timingViews[0].id,views:timingViews,sections:[]}};
    else if(url.pathname===`${timingPath}/schema`)body={revision:1,viewer_access_level:0,system_fields:[],fields:[{
     uid:'field-subject',key:'subject',label:'Subject',field_type:'text',required:false,unique_value:false,
@@ -158,7 +164,11 @@ try {
    else if(url.pathname==='/mx/v1/notifications')body={notifications:[],unread:0,server_time:Date.now()};
    else if(url.pathname==='/mx/v1/presence')body={online:0,accounts:[]};
    else if(url.pathname==='/mx/v1/dashboard/config')body={config:{widgets:[],show_user_performance:false},revision:1};
-   else if(url.pathname==='/mx/v1/system/update-health')body={configured:false,ready:true,maintenance:false};
+   else if(url.pathname==='/mx/v1/system/update-health')body={configured:false,ready:true,maintenance:false,version:'1.0.0'};
+   else if(['/mx/v1/admin/updates','/mx/v1/admin/backups'].includes(url.pathname)){
+    status=503;
+    body={error:'EMX business backend port is incomplete; this route is not active. No SQLite fallback was used.'};
+   }
    else if(url.pathname==='/mx/v1/drive')body={
     items:[{uid:'drive-fixture',current_version_uid:'saved-version',name:'Drive sample.txt',kind:'file',
      owner_uid:'user-fixture',parent_uid:null,permission:'owner',size:12,mime_type:'text/plain',
@@ -556,6 +566,7 @@ try {
    await page.setViewportSize({width:960,height:640});
    const driveSearch=page.getByRole('searchbox',{name:'Search EMX Drive',exact:true});
    assert.ok(await hasOneSearchFocusRing(driveSearch), 'EMX Drive has the same single focus ring');
+   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Drive has no page-level horizontal overflow at half screen');
    await page.screenshot({path:join(artifacts,`${engine}-drive-search-960.png`)});
    await page.setViewportSize({width:1440,height:950});
    await page.getByRole('button',{name:'More actions for Drive sample.txt',exact:true}).click();
@@ -596,16 +607,48 @@ try {
    await page.screenshot({path:join(artifacts,`${engine}-origin-desktop-dark.png`),fullPage:true});
    await page.setViewportSize({width:390,height:850});
    await sidebar.waitFor({state:'hidden'});
-   await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
+   assert.ok(await page.evaluate(() => {
+    const search = document.querySelector('.files-workspace input[type="search"]');
+    const recent = document.querySelector('.recent-section');
+    return search.getBoundingClientRect().bottom < recent.getBoundingClientRect().top;
+   }), 'Files search precedes discovery content on the phone');
+   const drawerTrigger=topbar.getByRole('button',{name:'Open navigation',exact:true});
+   await drawerTrigger.press('Enter');
    await sidebar.waitFor();
+   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Close navigation');
+   assert.ok(await page.locator('.main-stage').evaluate(node => node.inert));
+   await sidebar.getByRole('button',{name:'Sign out',exact:true}).focus();
+   await page.keyboard.press('Tab');
+   assert.ok(await sidebar.evaluate(node => node.contains(document.activeElement)));
+   await page.keyboard.press('Shift+Tab');
+   assert.equal(await sidebar.getByRole('button',{name:'Sign out',exact:true}).evaluate(node => node === document.activeElement),true);
+   await sidebar.getByRole('button',{name:'Modules',exact:true}).click();
+   await sidebar.getByRole('button',{name:/Browse all modules/}).click();
+   const browserDialog=page.getByRole('dialog',{name:'Browse modules'});
+   await browserDialog.getByRole('searchbox',{name:'Search modules'}).waitFor();
+   await page.keyboard.press('Escape');
+   await browserDialog.waitFor({state:'hidden'});
+   assert.ok(await sidebar.isVisible());
    await page.keyboard.press('Escape');
    await sidebar.waitFor({state:'hidden'});
+   assert.ok(await drawerTrigger.evaluate(node => node === document.activeElement));
+   const notifications=topbar.getByRole('button',{name:/^Notifications/});
+   await notifications.press('Enter');
+   await page.keyboard.press('Tab');
+   await page.keyboard.press('Escape');
+   assert.ok(await notifications.evaluate(node => node === document.activeElement));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'full workspace fits on mobile');
    await page.screenshot({path:join(artifacts,`${engine}-origin-mobile.png`),fullPage:true});
    checkModuleLoading=true;
    await page.setViewportSize({width:1440,height:950});
    const firstModuleRequest=requests.length;
+   const modulesDelayed=Promise.withResolvers();
+   pauseModules=modulesDelayed.promise;
    await page.goto(base+'/__origin-workspace-review?fixture=module#module/timing-fixture');
+   await page.locator('.module-access-empty').getByRole('status').getByText('Loading modules…',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:'Create your first module',exact:true}).count(),0);
+   pauseModules=undefined;
+   modulesDelayed.resolve();
    const moduleTable=page.getByRole('table',{name:'Timing records',exact:true});
    await moduleTable.getByText('Module record loaded',{exact:true}).waitFor();
    const moduleRequests=()=>requests.slice(firstModuleRequest).map(request=>request.path);
@@ -621,6 +664,27 @@ try {
    await page.locator('.records-table[aria-busy="false"]').waitFor();
    assert.equal(requestCount('schema'),2,'Manual refresh still reads the current schema');
    assert.equal(requestCount('records'),3);
+   await page.evaluate(() => location.hash = 'module/not-in-this-workspace');
+   await page.getByRole('heading',{name:'Module unavailable'}).waitFor();
+   assert.equal(await moduleTable.count(),0,'An unavailable module link must not silently open the first module');
+   failModuleList=true;
+   await page.goto(base+'/__origin-workspace-review?fixture=module-retry#module/timing-fixture');
+   const retryModules=page.getByRole('button',{name:'Retry loading modules'});
+   await retryModules.waitFor();
+   failModuleList=false;
+   await retryModules.click();
+   await moduleTable.getByText('Module record loaded',{exact:true}).waitFor();
+   const beforeBackups=requests.length;
+   await page.goto(base+'/__origin-workspace-review#admin?section=backups');
+   await page.getByText('Backups are managed by the deployment operator').waitFor();
+   assert.equal(await page.getByRole('button',{name:'Create backup'}).count(),0);
+   assert.ok(!requests.slice(beforeBackups).some(({path})=>path==='/mx/v1/admin/audit'));
+   const adminNav=page.getByRole('navigation',{name:'Administration sections'});
+   await adminNav.getByRole('button',{name:'Updates',exact:true}).click();
+   await page.getByRole('heading',{name:'Updates are managed by the deployment operator'}).waitFor();
+   assert.match(await page.locator('.updates-heading').innerText(),/Installed version 1\.0\.0/);
+   await page.goBack();
+   await page.getByText('Backups are managed by the deployment operator').waitFor();
    checkModuleLoading=false;
    accessLevel=2;
    const policyRequests=requests.filter(request=>request.path==='/mx/v1/files/policy').length;

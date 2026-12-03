@@ -15,6 +15,9 @@
   import DownloadIcon from '@lucide/svelte/icons/download';
   import Eye from '@lucide/svelte/icons/eye';
   import HistoryIcon from '@lucide/svelte/icons/history';
+  import Link2 from '@lucide/svelte/icons/link-2';
+  import MessagesSquare from '@lucide/svelte/icons/messages-square';
+  import Paperclip from '@lucide/svelte/icons/paperclip';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Upload from '@lucide/svelte/icons/upload';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -732,7 +735,24 @@
       {/if}
       <div class="record-header-title">{#if current && !canWrite}<p class="eyebrow">{recordLabel}</p>{/if}<h2 id={titleId}>{current && !canWrite ? recordIdentity(current) : `${current ? 'Edit' : 'New'} ${recordLabel}`}</h2>{#if current && canWrite}<p class="muted record-dialog-context">{recordIdentity(current)}</p>{/if}</div>
       </div>
-      <div class="inline-actions">{#if current && allowEdit && !canWrite}<button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>{/if}{#if current && moduleUid && !canWrite}<button class="button small" type="button" aria-expanded={discussionOpen} onclick={()=>discussionOpen=!discussionOpen}>Discussion</button>{/if}{#if current}<button class="button small icon-label" type="button" disabled={busy || deletedRemotely} onclick={() => sendOpen = true}><Send size={15}/>Send record</button><button class="button small" type="button" onclick={copyRecordLink}>Copy link</button><button bind:this={historyButtonElement} class="button small icon-label" type="button" onclick={openHistory}><HistoryIcon size={15} />History</button>{/if}{#if canAttachments && (fields.some(field => field.field_type === 'attachments' && states[field.key]?.visible) || unassignedFiles.length)}<button class="button small attachment-shortcut" type="button" onclick={jumpToAttachments}>Attachments{current ? ` · ${attachmentCount}` : ''}</button>{/if}<button class="icon-button" type="button" onclick={attemptClose} aria-label="Close"><X size={18} /></button></div>
+      <div class="record-header-actions" role="group" aria-label="Record actions">
+        {#if current && allowEdit && !canWrite}
+          <button class="button primary small icon-label" type="button" onclick={onEdit}><Pencil size={14} />Edit {recordLabel.toLowerCase()}</button>
+        {/if}
+        {#if current && moduleUid && !canWrite}
+          <button class="icon-button" type="button" aria-label="Discussion" title="Discussion" aria-expanded={discussionOpen} onclick={() => discussionOpen = !discussionOpen}><MessagesSquare size={17} /></button>
+        {/if}
+        {#if current}
+          <button class="icon-button" type="button" disabled={busy || deletedRemotely} aria-label="Send record" title="Send record" onclick={() => sendOpen = true}><Send size={17}/></button>
+          <button class="icon-button" type="button" aria-label="Copy link" title="Copy link" onclick={copyRecordLink}><Link2 size={17}/></button>
+          <button bind:this={historyButtonElement} class="icon-button" type="button" aria-label="History" title="History" onclick={openHistory}><HistoryIcon size={17} /></button>
+        {/if}
+        {#if canAttachments && (fields.some(field => field.field_type === 'attachments' && states[field.key]?.visible) || unassignedFiles.length)}
+          {@const label = current ? `Attachments · ${attachmentCount}` : 'Attachments'}
+          <button class="icon-button attachment-shortcut" type="button" aria-label={label} title={label} onclick={jumpToAttachments}><Paperclip size={17}/>{#if current && attachmentCount}<small aria-hidden="true">{attachmentCount}</small>{/if}</button>
+        {/if}
+      </div>
+      <button class="icon-button record-header-close" type="button" onclick={attemptClose} aria-label="Close" title="Close"><X size={18} /></button>
     </header>
   {/if}
   <div class="record-dialog-body">
@@ -860,13 +880,18 @@
   .record-heading-identity { display: flex; align-items: center; gap: .75rem; min-width: 0; --record-photo-size: 3rem; }
   .record-editor-overlay{place-items:center;padding:clamp(.6rem,2.5vw,1.5rem)}
   .record-editor-overlay>.record-dialog{display:flex;flex-direction:column;width:min(100%,64rem);max-height:calc(100dvh - clamp(1.2rem,5vw,3rem));min-height:0;padding:0;overflow:hidden;border-radius:var(--card-radius)}
-  .record-dialog>.dialog-head{flex:none;align-items:center;flex-wrap:wrap;margin:0;padding:clamp(.85rem,2vw,1.2rem);border-bottom:1px solid var(--line);background:var(--surface-raised)}
-  .record-dialog>.dialog-head .inline-actions{flex-wrap:wrap;min-width:0}
+  .record-dialog>.dialog-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;flex:none;align-items:center;gap:.45rem;margin:0;padding:clamp(.85rem,2vw,1.2rem);border-bottom:1px solid var(--line);background:var(--surface-raised)}
+  .record-header-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;min-width:0}
+  .record-header-actions:empty{display:none}
+  .record-header-close{grid-column:3;grid-row:1}
+  .record-header-actions .icon-button,.record-header-close{min-width:2.25rem;min-height:2.25rem}
+  .attachment-shortcut{gap:.2rem;padding-inline:.45rem}
   .record-dialog>.record-dialog-body{overflow:auto;overscroll-behavior:contain;min-height:0;min-width:0;padding:clamp(.8rem,2vw,1.2rem)}
   .record-dialog .dialog-actions{position:static;margin:0;padding-top:.8rem;flex-wrap:wrap}
-  @media(max-width:520px){
-    .record-dialog>.dialog-head{gap:.55rem;align-items:flex-start}
-    .record-dialog>.dialog-head .inline-actions{justify-content:flex-start}
+  @media(max-width:700px){
+    .record-dialog>.dialog-head{grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+    .record-header-close{grid-column:2}
+    .record-header-actions{grid-column:1/-1;grid-row:2}
   }
   .record-reader{display:grid;gap:1rem;min-width:0}
   .record-header-title{min-width:0;overflow-wrap:anywhere}

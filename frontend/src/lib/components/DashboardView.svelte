@@ -16,6 +16,10 @@
   let showPerformance = $state(false);
   let period = $state('30d'); let dateFrom = $state(''); let dateTo = $state('');
   let loading = $state(true); let error = $state(''); let lastRevision = $state(untrack(() => revision));
+  let moduleListResolved = $state(false);
+  let moduleListError = $state(false);
+  let reportsLoaded = $state(false);
+  let loadedPeriod = $state('');
   let exportError = $state('');
   let refreshId = 0;
   const hasReports = $derived(widgets.length > 0 || showPerformance);
@@ -47,21 +51,30 @@
     const id = ++refreshId;
     const from = dateFrom;
     const to = dateTo;
+    const rangeLabel = periodLabel();
     loading = true; error = '';
     try {
-      const [config, moduleData, currentPresence] = await Promise.all([loadDashboardConfig(), loadModules(), loadPresence()]);
+      const [config, moduleData, currentPresence] = await Promise.allSettled([loadDashboardConfig(), loadModules(), loadPresence()]);
       if (id !== refreshId) return;
-      presence = currentPresence;
-      modules = moduleData.modules.filter((module) => module.active);
+      if (currentPresence.status === 'fulfilled') presence = currentPresence.value;
+      moduleListError = moduleData.status === 'rejected';
+      if (moduleData.status === 'rejected') throw moduleData.reason;
+      moduleListResolved = true;
+      modules = moduleData.value.modules.filter((module) => module.active);
       if (!modules.some((module) => module.uid === exportModuleUid)) exportModuleUid = modules[0]?.uid || 'mx-default-records';
       const readableModules = new Set(modules.map((module) => module.uid));
-      widgets = (Array.isArray(config.config.widgets) ? config.config.widgets : []).filter((widget) => readableModules.has(widget.module_uid || 'mx-default-records'));
-      showPerformance = config.config.show_user_performance === true && isAdmin;
+      widgets = widgets.filter(widget => readableModules.has(widget.module_uid || 'mx-default-records'));
+      if (config.status === 'rejected') throw config.reason;
+      const { widgets: configuredWidgets, show_user_performance } = config.value.config;
+      const nextWidgets = (Array.isArray(configuredWidgets) ? configuredWidgets : []).filter((widget) => readableModules.has(widget.module_uid || 'mx-default-records'));
+      const nextShowPerformance = show_user_performance === true && isAdmin;
       const [reports, activity] = await Promise.all([
-        Promise.allSettled(widgets.map(widget => actionRate(widget, from, to))),
-        showPerformance ? userPerformance(from, to).then(result => result.rows, () => null) : []
+        Promise.allSettled(nextWidgets.map(widget => actionRate(widget, from, to))),
+        nextShowPerformance ? userPerformance(from, to).then(result => result.rows, () => null) : []
       ]);
       if (id !== refreshId) return;
+      widgets = nextWidgets;
+      showPerformance = nextShowPerformance;
       widgetRows = {};
       widgetErrors = {};
       reports.forEach((report, index) => {
@@ -70,6 +83,8 @@
         else widgetErrors[uid] = report.reason instanceof Error ? report.reason.message : 'This measure could not be loaded.';
       });
       performance = activity || [];
+      loadedPeriod = rangeLabel;
+      reportsLoaded = true;
       if (activity === null) error = 'User activity could not be loaded. Refresh data to try again.';
     } catch (reason) {
       if (id === refreshId) error = reason instanceof Error ? reason.message : 'Dashboard data could not be loaded.';
@@ -139,14 +154,16 @@
 
   <div class="dashboard-overview" aria-busy={loading}>
   {#if hasReports}{@render periodControls(true)}{/if}
-  {#if error}<div class="notice error">{error}</div>{/if}
+  {#if error}<div class="notice error" role="alert">{error}</div>{/if}
+  {#if loading && reportsLoaded}<p class="muted" role="status">Refreshing dashboard…</p>{/if}
+  {#if error && reportsLoaded && !hasReports}<button class="button dashboard-retry" type="button" onclick={refresh}>Retry loading dashboard</button>{/if}
   {#if exportError}<div class="notice error" role="alert">{exportError}</div>{/if}
 
-  {#if !loading && widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} measured</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matching {recordPlural.toLowerCase()}</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
+  {#if widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} measured</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matching {recordPlural.toLowerCase()}</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
 
-  {#if loading}
+  {#if loading && !reportsLoaded}
     <div class="panel loading-card" role="status"><div class="loader"></div><span>Loading dashboard…</span></div>
-  {:else if error && !hasReports}
+  {:else if error && !reportsLoaded}
     <button class="button dashboard-retry" type="button" onclick={refresh}>Retry loading dashboard</button>
   {:else if !hasReports}
     <section class="dashboard-report-setup" aria-labelledby="dashboard-report-setup-title">
@@ -191,19 +208,19 @@
 
   <section class="panel section-panel dashboard-exports">
     <div class="panel-heading">
-      <div><h2>Data exports</h2><p class="muted">{modules.length ? 'Download CSV files for the selected module.' : 'Create a module before exporting records or attachments.'}</p></div>
+      <div><h2>Data exports</h2><p class="muted">{moduleListError ? 'Could not refresh modules for export.' : !moduleListResolved ? 'Loading modules for export…' : modules.length ? 'Download CSV files for the selected module.' : isAdmin ? 'Create a module before exporting records or attachments.' : 'Your account has no modules available for export.'}</p></div>
       {#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}
     </div>
     {#if isAdmin && !hasReports}{@render periodControls(false)}{/if}
     <div class="button-row">
-      <button class="button" disabled={!modules.length} onclick={() => void downloadReport('records')}>Detailed records</button>
-      <button class="button" disabled={!modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>
+      <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('records')}>Detailed records</button>
+      <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>
       {#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}
     </div>
   </section>
   </div>
 
-  {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {periodLabel().toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
+  {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {loadedPeriod.toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
   </div>
   {/if}
   </div>

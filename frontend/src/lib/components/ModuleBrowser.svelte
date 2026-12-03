@@ -7,8 +7,8 @@
   import { matchingModules, moduleGroup, orderedModules } from '../util/moduleNavigation';
   import ModuleIcon from './ModuleIcon.svelte';
 
-  let { modules, selectedModuleUid, onChoose, onClose }: {
-    modules: ModuleDefinition[]; selectedModuleUid: string;
+  let { modules, status, onRetry, selectedModuleUid, onChoose, onClose }: {
+    modules: ModuleDefinition[]; status: 'loading' | 'ready' | 'error'; onRetry: () => void; selectedModuleUid: string;
     onChoose: (uid: string) => void; onClose: () => void;
   } = $props();
   const pageSize = 40;
@@ -31,7 +31,9 @@
       <label class="module-browser-search"><span class="sr-only">Search modules</span><Search size={17}/><input type="search" aria-label="Search modules" placeholder="Search modules…" bind:this={searchInput} bind:value={query} oninput={() => page = 0}/></label>
       {#if groups.length}<label>Group<select aria-label="Filter modules by group" bind:value={group} onchange={() => page = 0}><option value="">All groups</option>{#each groups as value}<option value={value}>{value}</option>{/each}</select></label>{/if}
     </div>
-    <p class="module-browser-count" role="status">{results.length} module{results.length === 1 ? '' : 's'}{query || group ? ' matching' : ' available'}</p>
+    {#if status === 'loading'}<p class="module-browser-count" role="status">Loading modules…</p>
+    {:else if status === 'error'}<div class="module-browser-count"><p role="alert">Could not refresh modules.</p><button class="button small" type="button" onclick={onRetry}>Retry loading modules</button></div>
+    {:else}<p class="module-browser-count" role="status">{results.length} module{results.length === 1 ? '' : 's'}{query || group ? ' matching' : ' available'}</p>{/if}
     <div class="module-browser-results" bind:this={list}>
       {#each visible as module (module.uid)}
         <button class:current={module.uid === selectedModuleUid} type="button" aria-label={`Open ${module.name}`} onclick={() => onChoose(module.uid)}>
@@ -39,7 +41,7 @@
           <span><strong>{module.name}</strong><small>{module.description || 'Open workspace'}</small><em>{moduleGroup(module) || 'Ungrouped'}{module.uid === selectedModuleUid ? ' · Current module' : ''}</em></span>
         </button>
       {:else}
-        <div class="module-browser-empty"><h3>{available.length ? 'No matching modules' : 'No modules available'}</h3><p>{available.length ? 'Try a different name or group.' : 'An administrator can create modules and assign your access.'}</p>{#if query || group}<button class="button" type="button" onclick={() => { query = ''; group = ''; page = 0; searchInput?.focus(); }}>Clear filters</button>{/if}</div>
+        {#if status === 'ready'}<div class="module-browser-empty"><h3>{available.length ? 'No matching modules' : 'No modules available'}</h3><p>{available.length ? 'Try a different name or group.' : 'An administrator can create modules and assign your access.'}</p>{#if query || group}<button class="button" type="button" onclick={() => { query = ''; group = ''; page = 0; searchInput?.focus(); }}>Clear filters</button>{/if}</div>{/if}
       {/each}
     </div>
     {#if results.length > pageSize}<footer aria-label="Module pages"><span>{currentPage * pageSize + 1}–{Math.min((currentPage + 1) * pageSize, results.length)} of {results.length}</span><button class="button small" type="button" disabled={currentPage === 0} onclick={() => changePage(currentPage - 1)}>Previous</button><button class="button small" type="button" disabled={currentPage === lastPage} onclick={() => changePage(currentPage + 1)}>Next</button></footer>{/if}

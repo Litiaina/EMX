@@ -1363,16 +1363,6 @@ button.message-reply-quote:hover { background: color-mix(in srgb, var(--primary)
 .dashboard-context-filters legend { padding-inline: .3rem; color: var(--muted); font-size: calc(.68rem * var(--font-scale)); font-weight: 800; }
 .dashboard-context-filters ul { grid-column: 1 / -1; display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
 .dashboard-context-filters li { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem .5rem; border-radius: .35rem; background: var(--surface-2); font-size: calc(.68rem * var(--font-scale)); }
-.operations-section-deployment > section:nth-of-type(n+2),
-.operations-section-deployment > .update-boundary,
-.operations-section-backups > form,
-.operations-section-backups > section:nth-of-type(1),
-.operations-section-backups > section:nth-of-type(3),
-.operations-section-updates > form,
-.operations-section-updates > section:not(.update-boundary),
-.operations-section-audit > form,
-.operations-section-audit > section:nth-of-type(1),
-.operations-section-audit > section:nth-of-type(2) { display: none; }
 .update-readiness { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin-block: .8rem; }
 .update-readiness article { padding: .8rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface-2); }
 .update-readiness p { margin: .3rem 0 0; color: var(--muted); font-size: calc(.72rem * var(--font-scale)); }

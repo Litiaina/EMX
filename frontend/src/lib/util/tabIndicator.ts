@@ -79,11 +79,10 @@ export const tabPanel: Action<HTMLElement, TabPosition> = (container, position) 
         const panel = typeof next === 'number' ? container : container.querySelector(next.childSelector);
         if (!panel) return;
         panel.setAttribute('data-motion-panel', '');
-        // Screen-sized panels have little inline gutter on phones. Vertical
-        // motion keeps their controls within the viewport during navigation.
-        const movement = matchMedia('(max-width: 820px)').matches ? 'translateY' : 'translateX';
+        // Wide panels reach the edge of the viewport even on desktop.
+        // Keep movement on the scroll axis to avoid a transient scrollbar.
         animation = panel.animate([
-          { transform: `${movement}(${direction * 10}px)`, opacity: .72 },
+          { transform: `translateY(${direction * 8}px)`, opacity: .72 },
           { transform: 'none', opacity: 1 }
         ], { duration: 240, easing: 'cubic-bezier(.22,.75,.24,1)' });
       });

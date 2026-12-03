@@ -363,6 +363,8 @@
   .segments button { min-height: 2.05rem; border-color: transparent; background: transparent; }
   .segments button.active { border-color: var(--line); background: var(--surface); font-weight: 650; }
   .drive-toolbar { justify-content: space-between; flex-wrap: wrap; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
+  .drive-toolbar > nav { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .drive-toolbar > nav button { justify-content: center; }
   .drive-search { width: min(23rem, 100%); min-width: 0; }
   input, select { font: inherit; font-size: .9rem; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .4rem; padding: .5rem .6rem; min-width: 0; } input { width: 100%; } .drive-location { justify-content: space-between; padding: .8rem 0; } .breadcrumbs { flex-wrap: wrap; min-width: 0; } .breadcrumbs button { border: 0; background: transparent; padding: .2rem .4rem; text-align: left; overflow-wrap: anywhere; } .view-actions { flex-shrink: 0; }
   .files { border: 1px solid var(--line); border-radius: .6rem; overflow: auto; background: var(--surface); max-height:clamp(18rem,calc(100dvh - 22rem),48rem); overscroll-behavior:contain; user-select:none; } .files:focus-visible { outline:2px solid var(--collab-selected-border); outline-offset:2px; }

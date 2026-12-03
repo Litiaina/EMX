@@ -300,7 +300,7 @@
             </details>
           {:else}
             <h3 id="layout-step-heading" bind:this={heading} tabindex="-1">Check your workspace</h3>
-            <p>Open each screen in the preview. When it looks right, save it for everyone who uses {module.name}.</p>
+            <p>Choose a screen below to check its layout. Save when it’s ready for everyone who uses {module.name}.</p>
             {@render tabs(false)}
             <p>First screen <strong>{layout.views.find(view=>view.id===layout.default_view)?.name}</strong></p>
             {#if issues.length}<ul class="notice error">{#each new Set(issues) as issue}<li>{issue}</li>{/each}</ul>{/if}
@@ -319,7 +319,7 @@
       </div>
 
       <aside class="panel preview-panel" aria-label="Workspace preview">
-        <header><div><h3>Live preview</h3><p>Preview as administrator</p></div>
+        <header><div><h3>Layout preview</h3><p>Administrator view · read-only preview</p></div>
           <div class="preview-actions">
             <span class="preview-state" class:unsaved={dirty}><span aria-hidden="true"></span>{saving?'Saving…':dirty?'Unsaved changes':'Saved layout'}</span>
             {#if layout.views.length}<button class="button small widen" type="button" aria-pressed={widePreview} onclick={()=>widePreview=!widePreview}>{widePreview?'Side-by-side preview':'Widen preview'}</button>{/if}
