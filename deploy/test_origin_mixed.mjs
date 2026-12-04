@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 
 assert.equal(process.env.EMX_MIX_CONFIRM, 'empty-local-preview');
 const directory = await realpath(process.env.EMX_MIX_DIRECTORY);
@@ -22,10 +23,23 @@ const password = `Test only! ${randomUUID()}`;
 const requests = [];
 const sockets = [];
 const requestedUsers = 100;
+const waveCount = envInteger('EMX_MIX_WAVES', 1, 1, 60);
+const gapMs = envInteger('EMX_MIX_GAP_MS', 0, 0, 30_000);
+const payloadBytes = envInteger('EMX_MIX_PAYLOAD_BYTES', 16_384, 1024, 4 * 1024 ** 2);
+const waves = [];
 let phase = 'setup';
 let elapsed = 0;
 let results = [];
 let processIds = [];
+
+function envInteger(name, fallback, min, max) {
+  const configured = process.env[name];
+  if (configured === undefined) return fallback;
+  const value = Number(configured);
+  assert.ok(/^\d+$/.test(configured) && Number.isInteger(value) && value >= min && value <= max,
+    `${name} must be an integer between ${min} and ${max}`);
+  return value;
+}
 
 async function request(server, label, path, {token, method = 'GET', body, expected = 200, bytes = false} = {}) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -57,7 +71,7 @@ async function request(server, label, path, {token, method = 'GET', body, expect
 const get = (server,label,path,token) => request(server,label,path,{token});
 const post = (server,label,path,token,body,expected = 200) => request(server,label,path,{token,method:'POST',body,expected});
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const payload = i => Buffer.concat([Buffer.from(`EMX synthetic file ${i}\n`),Buffer.alloc(16_384,i)]);
+const payload = i => Buffer.concat([Buffer.from(`EMX synthetic file ${i}\n`),Buffer.alloc(payloadBytes,i)]);
 
 async function connect(user, server) {
   const { ticket } = await post(server,'live-ticket','/live/ticket',user.access_token,undefined,201);
@@ -108,7 +122,8 @@ async function work(user, index, admin, modulePath, attachmentField, witness) {
       const [{uid}] = saved.attachments;
       const downloaded = await request(server,'attachment-download',`/records/${record.uid}/attachments/${uid}/download`,{token,bytes:true});
       assert.equal(digest(downloaded),digest(data));
-      const files = await get(peer,'files-list','/files?flat=true&limit=50',token);
+      const query = index < requestedUsers ? '' : `&q=Mixed-${index}.bin`;
+      const files = await get(peer,'files-list',`/files?flat=true&limit=50${query}`,token);
       assert.ok(files.entries.some(entry=>entry.file?.file_name===`Mixed-${index}.bin`),'Published attachment is discoverable');
     }
   } else if (profile === 'drive-upload') {
@@ -126,7 +141,8 @@ async function work(user, index, admin, modulePath, attachmentField, witness) {
     const found = await get(peer,'workspace-search','/search?q=Qualification%20witness&scope=records',token);
     assert.ok(JSON.stringify(found).includes(witness),'Search returns the seeded witness');
   } else {
-    const conversation = await post(server,'chat-direct','/collaboration/direct',token,{user_uid:admin.uid},201);
+    const conversation = await post(server,'chat-direct','/collaboration/direct',token,
+      {user_uid:admin.uid},index < requestedUsers ? 201 : 200);
     const path = `/collaboration/channels/${conversation.uid}/messages`;
     const body = `Mixed workload message ${index}`;
     const saved = await post(peer,'chat-send',path,token,{operation_uid:randomUUID(),body},201);
@@ -187,12 +203,22 @@ try {
   assert.equal(presence.online,requestedUsers);
   phase = 'mixed';
   const started = performance.now();
-  const settled = await Promise.allSettled(users.map((user,index)=>work(user,index,admin,modulePath,field.uid,witness.uid)));
-  elapsed = Math.round(performance.now()-started);
-  results = settled.map((value,index)=>value.status==='fulfilled'?value.value:
-    {user:index,profile:profiles[index%profiles.length],error:String(value.reason).slice(0,300)});
-  assert.ok(sockets.every(socket=>socket.readyState===WebSocket.OPEN),'All live sockets remain connected through the mixed phase');
-  assert.equal(results.filter(result=>result.error).length,0,'Every mixed operation and read-back must complete');
+  for (let wave = 1; wave <= waveCount; wave++) {
+    if (wave > 1 && gapMs) await wait(gapMs);
+    const first = (wave - 1) * requestedUsers;
+    const waveStarted = performance.now();
+    const settled = await Promise.allSettled(users.map((user,index)=>
+      work(user,first+index,admin,modulePath,field.uid,witness.uid)));
+    elapsed = Math.round(performance.now()-started);
+    const outcomes = settled.map((value,index)=>value.status==='fulfilled'?value.value:
+      {user:first+index,profile:profiles[index%profiles.length],error:String(value.reason).slice(0,300)});
+    results.push(...outcomes);
+    const failures = outcomes.filter(result=>result.error).length;
+    const connected = sockets.filter(socket=>socket.readyState===WebSocket.OPEN).length;
+    waves.push({wave,duration_ms:Math.round(performance.now()-waveStarted),failures,live_sockets:connected});
+    assert.equal(connected,requestedUsers,`Every live socket must stay open through wave ${wave}`);
+    assert.equal(failures,0,`Every operation and read-back must complete in wave ${wave}`);
+  }
 } catch (error) {
   results.push({phase,error:String(error).slice(0,300)});
   process.exitCode = 1;
@@ -204,6 +230,8 @@ try {
     live_sockets:sockets.length,mixed_ms:elapsed,mixed_requests:mixed.length,
     mixed_p95_ms:sorted.length?sorted[Math.ceil(.95*sorted.length)-1]:null,
     mixed_max_ms:sorted.at(-1)??null,failure_count:results.filter(result=>result.error).length};
-  await writeFile(join(directory,'artifacts','mixed-results.json'),JSON.stringify({ ...status,results,requests },null,2),{flag:'wx'});
+  await writeFile(join(directory,'artifacts','mixed-results.json'),JSON.stringify({
+    ...status,requested_waves:waveCount,wave_gap_ms:gapMs,payload_bytes:payloadBytes,waves,results,requests,
+  },null,2),{flag:'wx'});
   console.log(JSON.stringify(status));
 }

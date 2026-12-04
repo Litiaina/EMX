@@ -5,6 +5,7 @@ The complete application port is held. This deliberately cannot install/start a
 production Origin service yet. It prepares all three components in an explicitly
 selected empty directory, exercising the real PostgreSQL and N1 tools. Never
 uses a host/default PostgreSQL cluster, production fragment or automatic apt.
+An optional dedicated member directory can be on a separate filesystem.
 """
 import argparse
 import fcntl
@@ -183,8 +184,21 @@ END $bootstrap$;
 
 def prepare(args):
     root, tools, share, environment, identity = validated(args)
+    storage = root / "storage"
+    if args.n1_storage_root:
+        storage = Path(args.n1_storage_root)
+        require(storage.is_absolute() and storage == storage.resolve(strict=True)
+                and not any(c in str(storage) for c in "\n\r\x00"),
+                "Use a canonical absolute N1 storage root without symlinks")
+        require(not storage.is_relative_to(root) and not root.is_relative_to(storage),
+                "Use a dedicated N1 storage directory outside the installation root")
+        info = storage.stat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and info.st_mode & 0o077 == 0,
+                "N1 storage root must be an existing owner-only directory")
+    members = [storage / f"DISK{index:03d}" for index in range(args.data_shards + args.parity_shards)]
     if args.command == "plan":
         print(json.dumps({"product": PRODUCT, "root": str(root), "components": ["EMX", "PostgreSQL", "N1"],
+                          "n1_members": [str(member) for member in members],
                           "writes_performed": False, "production_activation": False}, indent=2))
         return
     root.mkdir(mode=0o700, parents=False, exist_ok=True)
@@ -203,17 +217,25 @@ def prepare(args):
             require(state.get("format") == FORMAT and state.get("product") == PRODUCT
                     and state.get("tools") == identity and state.get("root") == str(root),
                     "Existing installation identity/tools differ; no upgrade or reinitialization was attempted")
+            require(state.get("n1_storage_root", str(root / "storage")) == str(storage),
+                    "N1 storage root differs from this installation's journal")
         else:
             require(set(p.name for p in root.iterdir()) == {".setup.lock"},
                     "Refusing to adopt a nonempty or unmarked installation directory")
+            require(not args.n1_storage_root or not any(storage.iterdir()),
+                    "Refusing to adopt a nonempty N1 storage directory")
             state = {"format": FORMAT, "product": PRODUCT, "root": str(root), "tools": identity,
                      "installation": str(uuid.uuid4()), "migration_password": secrets.token_hex(32),
                      "runtime_password": secrets.token_hex(32), "prepared": False}
+            if args.n1_storage_root:
+                state["n1_storage_root"] = str(storage)
             private_json(journal, state)
         require(str(uuid.UUID(state["installation"])) == state["installation"],
                 "Invalid installation identity; refusing database provisioning")
-        for name in ["tmp", "s", "n1", "storage", "config", "service-templates"]:
-            directory = root / name
+        directories = [root / name for name in ["tmp", "s", "n1", "config", "service-templates"]]
+        if not args.n1_storage_root:
+            directories.append(storage)
+        for directory in directories:
             require(not directory.is_symlink(), "Installation directories cannot be symlinks")
             directory.mkdir(mode=0o700, exist_ok=True)
         status = run([str(tools["origin"]), "--origin-status"], label="Origin identity check", env=environment)
@@ -282,7 +304,6 @@ def prepare(args):
             if not n1_config.exists():
                 require(not state.get("n1_initialization_started"),
                         "N1 initialization was interrupted; inspect it instead of reenrolling members")
-                members = [root / "storage" / f"DISK{index:03d}" for index in range(args.data_shards + args.parity_shards)]
                 for member in members:
                     require(not member.exists(), "N1 requires new designated member directories")
                     member.mkdir(mode=0o700)
@@ -294,6 +315,10 @@ def prepare(args):
                 for member in members:
                     command += ["--member", str(member)]
                 run(command, label="Independent N1 enrollment", env=environment)
+            if args.n1_storage_root:
+                pools = private_read(n1_config).get("pools", [])
+                require(len(pools) == 1 and pools[0].get("roots") == [str(member) for member in members],
+                        "N1 configuration does not match the journaled member locations")
             # Replays validate the enrolled members; they never run init again.
             run([str(tools["n1"]), "check", "--config", str(n1_config)], label="N1 offline member validation", env=environment)
             credentials = private_read(n1_config.with_suffix(".credentials.json"))
@@ -303,7 +328,7 @@ def prepare(args):
                          "fragment": credentials["fragment"], "secret": credentials["secret"]})
             # Service templates are intentionally NOT copied to /etc, enabled or
             # started. Dedicated users/mount ordering/activation need qualification.
-            render_services(root, tools, pgdata)
+            render_services(root, tools, pgdata, storage)
             state["prepared"] = True
             private_json(journal, state)
         finally:
@@ -334,7 +359,7 @@ def write_private(path, value):
             os.unlink(temporary)
 
 
-def render_services(root, tools, pgdata):
+def render_services(root, tools, pgdata, storage):
     # These are review templates, not production units. Runtime database checking
     # does not establish complete configuration, OS ownership or service ordering.
     commands = {"postgres": f"{tools['postgres']} -D {pgdata}",
@@ -342,9 +367,12 @@ def render_services(root, tools, pgdata):
                 "app": str(tools["origin"])}
     for component, command in commands.items():
         service_user = {"postgres": "mx-origin-db", "n1": "mx-origin-storage", "app": "mx-origin"}[component]
+        mounts = f"RequiresMountsFor={root}\n"
+        if component == "n1" and storage != root / "storage":
+            mounts += f"RequiresMountsFor={json.dumps(str(storage).replace('%', '%%'), ensure_ascii=False)}\n"
         template = (f"# REVIEW ONLY: not an activated or qualified service\n[Unit]\n"
                     f"Description=EMX {component} (development preparation)\n"
-                    f"RequiresMountsFor={root}\n[Service]\nType=simple\n"
+                    f"{mounts}[Service]\nType=simple\n"
                     f"User={service_user}\nWorkingDirectory={root}\nExecStart={command}\nRestart=on-failure\n"
                     "UMask=0077\nNoNewPrivileges=yes\n[Install]\nWantedBy=multi-user.target\n")
         write_private(root / "service-templates" / f"mx-origin-{component}.service.in", template)
@@ -352,8 +380,9 @@ def render_services(root, tools, pgdata):
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("command", choices=["plan", "prepare"], help="plan writes nothing; prepare uses only the chosen root")
+    result.add_argument("command", choices=["plan", "prepare"], help="plan writes nothing; prepare uses the chosen directories")
     result.add_argument("--root", required=True)
+    result.add_argument("--n1-storage-root", help="Dedicated existing empty directory for first enrollment; defaults to ROOT/storage")
     result.add_argument("--origin", required=True)
     result.add_argument("--n1", required=True)
     result.add_argument("--pg-bin", required=True)

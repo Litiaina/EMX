@@ -87,6 +87,14 @@ After checking the plan, replace `plan` with `prepare`. If the PostgreSQL bundle
 needs its own shared libraries, pass `--pg-library-dir` explicitly. Run as the
 unprivileged test user. Choose a short installation path for Unix sockets.
 
+To put PostgreSQL and N1 objects on separate drives, keep `--root` on the
+PostgreSQL drive and add `--n1-storage-root /mnt/HDD1TB002/mx-origin-tests/n1-members`
+to both commands. Create that dedicated owner-only directory on the mounted
+drive before running setup. It must be empty on first preparation. The plan
+lists the resulting member path, setup records it in the private journal, and
+the generated N1 unit template requires its mount. Use the same path when
+resuming setup. The pool still has one data member and zero parity members.
+
 `litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON` is the
 internal schema-preparation step invoked by the tool. It requires a small,
 owner-only regular file, refuses symlinks and unrelated populated databases,

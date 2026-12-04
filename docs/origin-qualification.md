@@ -121,10 +121,49 @@ node deploy/test_origin_mixed.mjs
 ```
 
 The script refuses a populated workspace and writes `artifacts/mixed-results.json`.
+For repeated activity, set `EMX_MIX_WAVES` to 1–60 and optionally set
+`EMX_MIX_GAP_MS` to 0–30000 and `EMX_MIX_PAYLOAD_BYTES` to 1024–4194304. Defaults
+are one wave, no gap and 16384 payload bytes. Waves reuse the 100 authenticated
+accounts and their live connections. The result records the requested settings,
+the elapsed time and socket count for each wave, and any operation failures.
 Keep the complete result alongside the N1 and EMX build identities, rate-limit
 settings and hardware profile. A short API burst can qualify that specific
 workload only. The full gate also requires a sustained browser/Office workload,
 concurrent imports, service interruption and recovery.
+
+### December 4 two-drive qualification
+
+The same release-built EMX candidate and N1 1.0.0-RC.2 completed both 100-user
+bursts with 320 successful requests each. The single-drive fixture held
+PostgreSQL and N1's member on one XFS HDD. The split fixture placed PostgreSQL
+on `/mnt/HDD1TB001` and N1's 1+0 member on `/mnt/HDD1TB002`, confirmed as separate
+physical disks.
+
+| Fixture | Burst time | Request p95 | Slowest request |
+| --- | ---: | ---: | ---: |
+| Single HDD | 8.250 s | 3.999 s | 5.372 s |
+| Separate HDDs | 7.766 s | 3.948 s | 4.367 s |
+
+The separate-drive fixture also held all 100 authenticated WebSockets through
+12 waves with eight seconds between waves. It completed **3,853 requests in
+172.972 s** with **zero workload failures**, a **3.460 s p95** and a **5.808 s
+maximum**. All 480 Drive and attachment downloads matched their uploaded
+SHA-256 digests. The workload used 256 KiB payloads, saved three successive
+versions in a Chromium Office editor and verified the typed edits in the
+downloaded versions. A concurrent CSV import saved 119 rows and reported the
+one intentionally invalid date.
+
+The reusable runner also completed all **1,280 requests** across four waves
+after preparing the split fixture with `--n1-storage-root`. It retained all
+100 sockets and verified all 160 file readbacks at a 3.637 s request p95.
+
+These fixtures used PostgreSQL 17.11, EMX’s HTTP limiter disabled, and N1’s
+authentication rate and burst set to 100 each with its other limits retained.
+The reports are retained under `rc1-exact.6VZiws`, `rc1-dual-disk.41p1ii`, and
+the `current-rc1-dual-sustained` and `current-rc1-dual-setup` run pointers on the
+test HDD. This establishes the outcome for the tested workloads. Production rate
+limits, prolonged load, service interruption and recovery still require
+qualification.
 
 ### December 3 mixed-run result
 

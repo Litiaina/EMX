@@ -35,7 +35,7 @@ class SetupGuards(unittest.TestCase):
         self.args = argparse.Namespace(command="plan", root=str(self.base / "install"),
                     origin=str(self.tools / "origin"), n1=str(self.tools / "n1"),
                     pg_bin=str(self.tools), pg_share=str(self.tools), pg_library_dir=None,
-                    pg_port=5433, n1_port=19001, data_shards=1, parity_shards=0)
+                    pg_port=5433, n1_port=19001, data_shards=1, parity_shards=0, n1_storage_root=None)
 
     def test_plan_is_read_only(self):
         output = io.StringIO()
@@ -43,6 +43,27 @@ class SetupGuards(unittest.TestCase):
             setup.prepare(self.args)
         self.assertFalse(Path(self.args.root).exists())
         self.assertFalse(json.loads(output.getvalue())["writes_performed"])
+
+    def test_plan_displays_explicit_member_without_creating_it(self):
+        storage = self.base / "n1-objects"
+        storage.mkdir(mode=0o700)
+        self.args.n1_storage_root = str(storage)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            setup.prepare(self.args)
+        self.assertEqual(json.loads(output.getvalue())["n1_members"], [str(storage / "DISK000")])
+        self.assertFalse(list(storage.iterdir()))
+        self.assertFalse(Path(self.args.root).exists())
+
+    def test_existing_external_storage_is_preserved(self):
+        storage = self.base / "existing-storage"
+        storage.mkdir(mode=0o700)
+        (storage / "keep").write_text("existing data")
+        self.args.n1_storage_root = str(storage)
+        self.args.command = "prepare"
+        with self.assertRaisesRegex(setup.SetupError, "nonempty N1 storage"):
+            setup.prepare(self.args)
+        self.assertFalse((Path(self.args.root) / "postgres").exists())
+        self.assertEqual((storage / "keep").read_text(), "existing data")
 
     def test_private_journal_atomic_and_owner_only(self):
         path = self.base / "state.json"
@@ -131,7 +152,8 @@ class RealPreparation(unittest.TestCase):
         args = argparse.Namespace(command="prepare", root=str(root), origin=os.environ["MX_ORIGIN_SETUP_ORIGIN"],
             n1=os.environ["MX_ORIGIN_SETUP_N1"], pg_bin=os.environ["MX_ORIGIN_SETUP_PG_BIN"],
             pg_share=os.environ["MX_ORIGIN_SETUP_PG_SHARE"], pg_library_dir=os.environ["MX_ORIGIN_SETUP_PG_LIB"],
-            pg_port=49233, n1_port=49243, data_shards=1, parity_shards=0)
+            pg_port=49233, n1_port=49243, data_shards=1, parity_shards=0,
+            n1_storage_root=os.environ.get("MX_ORIGIN_SETUP_TEST_N1_STORAGE_ROOT"))
         original_run = setup.run
         def interrupted(command, *, label, **kwargs):
             if label == "Origin schema preparation and runtime grants":
@@ -147,6 +169,16 @@ class RealPreparation(unittest.TestCase):
         state = setup.private_read(root / "setup.json")
         credentials = setup.private_read(root / "n1/n1.credentials.json")
         n1_bytes = (root / "n1/n1.json").read_bytes()
+        if args.n1_storage_root:
+            storage = Path(args.n1_storage_root)
+            self.assertNotEqual(root.stat().st_dev, storage.stat().st_dev)
+            self.assertEqual(json.loads(n1_bytes)["pools"][0]["roots"], [str(storage / "DISK000")])
+            self.assertFalse((root / "storage").exists())
+            template = (root / "service-templates/mx-origin-n1.service.in").read_text()
+            self.assertIn(f'RequiresMountsFor="{storage}"', template)
+            with patch.object(args, "n1_storage_root", None):
+                with self.assertRaisesRegex(setup.SetupError, "N1 storage root differs"):
+                    setup.prepare(args)
         version_inode = (root / "postgres/PG_VERSION").stat().st_ino
         self.assertTrue(state["prepared"])
         self.assertTrue(state["runtime_password"] == partial_state["runtime_password"], "Runtime credential was unexpectedly rotated")
