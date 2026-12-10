@@ -2,8 +2,8 @@
 
 [Documentation](README.md) · [Implementation status](origin-status.md)
 
-**Release hold: unreleased 1.0.0 development, no EMX RC.1.**
-The repository remains private. No inherited MX or N1 test count closes these gates.
+**Release status: EMX 1.0.0-rc.1 test candidate in private qualification.**
+The maintainer controls release approval. No inherited MX or N1 test count closes these gates.
 
 ## Test isolation
 
@@ -176,11 +176,43 @@ concurrent imports, service interruption and recovery.
   The repeat supplied the isolated fixture configuration. The frontend
   passed 432 unit tests and its Svelte check. The real PostgreSQL and N1
   deployment suite passed all 22 tests.
+- Six additional opt-in tests used a fresh PostgreSQL cluster on the test
+  HDD. They passed workspace authentication and concurrency, field validation
+  and backfill, import recovery, workflow decisions, balances and reservations,
+  and federation concurrency.
+- An isolated Debian 13 guest with system systemd restored the paired archive
+  onto its own virtual disk and started PostgreSQL, N1 and managed EMX. It
+  confirmed the administrator login, the writable N1 pool and the SHA-256 of
+  the 67,017-byte attachment. After a guest reboot with a different kernel
+  boot ID, the same checks passed without restoring the data again.
 
 The test HDD retains the mixed results and resource samples in
-`rc1-mix-ops.NnLpvV` and `rc1-mix-ops-retry.qm2CWh`. The operations runs are
-under `rc1-operations.0wNx4d`. Keep production reboot and paired recovery
-across the intended machines open until rehearsed.
+`rc1-mix-ops.NnLpvV` and `rc1-mix-ops-retry.qm2CWh`. Operations are under
+`rc1-operations.0wNx4d`. Boot and PostgreSQL evidence are under the
+`current-rc1-reboot` and `business-check-path` pointers. Physical power-loss
+durability and paired maintenance on the intended deployment topology still
+need their own acceptance.
+
+### Exact RC.1 package rehearsal
+
+The staged checkout used commit `114f77c` with `1.0.0-rc.1` release metadata.
+Its locked optimized binary and matching frontend were packaged with a
+qualification signing key. The managed service installed that package into
+its first slot. The scheduled and Chromium-initiated backups both completed
+with verified PostgreSQL and N1 recovery points.
+
+The exact candidate binary and frontend then ran on two EMX instances with
+PostgreSQL and N1 data on separate XFS HDDs. The run held 100 authenticated
+WebSockets through 12 waves and completed all 3,853 mixed requests in
+183.854 s. Request p95 was 4.058 s and the maximum was 8.904 s, with zero
+workload failures. It verified 480 file downloads by hash and three Chromium
+Office saves. The concurrent CSV import saved 119 rows and reported its
+one intentionally invalid row.
+
+The package and checksums are retained under `rc1-package.38TdU2` and the
+load evidence under `rc1-candidate-load.RV0uxb`. The test key establishes the
+installation proof. Published packages require the deployment's EMX release
+signing identity.
 
 ### December 4 two-drive qualification
 
