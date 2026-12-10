@@ -160,13 +160,16 @@ concurrent imports, service interruption and recovery.
   maintenance window was closed. Once the window was open, the real systemd
   path unit drove discovery, download, paired capture and activation. The
   binary and frontend matched, and the new process returned all 67,017
-  original attachment bytes. Live private GitHub delivery still needs a
-  deployment credential rehearsal.
-- A separate native restore was terminated after it began writing its test
-  member. The startup fence survived, a fresh restore refused the occupied
-  member, and explicit N1 resume of the same point matched every file from
-  the uninterrupted restore. This exercises recovery from a killed N1 helper.
-  End-to-end EMX worker replay from that boundary still requires qualification.
+  original attachment bytes. A separate check authenticated to the real
+  private EMX release list. Download of a private GitHub release asset
+  remains open until a signed asset is available.
+- A separate managed rollback killed N1 after it began writing a member.
+  Maintenance remained active. The next worker run resumed the same N1
+  snapshot, then the recovery helper exited immediately after PostgreSQL
+  committed. A further worker run recognized the committed receipt and
+  verified the prior application, records and all 67,017 attachment bytes
+  before reopening access. A truncated archive producer also left real
+  PostgreSQL with an empty target and no receipt.
 - The locked Rust all-target check had zero compiler warnings or errors.
   The Rust suite passed 273 tests, with 31 ignored. The first run had 14
   fixture failures because its working directory lacked `mx-origin.config`.

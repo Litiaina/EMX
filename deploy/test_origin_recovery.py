@@ -70,3 +70,16 @@ class RecoveryGuards(unittest.TestCase):
         node["members"] = [str(link)]
         with self.assertRaisesRegex(SetupError, "canonical"):
             recovery.restore_targets({"node": node}, self.root / "bundle")
+
+    def test_started_target_preserves_its_physical_binding_on_retry(self):
+        member = self.root / "member"
+        member.mkdir()
+        node = {"members": [str(member)], "output_config": str(self.root / "n1.json"),
+                "repository": str(self.root / "repository")}
+        bundle = self.root / "bundle"
+        initial = recovery.restore_targets({"node": node}, bundle)
+        (member / recovery.N1_RESTORE_FENCE).touch()
+        self.assertEqual(recovery.restore_targets({"node": node}, bundle, ["node"]), initial)
+        member.rename(self.root / "original-member")
+        member.mkdir()
+        self.assertNotEqual(recovery.restore_targets({"node": node}, bundle, ["node"]), initial)

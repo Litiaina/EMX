@@ -129,10 +129,10 @@ worker reopens access on the recovered pair. Prepare a fresh recovery plan
 before performing another update on that pair.
 
 If interruption leaves recovery incomplete, restart the worker with the
-original settings and private files. A changed recovery plan or invalid
-archive keeps maintenance enabled. A restore interrupted while writing target
-files can require operator recovery with the recorded N1 snapshots and
-PostgreSQL archive. Retain the journal, bundle and targets for that procedure.
+original settings and private files. The worker can resume a fenced N1 restore
+and recognize a PostgreSQL restore that committed before the worker received
+its result. A changed recovery plan, invalid archive or ambiguous target keeps
+maintenance enabled. Retain the journal, bundle and targets for that procedure.
 
 ## Verification checkpoint
 
@@ -151,5 +151,7 @@ The rollback was repeated with recovered PostgreSQL data and N1 members on a
 second physical HDD. The updater listed a signed loopback feed's offer
 outside the configured window. Inside the window the actual systemd path unit
 drove download, paired capture and activation, then the new release returned
-the original attachment bytes. Live private GitHub delivery, production reboot
-and automatic recovery from interruption during the N1 writes remain open.
+the original attachment bytes. A separate authenticated check reached the
+private GitHub release list. The managed rollback also survived interruptions
+during the N1 writes and immediately after PostgreSQL committed. Live delivery
+of a private release asset and rollout on the intended host remain open.

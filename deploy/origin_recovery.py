@@ -2,11 +2,13 @@
 """Capture and restore offline EMX recovery points with PostgreSQL and N1."""
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import selectors
+import signal
 import stat
 import subprocess
 import sys
@@ -18,6 +20,7 @@ from origin_setup import PRODUCT, SetupError, fingerprint, private_json, require
 FORMAT = "emx-offline-recovery-v1"
 MANIFEST = "recovery.json"
 DUMP = "workspace.dump"
+N1_RESTORE_FENCE = ".n1-restore-pending"
 HEX = re.compile(r"[0-9a-f]{64}")
 POINT = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}")
 SQL_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
@@ -203,10 +206,43 @@ class Postgres:
         with private_file(path).open("rb") as handle:
             os.fsync(handle.fileno())
 
-    def restore(self, path, timeout):
-        run([self.tools / "pg_restore", "-w", "--dbname", self.env["PGDATABASE"], "--no-owner",
-             "--no-privileges", "--single-transaction", "--exit-on-error", path],
-            "PostgreSQL restore", self.env, timeout)
+    def restore_receipt(self):
+        if self.sql("SELECT to_regclass('emx_recovery.receipt') IS NOT NULL;") != "t":
+            return None
+        return self.sql("SELECT authority FROM emx_recovery.receipt WHERE singleton;")
+
+    def restore(self, path, authority, timeout):
+        require(HEX.fullmatch(authority), "Invalid recovery authority")
+        receipt = f"""
+CREATE SCHEMA emx_recovery;
+REVOKE ALL ON SCHEMA emx_recovery FROM PUBLIC;
+CREATE TABLE emx_recovery.receipt (singleton boolean PRIMARY KEY CHECK (singleton), authority text NOT NULL);
+INSERT INTO emx_recovery.receipt VALUES (true, '{authority}');
+"""
+        # A truncated producer or a lost pipe never issues COMMIT. The
+        # receipt and all archive statements become visible together.
+        pipeline = r"""
+        {
+            printf 'BEGIN;\n'
+            "$1" --no-owner --no-privileges --file=- "$3" || exit "$?"
+            printf '\n%s\nCOMMIT;\n' "$4"
+        } | "$2" -XqwAt --file=- --set=ON_ERROR_STOP=1
+        """
+        with subprocess.Popen(["/bin/sh", "-c", pipeline, "emx-restore",
+                               self.tools / "pg_restore", self.tools / "psql",
+                               path, receipt], env=self.env, start_new_session=True,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            try:
+                status = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                raise SetupError("PostgreSQL restore exceeded the configured timeout") from None
+        require(status == 0 and self.restore_receipt() == authority,
+                "PostgreSQL restore did not commit the verified archive")
 
 
 def by_uid(items):
@@ -310,27 +346,44 @@ def capture(settings, bundle):
     return {"captured": True, "n1_owners": len(points), "ready_objects": inventory["ready_objects"]}
 
 
-def restore_targets(configured, bundle):
+def restore_targets(configured, bundle, started=()):
     paths = set()
     outputs = set()
-    for node in configured.values():
+    bindings = {}
+    for uid, node in configured.items():
         require(isinstance(node["members"], list) and node["members"], "Supply the ordered N1 recovery members")
         config = canonical(node["output_config"])
-        require(config.parent.is_dir() and not config.exists() and config not in outputs,
+        require(config.parent.is_dir() and (uid in started or not config.exists()) and config not in outputs,
                 "Use distinct, new N1 recovery configurations")
         outputs.add(config)
         repo = canonical(node["repository"])
+        member_identities = []
         for member in node["members"]:
             target = canonical(member)
-            require(target.is_dir() and not any(target.iterdir()) and target not in paths,
+            require(target.is_dir() and (uid in started or not any(target.iterdir())) and target not in paths,
                     "Use distinct, empty N1 recovery members")
             require(not target.is_relative_to(repo) and not repo.is_relative_to(target),
                     "N1 recovery members and repository must be separate")
+            identity = target.stat()
+            member_identities.append([identity.st_dev, identity.st_ino])
             paths.add(target)
+        parent = config.parent.stat()
+        bindings[uid] = {"members": member_identities, "config_directory": [parent.st_dev, parent.st_ino]}
     require(all(not bundle.is_relative_to(path) and not path.is_relative_to(bundle)
                 and all(not config.is_relative_to(path) for config in outputs)
                 and not any(path != other and path.is_relative_to(other) for other in paths)
                 for path in paths), "Recovery members, configs and bundle must be separate")
+    return bindings
+
+
+def plan_digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def restored_owner(owner, node):
+    config = matching_config(owner, {"config": node["output_config"]})
+    roots = [root for pool in load_json(config)["pools"] for root in pool["roots"]]
+    require(roots == node["members"], "Restored N1 configuration selects different members")
 
 
 def restore(settings, bundle):
@@ -341,25 +394,54 @@ def restore(settings, bundle):
     require_matching_nodes(inventory, configured)
     owners = by_uid(inventory["nodes"])
     require(set(points) == set(configured), "The recovery bundle lacks an N1 owner")
-    restore_targets(configured, bundle)
     pg = Postgres(settings["pg_bin"], settings["postgres"])
     tool = canonical(settings["n1_backup"])
     timeout = settings["timeout_seconds"]
+    journal = bundle / f"restore-{plan_digest({'postgres': settings['postgres'], 'nodes': configured})}.json"
     with pg.exclusive_operation():
-        require(pg.sql(EMPTY_DATABASE) == "empty",
-                "Restore requires an empty target database; existing data is not replaced")
         verify_points(settings, manifest)
+        state = load_json(journal) if os.path.lexists(journal) else None
+        started = state["started"] if state else []
+        require(isinstance(started, list) and set(started).issubset(configured),
+                "Invalid recovery journal owner list")
+        bindings = restore_targets(configured, bundle, started)
+        authority = plan_digest({"manifest": manifest, "postgres": settings["postgres"],
+                                 "nodes": configured, "bindings": bindings})
+        if state:
+            require(state["authority"] == authority,
+                    "Recovery target identity changed since the first restore attempt")
+        receipt = pg.restore_receipt()
+        if receipt is not None:
+            require(state and receipt == authority and set(started) == set(configured),
+                    "This database belongs to a different recovery operation")
+        else:
+            require(pg.sql(EMPTY_DATABASE) == "empty",
+                    "Restore requires an empty target database; existing data is not replaced")
+        if not state:
+            state = {"authority": authority, "started": started}
+            private_json(journal, state)
         for uid, point in points.items():
             node = configured[uid]
+            output = canonical(node["output_config"])
+            if uid in started and output.exists():
+                restored_owner(owners[uid], node)
+                continue
+            require(receipt is None, "A committed recovery is missing its N1 service configuration")
             args = ["--snapshot", point, "--output-config", canonical(node["output_config"])]
             for member in node["members"]:
                 args += ["--target", canonical(member)]
+            if uid not in started:
+                started.append(uid)
+                private_json(journal, state)
+            elif any((Path(member) / N1_RESTORE_FENCE).exists() for member in node["members"]):
+                args.append("--resume")
             report = n1_action(tool, "restore", node, args, timeout)
             require(report.get("restored") == point, "N1 restored a different recovery point")
-            matching_config(owners[uid], {"config": node["output_config"]})
+            restored_owner(owners[uid], node)
             print(f"Restored N1 owner {uid}", file=sys.stderr)
         pg.quiet()
-        pg.restore(bundle / DUMP, timeout)
+        if receipt is None:
+            pg.restore(bundle / DUMP, authority, timeout)
         require(pg.inventory() == inventory, "Restored PostgreSQL inventory differs from the captured catalogue")
     return {"restored": True, "n1_owners": len(configured), "native_readback_required": True}
 

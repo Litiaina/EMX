@@ -107,16 +107,23 @@ python3 deploy/origin_recovery.py verify \
    ```
 
 3. Restore the bundle. The command verifies the database archive and N1
-   points before restoring and imports the database in one transaction.
-   It refuses an occupied database or member directory. An interrupted restore
-   can leave partially restored N1 members. Keep them isolated and use new
-   independent targets for a fresh attempt, or follow the N1 recovery procedure
-   for the same snapshot and target assignment.
+   points before restoring. It requires an empty database and empty members
+   before the first write. It records the exact targets in the private
+   recovery bundle. If interrupted, rerun the same command with the same
+   bundle and settings. EMX resumes fenced N1 members through N1's recovery
+   helper and reuses the committed PostgreSQL restore only when its receipt
+   matches the recovery journal. Keep both the journal and the database and
+   member paths available during recovery.
 
    ```sh
    python3 deploy/origin_recovery.py restore \
      --settings /secure/emx-restore.json --bundle /recovery/emx/point-01
    ```
+
+   If N1 removed every restore fence before publishing its service
+   configuration, keep the partially recovered members isolated and use fresh
+   targets. Unknown occupants, changed physical targets and mismatched
+   database receipts require operator attention.
 
 4. Restore the runtime credentials on the recovery host. Run
    `--origin-database-prepare` with the matching EMX binary and private database
