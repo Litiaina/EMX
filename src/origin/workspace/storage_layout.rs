@@ -8,6 +8,20 @@ use crate::{
 };
 use axum::{Json, extract::Path, http::StatusCode, response::Response};
 use serde_json::json;
+
+pub async fn storage_status(WorkspaceDatabase(db): WorkspaceDatabase, claims: Claims) -> Response {
+    if !claims.can_manage_accounts() {
+        return reply(
+            StatusCode::FORBIDDEN,
+            json!({"response":"Only an administrator may view storage health."}),
+        );
+    }
+    match db.storage_status().await {
+        Ok(status) => reply(StatusCode::OK, status),
+        Err(error) => failure(error),
+    }
+}
+
 pub async fn get_module_storage_layout(
     WorkspaceDatabase(db): WorkspaceDatabase,
     claims: Claims,

@@ -1,11 +1,12 @@
 [Unit]
-Description=Litiaina EMX independent update worker (activation held)
+Description=Litiaina EMX independent maintenance worker
 After=network.target
-# Deliberately NOT PartOf=mx-origin.service: this process must survive stopping MX.
+# Independent of mx-origin.service so the worker survives application shutdown.
 
 [Service]
 Type=oneshot
 WorkingDirectory=/srv/mx-origin
+EnvironmentFile=-/srv/mx-origin/config/n1-runtime.env
 ExecStart=/srv/mx-origin-updater/litiaina-mx-origin --update-worker --config /srv/mx-origin/mx-origin-updates.json
 TimeoutStartSec=infinity
 UMask=0077

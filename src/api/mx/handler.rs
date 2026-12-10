@@ -11,7 +11,7 @@ use axum::{
     extract::{Path, Query},
     http::{
         HeaderValue, StatusCode,
-        header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE},
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
     },
     response::{IntoResponse, Response},
 };
@@ -19,7 +19,9 @@ use reqwest::Client;
 use rusqlite::{params, params_from_iter, types::Value as SqlValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as JsonValue, json};
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::RwLock;
+#[cfg(test)]
+use axum::http::header::CACHE_CONTROL;
 use uuid::Uuid;
 
 use crate::{
@@ -54,13 +56,13 @@ const DEFAULT_PAGE_LIMIT: usize = 256;
 const MAX_PAGE_LIMIT: usize = 256;
 
 static N1_CLIENT: OnceLock<Client> = OnceLock::new();
-static N1_UPLOAD_SLOTS: OnceLock<Semaphore> = OnceLock::new();
 static N1_TOKEN_CACHE: OnceLock<RwLock<Option<CachedN1Token>>> = OnceLock::new();
 
 #[derive(Debug)]
 pub enum MxOperationError {
     Sqlite(SqliteError),
     N1(String),
+    #[cfg(test)]
     N1Write {
         status: StatusCode,
         retry_after: Option<HeaderValue>,
@@ -189,6 +191,7 @@ fn mx_access_denied() -> Response {
 
 pub(crate) fn map_mx_error(error: MxOperationError) -> Response {
     match error {
+        #[cfg(test)]
         MxOperationError::N1Write {
             status,
             retry_after,
@@ -547,22 +550,8 @@ pub(crate) fn n1_storage(token: &str) -> Result<super::n1::N1Storage<'_>, MxOper
         n1_client()?,
         &n1_base_url()?,
         token,
-        CONFIG.n1.multipart_part_size_mb,
-    )
-    .with_upload_slots(
-        N1_UPLOAD_SLOTS.get_or_init(|| Semaphore::new(CONFIG.n1.max_concurrent_uploads)),
+        16,
     ))
-}
-
-pub(crate) async fn n1_upload(
-    object_key: &str,
-    mime_type: &str,
-    bytes: Vec<u8>,
-    token: &str,
-) -> Result<(), MxOperationError> {
-    n1_storage(token)?
-        .upload(object_key, mime_type, bytes)
-        .await
 }
 
 pub(crate) async fn n1_soft_delete(object_key: &str) -> Result<(), MxOperationError> {
@@ -582,14 +571,6 @@ async fn n1_rename(
     token: &str,
 ) -> Result<(), MxOperationError> {
     n1_storage(token)?.rename(source_key, destination_key).await
-}
-
-pub(crate) async fn n1_download(
-    object_key: &str,
-    file_name: &str,
-) -> Result<Vec<u8>, MxOperationError> {
-    let token = n1_access_token().await?;
-    n1_storage(&token)?.download(object_key, file_name).await
 }
 
 fn attachment_extension(file_name: &str) -> Option<String> {

@@ -1,12 +1,13 @@
 [Unit]
-Description=Litiaina EMX (development template, activation held)
+Description=Litiaina EMX managed workspace
 After=network.target
 
 [Service]
 Type=simple
 WorkingDirectory=/srv/mx-origin
 Environment=MX_ORIGIN_UPDATE_CONFIG=/srv/mx-origin/mx-origin-updates.json
-ExecStart=/srv/mx-origin-updates/current/litiaina-mx-origin
+EnvironmentFile=-/srv/mx-origin/config/n1-runtime.env
+ExecStart=/srv/mx-origin-updates/current/litiaina-mx-origin --origin-managed
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s

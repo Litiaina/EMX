@@ -6,6 +6,7 @@
   import {requestConfirmation} from '../confirmation';
   let {isAdmin,onOpenUpdates,compact=false}:{isAdmin:boolean;onOpenUpdates:()=>void;compact?:boolean}=$props();
   let available=$state(''),maintenance=$state(false),scheduled=$state<number|null>(null),reloadVersion=$state(''),dismissed=$state('');
+  let backingUp=$state(false);
   let initialVersion='',alive=true,timer:ReturnType<typeof setTimeout>|undefined,controller:AbortController|undefined;
   async function check(){
     const request=controller=new AbortController();let delay=20000,keepPolling=true;
@@ -14,7 +15,7 @@
       if(!health.configured){keepPolling=false;return;}
       if(!initialVersion)initialVersion=health.version;
       if(initialVersion!==health.version)reloadVersion=health.version;
-      maintenance=health.maintenance;scheduled=health.scheduled_at;
+      maintenance=health.maintenance;scheduled=health.scheduled_at;backingUp=health.maintenance_action==='backup';
       if(isAdmin&&!health.maintenance){const status=await loadUpdateStatus(request.signal);if(alive)available=status.available?.version!==status.current_version?status.available?.version||'':'';}
     }catch{delay=5000;/* A restart is expected; retain its last honest state. */}
     finally{if(controller===request)controller=undefined;if(alive&&keepPolling)timer=setTimeout(()=>void check(),delay);}
@@ -23,7 +24,7 @@
   onMount(()=>{void check();});onDestroy(()=>{alive=false;clearTimeout(timer);controller?.abort();});
 </script>
 
-{#if maintenance||scheduled||reloadVersion||(available&&available!==dismissed)}<aside class="update-notice" class:compact class:urgent={maintenance||!!scheduled} role="status" aria-live="polite"><RefreshCw size={16}/><span>{#if maintenance}<strong>EMX is updating.</strong> New requests are paused; keep this tab open. The server will reconnect.{:else if scheduled}<strong>EMX restart scheduled for {new Date(scheduled).toLocaleTimeString()}.</strong> Save your work now. Calls and transfers will be interrupted.{:else if reloadVersion}<strong>EMX updated to {reloadVersion}.</strong> Reload after saving your open work.{:else}<strong>EMX {available} is available.</strong> Review its installation policy in Updates.{/if}</span>{#if reloadVersion&&!maintenance&&!scheduled}<button class="button small" onclick={()=>void reload()}>Reload when ready</button>{:else if isAdmin}<button class="button small" onclick={onOpenUpdates}>View updates</button>{/if}{#if !maintenance&&!scheduled&&!reloadVersion}<button class="dismiss-update" aria-label="Dismiss update notice" onclick={()=>dismissed=available}><X size={15}/></button>{/if}</aside>{/if}
+{#if maintenance||scheduled||reloadVersion||(available&&available!==dismissed)}<aside class="update-notice" class:compact class:urgent={maintenance||!!scheduled} role="status" aria-live="polite"><RefreshCw size={16}/><span>{#if maintenance}<strong>{backingUp ? "EMX is creating a backup." : "EMX is updating."}</strong> New requests are paused; keep this tab open. The server will reconnect.{:else if scheduled}<strong>{backingUp ? "Backup outage" : "EMX restart"} scheduled for {new Date(scheduled).toLocaleTimeString()}.</strong> Save your work now. Calls and transfers will be interrupted.{:else if reloadVersion}<strong>EMX updated to {reloadVersion}.</strong> Reload after saving your open work.{:else}<strong>EMX {available} is available.</strong> Review its installation policy in Updates.{/if}</span>{#if reloadVersion&&!maintenance&&!scheduled}<button class="button small" onclick={()=>void reload()}>Reload when ready</button>{:else if isAdmin&&!backingUp}<button class="button small" onclick={onOpenUpdates}>View updates</button>{/if}{#if !maintenance&&!scheduled&&!reloadVersion}<button class="dismiss-update" aria-label="Dismiss update notice" onclick={()=>dismissed=available}><X size={15}/></button>{/if}</aside>{/if}
 
 <style>
   .update-notice{display:flex;align-items:center;gap:.65rem;padding:.55rem 1rem;border-bottom:1px solid var(--line,#d9dee6);background:var(--surface-2,#f5f7fa);color:var(--text,#20242a);font:13px/1.5 system-ui,sans-serif;flex-wrap:wrap;}

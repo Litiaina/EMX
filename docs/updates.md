@@ -8,14 +8,50 @@ platform, package contents, executable version, and matching frontend before
 activation. Use a separate EMX signing identity. Only its public key belongs
 on the installed server.
 
-The repository is private and EMX 1.0.0 is unreleased. Ordinary production
-startup, the deployed update worker and publication are held. The explicit
-local rehearsal below exercises the worker with disposable databases and
-user systemd services.
+The repository is private and EMX 1.0.0 is unreleased. A managed installation
+explicitly selects its release slot and PostgreSQL recovery plan. Run the
+service and worker under the dedicated EMX account. User systemd works for
+same-account installations. System scope also requires an explicit
+authorization rule for the exact application and N1 service units.
 
-The default release source is `Litiaina/EMX`. The GitHub feed requires
-release assets available to the worker. While the repository is private,
-use the signed offline package path for this rehearsal.
+The default release source is `Litiaina/EMX`. For private GitHub releases,
+provide a read-only repository token as `MX_UPDATE_GITHUB_TOKEN` in the
+worker environment. The worker uses the GitHub API for the signed metadata and
+package assets. Offline deployments can upload the same signed package.
+
+## Prepare a managed installation
+
+1. Prepare the PostgreSQL runtime and migration roles and the N1 owner.
+   Configure a second local PostgreSQL cluster and separate, empty N1
+   recovery targets as shown below. The worker needs the source and
+   recovery service configurations on the same machine.
+2. Save the updater settings in an owner-only `mx-origin-updates.json`.
+   Set `managed_deployment` to `true` and provide a complete `recovery` plan.
+   Put the update root and application working directory side by side.
+   Set `static_site_path` to `UPDATE_ROOT/current/frontend/dist`. The worker
+   and server need access to the provisioning files and N1 credential
+   environment.
+3. Provision the first signed release as the EMX service account while the
+   primary PostgreSQL cluster is up. Use an independent trusted binary for
+   the worker and initial provisioning.
+
+   ```sh
+   litiaina-mx-origin --update-bootstrap /srv/mx-origin/mx-origin-updates.json /media/releases/emx.mxupdate
+   ```
+
+   This validates the package, installed schema and restricted database role.
+   It writes the initial binary/frontend and database pointers without
+   starting services. It refuses a root with an existing installation.
+4. Adapt the systemd templates to the configured paths and units. Both the
+   application and worker load the generated `config/n1-runtime.env` from the
+   deployment directory by default. Point both units at its private path if
+   the setup tool used a different root. For system units, set `User=` and
+   `Group=` to the dedicated EMX account on both services and apply the
+   authorization rule for the configured unit names. Start
+   PostgreSQL and the source N1 service before starting EMX with
+   `--origin-managed`. Enable the independent worker's path and timer.
+   Open **Administration → Updates** to check, stage, import or install
+   a release. Automatic installation uses the configured maintenance hours.
 
 ## Managed rehearsal
 
@@ -69,8 +105,8 @@ the private update root and submit a `request.json` with that UUID as `uid`,
 `action: "import"`, `version: null`, a non-scheduler `actor_uid`, and the
 current Unix milliseconds as `created_at`. Once staging reports completion,
 submit an `install` request with a fresh UUID and the exact staged version.
-Run the worker after submitting each request. These operator files are for the
-isolated rehearsal. The administrative update UI remains held.
+Run the worker after submitting each request. The same operations are available
+in **Administration → Updates** once the managed preview is running.
 
 ## Activation and rollback
 
@@ -111,5 +147,9 @@ original plan completed the verified rollback. A modified package was rejected
 while the old app remained available.
 
 The database clusters and N1 roots were independent test directories on one HDD.
-Production unattended activation, restore interruption while writing member
-files, and operation across separate machines remain open qualification.
+The rollback was repeated with recovered PostgreSQL data and N1 members on a
+second physical HDD. The updater listed a signed loopback feed's offer
+outside the configured window. Inside the window the actual systemd path unit
+drove download, paired capture and activation, then the new release returned
+the original attachment bytes. Live private GitHub delivery, production reboot
+and automatic recovery from interruption during the N1 writes remain open.

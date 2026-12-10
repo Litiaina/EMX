@@ -16,10 +16,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import quote
 import uuid
 
@@ -182,8 +184,78 @@ END $bootstrap$;
     sql(tools, root, port, "REVOKE ALL ON SCHEMA public FROM PUBLIC;", database="mx_origin")
 
 
+def connect_storage(root, tools, state, credentials, n1_config, budget, pg_port, n1_port, environment):
+    """Enroll and verify the exact local owner while the private cluster is up."""
+    endpoint = f"n1://127.0.0.1:{n1_port}"
+    node_uid = state["installation"]
+    variable = "EMX_N1_LOCAL_SECRET"
+    secret = credentials["secret"]
+    require(credentials["native_url"] == endpoint and re.fullmatch(r"[A-Za-z0-9_+/=-]{16,}", secret),
+            "Generated N1 credentials do not match the selected loopback listener")
+    node = {"uid": node_uid, "endpoint": endpoint, "fragment": credentials["fragment"],
+            "credential_ref": f"env:{variable}", "ca_ref": None}
+    pools = [{"pool_id": p["layout"]["id"], "generation": p["layout"]["generation"],
+              "logical_budget_bytes": budget} for p in private_read(n1_config)["pools"]]
+    require(len(pools) == 1, "Expected one setup-owned N1 pool")
+    details = sql(tools, root, pg_port, f"""
+        SELECT json_build_object('endpoint',endpoint,'fragment',fragment,'credential_ref',credential_ref,
+            'state',state,'pools',(SELECT coalesce(json_agg(json_build_object('pool_id',pool_id,
+              'generation',generation,'logical_budget_bytes',capacity_bytes)), '[]'::json)
+              FROM mx_origin.storage_pools WHERE node_uid=n.uid))
+        FROM mx_origin.storage_nodes n WHERE uid='{node_uid}'""", database="mx_origin")
+    registered = json.loads(details) if details else None
+    if registered is not None:
+        require(all(registered[k] == node[k] for k in ("endpoint", "fragment", "credential_ref")),
+                "Existing storage owner differs from the setup identity")
+    if state.get("storage_connected") or (registered and registered["state"] == "active"):
+        require(registered and registered["pools"] == pools, "Existing N1 pool differs from the setup journal")
+        write_private(root / "config" / "n1-runtime.env", f"{variable}={secret}\n")
+        return
+    require(not registered or registered["state"] == "draining",
+            "An operator changed the configured storage state; review it before continuing setup")
+    write_private(root / "config" / "n1-runtime.env", f"{variable}={secret}\n")
+    environment = dict(environment, **{variable: secret})
+    enrol = root / "config" / "n1-enroll.json"
+    activate = root / "config" / "n1-activate.json"
+    runtime = root / "config" / "database-runtime.json"
+    private_json(enrol, {"action": "enroll", "node": node, "pools": pools})
+    with socket.socket() as probe:
+        probe.settimeout(.3)
+        require(probe.connect_ex(("127.0.0.1", n1_port)) != 0, "Stop the existing listener before setup enrolls N1")
+    with (root / "n1-setup.log").open("ab") as log:
+        engine = subprocess.Popen([tools["n1"], "serve", "--config", n1_config],
+                                  cwd=root, env=environment, stdout=log, stderr=log)
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                require(engine.poll() is None and time.monotonic() < deadline,
+                        "The setup-owned N1 service did not start")
+                with socket.socket() as probe:
+                    probe.settimeout(.3)
+                    if probe.connect_ex(("127.0.0.1", n1_port)) == 0:
+                        break
+                time.sleep(.15)
+            report = run([tools["origin"], "--origin-storage-configure", runtime, enrol],
+                         label="Authenticated N1 enrollment", env=environment)
+            revision = json.loads(report.stdout)["revision"]
+            private_json(activate, {"action": "state", "node_uid": node_uid,
+                                    "base_revision": revision, "state": "active"})
+            run([tools["origin"], "--origin-storage-configure", runtime, activate],
+                label="N1 placement activation", env=environment)
+        finally:
+            if engine.poll() is None:
+                engine.terminate()
+                try:
+                    engine.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    engine.kill()
+                    engine.wait()
+
+
 def prepare(args):
     root, tools, share, environment, identity = validated(args)
+    budget = getattr(args, "n1_logical_budget_bytes", None)
+    require(budget is None or 0 < budget < 2**63, "Choose an N1 logical budget between 1 and 2^63-1 bytes")
     storage = root / "storage"
     if args.n1_storage_root:
         storage = Path(args.n1_storage_root)
@@ -199,6 +271,7 @@ def prepare(args):
     if args.command == "plan":
         print(json.dumps({"product": PRODUCT, "root": str(root), "components": ["EMX", "PostgreSQL", "N1"],
                           "n1_members": [str(member) for member in members],
+                          "n1_logical_budget_bytes": budget,
                           "writes_performed": False, "production_activation": False}, indent=2))
         return
     root.mkdir(mode=0o700, parents=False, exist_ok=True)
@@ -232,6 +305,12 @@ def prepare(args):
             private_json(journal, state)
         require(str(uuid.UUID(state["installation"])) == state["installation"],
                 "Invalid installation identity; refusing database provisioning")
+        if budget is not None:
+            require(state.get("n1_logical_budget_bytes", budget) == budget,
+                    "The setup budget differs from its journal; use storage configuration to change an enrolled pool")
+            if "n1_logical_budget_bytes" not in state:
+                state["n1_logical_budget_bytes"] = budget
+                private_json(journal, state)
         directories = [root / name for name in ["tmp", "s", "n1", "config", "service-templates"]]
         if not args.n1_storage_root:
             directories.append(storage)
@@ -326,6 +405,10 @@ def prepare(args):
                     "N1 generated credentials are incomplete")
             private_json(root / "config" / "n1-runtime.json", {"native_url": credentials["native_url"],
                          "fragment": credentials["fragment"], "secret": credentials["secret"]})
+            if budget is not None:
+                connect_storage(root, sql_tools, state, credentials, n1_config, budget,
+                                args.pg_port, args.n1_port, environment)
+                state["storage_connected"] = True
             # Service templates are intentionally NOT copied to /etc, enabled or
             # started. Dedicated users/mount ordering/activation need qualification.
             render_services(root, tools, pgdata, storage)
@@ -336,6 +419,7 @@ def prepare(args):
                 run([str(tools["pg_ctl"]), "-D", str(pgdata), "-w", "-t", "30", "-m", "fast", "stop"],
                     label="Private PostgreSQL shutdown", env=environment)
         print(json.dumps({"product": PRODUCT, "prepared": True, "components": ["EMX", "PostgreSQL", "N1"],
+                          "storage_connected": state.get("storage_connected", False),
                           "services_started": False, "production_activation": False,
                           "warning": "Development preparation only; application integration and host installation are held."}, indent=2))
 
@@ -383,6 +467,7 @@ def parser():
     result.add_argument("command", choices=["plan", "prepare"], help="plan writes nothing; prepare uses the chosen directories")
     result.add_argument("--root", required=True)
     result.add_argument("--n1-storage-root", help="Dedicated existing empty directory for first enrollment; defaults to ROOT/storage")
+    result.add_argument("--n1-logical-budget-bytes", type=int, help="Register and activate the native pool with this explicit logical capacity")
     result.add_argument("--origin", required=True)
     result.add_argument("--n1", required=True)
     result.add_argument("--pg-bin", required=True)

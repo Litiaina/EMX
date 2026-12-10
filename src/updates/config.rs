@@ -27,6 +27,8 @@ pub struct UpdateConfig {
     // Explicit local fixture/LAN feed, never an API-controlled arbitrary URL.
     pub feed_url: Option<String>,
     pub allow_loopback_http: bool,
+    pub managed_deployment: bool,
+    pub backup_utc_hour: Option<u32>,
     pub recovery: Option<super::recovery::RecoveryConfig>,
 }
 impl Default for UpdateConfig {
@@ -51,14 +53,19 @@ impl Default for UpdateConfig {
             maintenance_end_utc_hour: None,
             feed_url: None,
             allow_loopback_http: false,
+            managed_deployment: false,
+            backup_utc_hour: None,
             recovery: None,
         }
     }
 }
 impl UpdateConfig {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let bytes =
-            std::fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        let bytes = if path.exists() {
+            crate::origin::postgres::runtime::read_private(path).map_err(|e| e.to_string())?
+        } else {
+            return Err(format!("Cannot read {}: file is missing.", path.display()));
+        };
         if bytes.len() > 65536 {
             return Err("Update configuration is too large.".into());
         }
@@ -95,6 +102,19 @@ impl UpdateConfig {
         }
         if !matches!(self.scope.as_str(), "user" | "system") || !valid_unit(&self.service) {
             return Err("Invalid exact systemd service or scope.".into());
+        }
+        if self.managed_deployment && (self.allow_loopback_http || self.recovery.is_none()) {
+            return Err(
+                "A managed deployment requires paired recovery and a trusted HTTPS release source."
+                    .into(),
+            );
+        }
+        if self.backup_utc_hour.is_some_and(|hour| hour > 23)
+            || (self.backup_utc_hour.is_some() && self.recovery.is_none())
+        {
+            return Err(
+                "Scheduled backups require paired recovery and a UTC hour between 0 and 23.".into(),
+            );
         }
         let components: Vec<_> = self.repository.split('/').collect();
         if components.len() != 2

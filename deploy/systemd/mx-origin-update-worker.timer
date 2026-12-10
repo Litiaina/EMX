@@ -1,8 +1,8 @@
 [Unit]
-Description=Litiaina EMX update recovery (activation held)
+Description=Litiaina EMX scheduled maintenance and recovery
 
 [Timer]
-OnBootSec=30s
+OnStartupSec=30s
 OnUnitInactiveSec=60s
 AccuracySec=5s
 Unit=mx-origin-update-worker.service

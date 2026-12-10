@@ -153,7 +153,8 @@ class RealPreparation(unittest.TestCase):
             n1=os.environ["MX_ORIGIN_SETUP_N1"], pg_bin=os.environ["MX_ORIGIN_SETUP_PG_BIN"],
             pg_share=os.environ["MX_ORIGIN_SETUP_PG_SHARE"], pg_library_dir=os.environ["MX_ORIGIN_SETUP_PG_LIB"],
             pg_port=49233, n1_port=49243, data_shards=1, parity_shards=0,
-            n1_storage_root=os.environ.get("MX_ORIGIN_SETUP_TEST_N1_STORAGE_ROOT"))
+            n1_storage_root=os.environ.get("MX_ORIGIN_SETUP_TEST_N1_STORAGE_ROOT"),
+            n1_logical_budget_bytes=2 ** 30)
         original_run = setup.run
         def interrupted(command, *, label, **kwargs):
             if label == "Origin schema preparation and runtime grants":
@@ -181,24 +182,25 @@ class RealPreparation(unittest.TestCase):
                     setup.prepare(args)
         version_inode = (root / "postgres/PG_VERSION").stat().st_ino
         self.assertTrue(state["prepared"])
+        self.assertTrue(state["storage_connected"])
         self.assertTrue(state["runtime_password"] == partial_state["runtime_password"], "Runtime credential was unexpectedly rotated")
         self.assertTrue(state["migration_password"] == partial_state["migration_password"], "Migration credential was unexpectedly rotated")
         self.assertEqual((root / "postgres/PG_VERSION").stat().st_ino, original_version_inode)
         self.assertEqual(setup.private_read(root / "config/database-runtime.json")["max_connections"], 8)
         _, actual_tools, _, environment, _ = setup.validated(args)
         actual_tools["LD_LIBRARY_PATH"] = args.pg_library_dir
-        def check_runtime(insert):
+        def check_runtime():
             setup.run([str(actual_tools["pg_ctl"]), "-D", str(root / "postgres"), "-w", "-t", "30",
                        "-l", str(root / "postgres.log"), "start"], label="Test restart", env=environment)
             try:
                 runtime = dict(database="mx_origin", username="mx_origin_app", password=state["runtime_password"])
                 self.assertEqual(setup.sql(actual_tools, root, args.pg_port, "SHOW listen_addresses;", **runtime), "")
                 self.assertEqual(setup.sql(actual_tools, root, args.pg_port, "SHOW port;", **runtime), str(args.pg_port))
-                if insert:
-                    setup.sql(actual_tools, root, args.pg_port,
-                        f"INSERT INTO mx_origin.storage_nodes(uid,endpoint,fragment,credential_ref) VALUES('{state['installation']}','n1://127.0.0.1:49243','mx_origin','env:ORIGIN_N1');", **runtime)
                 self.assertEqual(setup.sql(actual_tools, root, args.pg_port,
                     "SELECT count(*) FROM mx_origin.storage_nodes;", **runtime), "1")
+                self.assertEqual(setup.sql(actual_tools, root, args.pg_port,
+                    "SELECT state||':'||capacity_bytes FROM mx_origin.storage_nodes n "
+                    "JOIN mx_origin.storage_pools p ON n.uid = p.node_uid;", **runtime), "active:1073741824")
                 for denied in ["CREATE TABLE mx_origin.forbidden(id integer);", "CREATE TABLE public.forbidden(id integer);",
                                "UPDATE mx_origin.identity SET product=product;", "CREATE ROLE forbidden;", "CREATE DATABASE forbidden;"]:
                     with self.assertRaises(setup.SetupError):
@@ -209,10 +211,10 @@ class RealPreparation(unittest.TestCase):
             finally:
                 setup.run([str(actual_tools["pg_ctl"]), "-D", str(root / "postgres"), "-w", "-t", "30", "-m", "fast", "stop"],
                           label="Test shutdown", env=environment)
-        check_runtime(True)
+        check_runtime()
         with contextlib.redirect_stdout(io.StringIO()):
             setup.prepare(args)
-        check_runtime(False)
+        check_runtime()
         self.assertTrue(setup.private_read(root / "setup.json") == state, "Setup identity/credentials changed")
         self.assertTrue(setup.private_read(root / "n1/n1.credentials.json") == credentials, "N1 identity/credentials changed")
         self.assertEqual((root / "n1/n1.json").read_bytes(), n1_bytes)

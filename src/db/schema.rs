@@ -35,7 +35,6 @@ pub(crate) fn initialize(connection: &Connection) -> rusqlite::Result<()> {
     api::workspace_views::ensure_schema(connection)?;
     api::drive::ensure_drive_schema(connection)?;
     api::reports::ensure_reporting_schema(connection)?;
-    api::backup::ensure_backup_schema(connection)?;
     api::deployment::ensure_deployment_schema(connection)?;
     // Publish only after EVERY initializer succeeds. A failed migration cannot
     // expose partially initialized tables to HTTP handlers or background jobs.

@@ -131,6 +131,54 @@ settings and hardware profile. A short API burst can qualify that specific
 workload only. The full gate also requires a sustained browser/Office workload,
 concurrent imports, service interruption and recovery.
 
+### December 11 operations and mixed-load checkpoint
+
+- Two instances of the locked Linux release build shared PostgreSQL 17.11 on
+  one XFS HDD and an N1 RC.2 1+0 owner on a separate XFS HDD. The successful
+  run held 100 authenticated WebSockets across 12 waves, eight seconds apart.
+  All 3,853 mixed requests finished in 184.531 s, with a 3.876 s p95, a
+  7.977 s maximum and zero workload failures. All 480 Drive and record
+  attachment readbacks matched their source hashes. Chromium opened the Office
+  document in 7.912 s and verified three saved versions. A concurrent CSV
+  import committed 119 rows and reported its one intentionally invalid date.
+- The first run of that workload stopped in wave eight. Twenty uploads or
+  initializations hit the 30-second deadline and two Drive part requests
+  returned HTTP 429 at EMX's part admission limit. Build activity also wrote
+  to the PostgreSQL HDD during that run. The clean repeat omitted that
+  activity. The results establish the clean fixture's capacity and leave
+  competing-I/O behavior open for qualification.
+- Managed user systemd tests exercised first-slot provisioning, scheduled
+  paired capture, and a manual backup from Chromium that remained in history
+  after reload. A package with a modified signed file was refused. A forced
+  worker interruption during activation preserved maintenance. Replay with
+  the original recovery plan restored the old frontend, PostgreSQL data and
+  all 67,017 attachment bytes. The rollback also passed with restored
+  PostgreSQL data and N1 members on the second physical HDD. Initial native
+  storage enrollment resumed through an injected setup interruption without
+  duplicating the owner or its pool.
+- The signed loopback feed offered version 1.0.1 while the configured
+  maintenance window was closed. Once the window was open, the real systemd
+  path unit drove discovery, download, paired capture and activation. The
+  binary and frontend matched, and the new process returned all 67,017
+  original attachment bytes. Live private GitHub delivery still needs a
+  deployment credential rehearsal.
+- A separate native restore was terminated after it began writing its test
+  member. The startup fence survived, a fresh restore refused the occupied
+  member, and explicit N1 resume of the same point matched every file from
+  the uninterrupted restore. This exercises recovery from a killed N1 helper.
+  End-to-end EMX worker replay from that boundary still requires qualification.
+- The locked Rust all-target check had zero compiler warnings or errors.
+  The Rust suite passed 273 tests, with 31 ignored. The first run had 14
+  fixture failures because its working directory lacked `mx-origin.config`.
+  The repeat supplied the isolated fixture configuration. The frontend
+  passed 432 unit tests and its Svelte check. The real PostgreSQL and N1
+  deployment suite passed all 22 tests.
+
+The test HDD retains the mixed results and resource samples in
+`rc1-mix-ops.NnLpvV` and `rc1-mix-ops-retry.qm2CWh`. The operations runs are
+under `rc1-operations.0wNx4d`. Keep production reboot and paired recovery
+across the intended machines open until rehearsed.
+
 ### December 4 two-drive qualification
 
 The same release-built EMX candidate and N1 1.0.0-RC.2 completed both 100-user

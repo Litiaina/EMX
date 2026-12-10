@@ -27,19 +27,21 @@ impl Drop for Inflight {
 }
 pub async fn maintenance_gate(request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if path == "/mx/v1/system/update-health"
-        || (path == "/mx/v1/admin/updates" && request.method() == Method::GET)
+    if !path.starts_with("/mx/")
+        || path == "/mx/v1/system/update-health"
+        || (matches!(path, "/mx/v1/admin/updates" | "/mx/v1/admin/backups")
+            && matches!(*request.method(), Method::GET | Method::HEAD))
     {
         return next.run(request).await;
     }
     INFLIGHT.fetch_add(1, Ordering::SeqCst);
     let _request = Inflight;
-    if path.starts_with("/mx/") && in_maintenance() {
-        return (StatusCode::SERVICE_UNAVAILABLE,[("Retry-After","5")],Json(json!({"response":"MX is applying an update. Your local entries are retained; wait for the server to return before retrying.","maintenance":true}))).into_response();
+    if in_maintenance() {
+        return (StatusCode::SERVICE_UNAVAILABLE,[("Retry-After","5")],Json(json!({"response":"EMX is performing maintenance. Wait for the workspace to reconnect before retrying.","maintenance":true}))).into_response();
     }
     next.run(request).await
 }
-fn managed(config: &UpdateConfig) -> bool {
+pub(crate) fn managed(config: &UpdateConfig) -> bool {
     let current = fs::canonicalize(config.root.join("current/litiaina-mx-origin"));
     let running = std::env::current_exe().and_then(fs::canonicalize);
     let frontend = fs::canonicalize(&CONFIG.static_hosting.static_web_path);
@@ -77,6 +79,8 @@ pub async fn health(
     if let (Some(Extension(preview)), Ok(Some(config))) = (preview, configuration()) {
         let maintenance =
             store::read::<serde_json::Value>(&config.root.join("maintenance.json")).ok();
+        let announcement =
+            store::read::<serde_json::Value>(&config.root.join("announcement.json")).ok();
         let identity = super::health::Identity {
             version: env!("CARGO_PKG_VERSION").into(),
             pid: std::process::id(),
@@ -101,6 +105,20 @@ pub async fn health(
                 .clone(),
         );
         value["maintenance"] = json!(in_maintenance());
+        value["configured"] = json!(true);
+        value["scheduled_at"] = json!(
+            announcement
+                .as_ref()
+                .and_then(|state| state["scheduled_at"].as_i64())
+                .filter(|when| *when > store::now())
+        );
+        value["maintenance_action"] = json!(
+            maintenance
+                .as_ref()
+                .or(announcement.as_ref())
+                .and_then(|state| state["action"].as_str())
+                .filter(|action| *action == "backup")
+        );
         value["proof"] = json!(proof);
     }
     (
@@ -115,10 +133,10 @@ pub async fn health(
         .into_response()
 }
 
-fn failure(status: StatusCode, message: impl Into<String>) -> Response {
+pub(super) fn failure(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({"response":message.into()}))).into_response()
 }
-fn config_for(claims: &Claims) -> Result<&'static UpdateConfig, Response> {
+pub(super) fn config_for(claims: &Claims) -> Result<&'static UpdateConfig, Response> {
     if !claims.can_manage_accounts() {
         return Err(failure(
             StatusCode::FORBIDDEN,
@@ -144,7 +162,7 @@ pub async fn status(claims: Claims) -> Response {
         Err(e) => return failure(StatusCode::SERVICE_UNAVAILABLE, e),
     };
     let worker = store::read::<serde_json::Value>(&config.root.join("worker.json")).ok();
-    Json(json!({"configured":true,"current_version":env!("CARGO_PKG_VERSION"),"channel":config.channel,"repository":config.repository,"managed":managed(config),"policy":policy,"notice_seconds":config.notice_seconds,"busy":config.root.join("request.json").exists()||in_maintenance(),"maintenance":in_maintenance(),"last_checked_at":state.last_checked_at,"worker_last_started_at":worker.and_then(|w|w["last_started_at"].as_i64()),"available":state.available.map(|o|json!({"version":o.version,"tag":o.tag,"notes":o.notes})),"staged":state.staged.map(|s|json!({"version":s.version})),"operation":state.operation,"history":state.history})).into_response()
+    Json(json!({"configured":true,"current_version":env!("CARGO_PKG_VERSION"),"channel":config.channel,"repository":config.repository,"managed":managed(config) && config.recovery.is_some(),"policy":policy,"notice_seconds":config.notice_seconds,"busy":config.root.join("request.json").exists()||in_maintenance(),"maintenance":in_maintenance(),"last_checked_at":state.last_checked_at,"worker_last_started_at":worker.and_then(|w|w["last_started_at"].as_i64()),"available":state.available.map(|o|json!({"version":o.version,"tag":o.tag,"notes":o.notes})),"staged":state.staged.map(|s|json!({"version":s.version})),"operation":state.operation.filter(|op| op.action != "backup"),"history":state.history})).into_response()
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,7 +182,7 @@ pub async fn action(
     if !matches!(action.as_str(), "check" | "stage" | "install") {
         return failure(StatusCode::NOT_FOUND, "Unknown update action.");
     }
-    if action == "install" && !managed(config) {
+    if action == "install" && (!managed(config) || config.recovery.is_none()) {
         return failure(
             StatusCode::CONFLICT,
             "This server is not using managed release slots yet. Follow the deployment setup before activation.",
@@ -210,7 +228,7 @@ pub async fn upload(
         Ok(c) => c,
         Err(e) => return e,
     };
-    if uuid::Uuid::parse_str(&query.operation_uid).is_err() {
+    if !store::canonical_id(&query.operation_uid) {
         return failure(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Invalid upload operation ID.",
@@ -251,13 +269,34 @@ pub async fn upload(
         .root
         .join("incoming")
         .join(format!("{}.mxupdate", query.operation_uid));
+    struct TemporaryUpload(PathBuf);
+    impl Drop for TemporaryUpload {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let temporary =
+        TemporaryUpload(path.with_extension(format!("{}.upload", uuid::Uuid::new_v4())));
     let result: store::Result<()> = async {
         use futures::StreamExt;
         use tokio::io::AsyncWriteExt;
+        let state = store::state(config)?;
+        if state
+            .operation
+            .iter()
+            .chain(&state.history)
+            .any(|op| op.uid == query.operation_uid && op.phase != "queued")
+        {
+            return Err(
+                "This upload operation already has a recorded result. Refresh update status."
+                    .into(),
+            );
+        }
         let mut file = tokio::fs::OpenOptions::new()
             .create_new(true)
             .write(true)
-            .open(&path)
+            .mode(0o600)
+            .open(&temporary.0)
             .await
             .map_err(|e| {
                 format!(
@@ -285,6 +324,10 @@ pub async fn upload(
         }
         file.sync_all().await.map_err(|e| e.to_string())?;
         drop(file);
+        tokio::fs::rename(&temporary.0, &path)
+            .await
+            .map_err(|e| e.to_string())?;
+        store::sync_dir(path.parent().ok_or("Missing package inbox.")?)?;
         // Publish the request only after the independent worker lock is free.
         drop(_worker);
         store::queue(

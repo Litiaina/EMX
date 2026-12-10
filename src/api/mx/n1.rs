@@ -1,12 +1,17 @@
 //! MX's fragment-scoped N1 transport. Format 4 uploads create virtual prefixes:
 //! never stat/mkdir parents before writing an object key.
 use super::handler::MxOperationError;
-use axum::http::{StatusCode, header::CONTENT_TYPE};
+use axum::http::StatusCode;
+#[cfg(test)]
+use axum::http::header::CONTENT_TYPE;
 use reqwest::Client;
+#[cfg(test)]
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
+#[cfg(test)]
 use tokio::io::{AsyncRead, AsyncReadExt};
+#[cfg(test)]
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 #[cfg(test)]
@@ -27,6 +32,7 @@ pub(crate) fn fragment_identifier(configured: &str, secret: &str) -> String {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 struct N1MultipartParameters {
     content_type: String,
@@ -35,6 +41,7 @@ struct N1MultipartParameters {
     part_size_bytes: u64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
 struct N1MultipartSession {
     session_id: String,
@@ -45,10 +52,13 @@ pub(crate) struct N1Storage<'a> {
     client: &'a Client,
     base_url: String,
     token: &'a str,
+    #[cfg(test)]
     part_size_mb: usize,
+    #[cfg(test)]
     upload_slots: Option<&'a Semaphore>,
 }
 
+#[cfg(test)]
 fn multipart_plan(total_size: usize, configured_part_size_mb: usize) -> (usize, usize) {
     let part_size = configured_part_size_mb
         .clamp(5, 100)
@@ -58,6 +68,7 @@ fn multipart_plan(total_size: usize, configured_part_size_mb: usize) -> (usize, 
     (part_size, expected_parts)
 }
 
+#[cfg(test)]
 fn transient_write_error(response: &reqwest::Response) -> Option<MxOperationError> {
     matches!(
         response.status(),
@@ -75,11 +86,13 @@ fn transient_write_error(response: &reqwest::Response) -> Option<MxOperationErro
 }
 
 impl<'a> N1Storage<'a> {
+    #[cfg(test)]
     pub(super) fn with_upload_slots(mut self, slots: &'a Semaphore) -> Self {
         self.upload_slots = Some(slots);
         self
     }
 
+    #[cfg(test)]
     async fn admit_upload(&self) -> Result<Option<SemaphorePermit<'a>>, MxOperationError> {
         let Some(slots) = self.upload_slots else {
             return Ok(None);
@@ -188,13 +201,15 @@ impl<'a> N1Storage<'a> {
         client: &'a Client,
         base_url: &str,
         token: &'a str,
-        part_size_mb: usize,
+        _part_size_mb: usize,
     ) -> Self {
         Self {
             client,
             base_url: base_url.trim_end_matches('/').to_string(),
             token,
-            part_size_mb,
+            #[cfg(test)]
+            part_size_mb: _part_size_mb,
+            #[cfg(test)]
             upload_slots: None,
         }
     }
@@ -209,6 +224,7 @@ impl<'a> N1Storage<'a> {
         Ok(url)
     }
 
+    #[cfg(test)]
     pub(super) async fn upload_one_shot(
         &self,
         object_key: &str,
@@ -246,6 +262,7 @@ impl<'a> N1Storage<'a> {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn cancel_multipart(&self, object_key: &str, version_id: &str) {
         let base_url = &self.base_url;
         let token = self.token;
@@ -259,6 +276,7 @@ impl<'a> N1Storage<'a> {
             .await;
     }
 
+    #[cfg(test)]
     pub(super) async fn upload_multipart(
         &self,
         object_key: &str,
@@ -295,6 +313,7 @@ impl<'a> N1Storage<'a> {
             .await
     }
 
+    #[cfg(test)]
     async fn upload_multipart_reader<R: AsyncRead + Unpin>(
         &self,
         object_key: &str,
@@ -414,6 +433,7 @@ impl<'a> N1Storage<'a> {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn finalized_version(&self, object_key: &str, version_id: &str) -> bool {
         // A finalize response can be lost after publication. Only an exact
         // committed version match is success; an older object is not proof.
@@ -480,6 +500,7 @@ impl<'a> N1Storage<'a> {
             })
     }
 
+    #[cfg(test)]
     async fn upload_part(&self, version_id: &str, index: usize, part: &[u8]) -> Result<(), String> {
         // N1 v4 standard multipart slots acknowledge a completed part again.
         // Retry this exact session/index/body, never initialize another upload
@@ -526,6 +547,7 @@ impl<'a> N1Storage<'a> {
         unreachable!()
     }
 
+    #[cfg(test)]
     pub(super) async fn upload(
         &self,
         object_key: &str,
@@ -644,6 +666,7 @@ impl<'a> N1Storage<'a> {
         check_mutation_response(response, "move", source_key).await
     }
 
+    #[cfg(test)]
     pub(super) async fn download(
         &self,
         object_key: &str,

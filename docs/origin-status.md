@@ -145,10 +145,9 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
 
 ## Held or incomplete
 
-- Connecting the [offline recovery workflow](origin-recovery.md) to the
-  administrator backup page and production scheduler. The [signed updater
-  rehearsal](updates.md) exercises paired rollback with isolated preview
-  databases and user systemd services. Production activation remains held.
+- Qualifying [managed backups](origin-recovery.md) and [signed updates](updates.md)
+  on the intended deployment topology, including reboot and recovery across
+  separate machines.
 - Completing workspace integration and qualifying all native uploads/downloads,
   range/preview responses, Drive resume, batches and Office saves together.
 - Atomic registration/removal of every business/history/shared-file reference.
@@ -164,10 +163,13 @@ See also the [native record lifecycle verification](origin-lifecycle-verificatio
   OS identities, production N1 members, registration and ordered systemd/reboot
   behavior. Development preparation is not production installation.
 - Original-MX inventory/copy/hash verification, staged cutover and recovery.
-- Full browser, mixed 100-user, fault, backup/restore and package qualification.
+- Full browser and fault qualification. The current release build passed the
+  scoped 100-user workload and managed backup/update rehearsals.
+  [December 11 qualification](origin-qualification.md#december-11-operations-and-mixed-load-checkpoint).
 
-Normal server/update startup is currently refused before configuration, database
-or N1 access. The working CLI commands are `--version`, `--help`,
+EMX requires an explicit server entry point. Use `--origin-managed` with a
+signed initial slot and paired recovery configuration for a managed installation.
+The diagnostic CLI commands include `--version`, `--help`,
 `--origin-status` and `--origin-storage-check`; explicit deployment preparation
 also supports `--origin-database-prepare PRIVATE_SETTINGS_JSON` and the read-only
 `--origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON`. Native owner enrollment,
@@ -180,7 +182,8 @@ For local browser review, `--origin-preview PRIVATE_RUNTIME_SETTINGS_JSON`
 explicitly starts an [isolated development preview](origin-local-preview.md).
 It requires a prepared, locally connected `origin_preview_<UUID hex>` database
 and unprivileged runtime role. The preview exposes PostgreSQL readiness and live
-workspace updates. Updater activation and unsupported APIs remain held.
+workspace updates. Use the managed preview entry point for update and backup
+rehearsals.
 
 ## Version, privacy and release
 

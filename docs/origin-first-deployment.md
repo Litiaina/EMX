@@ -66,10 +66,15 @@ Its `plan` command is read-only. Its explicit `prepare` command:
 - Creates and validates an independent **1+0 development** N1 pool and writes its
   generated connection settings. This has no disk-failure redundancy. Multi-disk
   member selection and separate N1 operator/application credentials remain gates.
+- With `--n1-logical-budget-bytes`, starts the setup-owned loopback N1
+  process briefly, authenticates to its exact pool and activates that owner in
+  PostgreSQL. The installation UUID stays the owner ID on retry. The private
+  `config/n1-runtime.env` file supplies the registered secret to EMX and its
+  updater through the systemd service environment.
 - Renders review-only `.service.in` files and stops the private PostgreSQL process
-  it started. It does not start N1 or EMX services, copy units into systemd,
-  enable them or bypass the application's production-startup hold. The intended
-  server path consumes the generated PostgreSQL runtime file only after that hold.
+  it started. The preparation tool leaves the supplied components stopped.
+  The [managed install procedure](updates.md) sets up the signed runtime,
+  paired recovery and application/worker units.
 
 Use only a fresh, mounted test-HDD directory. Example paths below stand for
 executables already staged in the offline tool bundle; they are not downloads.
@@ -117,7 +122,7 @@ account-separation proof.
 Trusted offline packaging and component installation, dedicated OS identities,
 complete runtime configuration/integration, authenticated N1 registration,
 production EC/mount selection, ordered systemd activation, reboot/crash recovery,
-least-privilege N1 credentials, paired backup/restore and updates are **not yet
-qualified**. The ordinary server/update gate and `first_deployment_qualified=false`
-remain in effect. Successful preparation is not permission to deploy this
-checkpoint to an organization.
+least-privilege N1 credentials, and paired backup/restore and updates on the
+intended topology still need production qualification. The explicit managed
+runtime and worker are available for rehearsal. `first_deployment_qualified`
+remains `false`.

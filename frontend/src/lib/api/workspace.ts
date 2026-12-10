@@ -4,7 +4,7 @@ import type { FileAttachment, UploadLimits, UploadSettings } from './domain';
 export const loadUploadLimits = () => apiJson<UploadLimits>('/mx/v1/uploads/limits');
 export const saveUploadLimits = (revision: number, settings: UploadSettings) => apiJson<UploadLimits>('/mx/v1/admin/upload-limits', jsonRequest('PUT', {revision,settings}));
 import type {
-  ActionRateRow, AuditPage, BackupEntry, DashboardConfigResponse, DashboardWidget,
+  ActionRateRow, AuditPage, DashboardConfigResponse, DashboardWidget,
   DeploymentConfig, DeploymentResponse, FieldDefinition, JsonValue, MxRecord, PresenceResponse,
   PreferencesResponse, RecordPage, SchemaResponse, StorageLayout, UserPerformanceRow, UserPreferences, UserSummary,
   ActiveCallSummary, CallMode, CallParticipant, CallSignalKind, CallState, ChannelFile, ChannelMember, ChannelReadState, ChatMessage, CollaborationChannel, CollaborationPerson, MxNotification, ModuleDefinition, NotificationSoundInfo, RecordVersionDetail,
@@ -269,13 +269,6 @@ export const updateSchemaOrder = (items: { kind: string; id: string }[], moduleU
 export const loadStorageLayout = (moduleUid?: string) => apiJson<StorageLayout>(moduleUid ? `/mx/v1/admin/modules/${encodeURIComponent(moduleUid)}/storage-layout` : '/mx/v1/admin/storage-layout');
 export const saveStorageLayout = async (folder_field_uids: string[], file_prefix_field_uid: string | null, moduleUid?: string) =>
   (await apiJson<{ response: string; layout: StorageLayout }>(moduleUid ? `/mx/v1/admin/modules/${encodeURIComponent(moduleUid)}/storage-layout` : '/mx/v1/admin/storage-layout', jsonRequest('PUT', { folder_field_uids, file_prefix_field_uid }))).layout;
-
-export const listBackups = (signal?: AbortSignal) => apiJson<{ backups: BackupEntry[]; backup_running: boolean }>('/mx/v1/admin/backups', {signal, timeoutMs: 10_000, maxAttempts: 1});
-// Creating a backup is not replay-safe. Allow a large snapshot to finish instead
-// of applying the ordinary 30-second form timeout; status is observed separately.
-export const createBackup = () => apiJson<{response: string; backup: BackupEntry}>('/mx/v1/admin/backups', { method: 'POST', timeoutMs: 30 * 60_000, maxAttempts: 1 });
-export const verifyBackup = (uid: string) => apiJson(`/mx/v1/admin/backups/${encodeURIComponent(uid)}/verify`, { method: 'POST' });
-export const downloadBackup = (uid: string) => download(`/mx/v1/admin/backups/${encodeURIComponent(uid)}/download`, 'mx-backup.db');
 
 export function loadAudit(page = 1, user = '', action = '', result = 'all') {
   const params = new URLSearchParams({ page: String(page), limit: '100', user, action, result });

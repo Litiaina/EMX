@@ -23,6 +23,8 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    url: Option<String>,
 }
 fn client(config: &UpdateConfig) -> Result<reqwest::Client> {
     let config = config.clone();
@@ -44,8 +46,8 @@ fn client(config: &UpdateConfig) -> Result<reqwest::Client> {
 async fn response(config: &UpdateConfig, url: &str) -> Result<reqwest::Response> {
     config.validate_url(url)?;
     let mut request = client(config)?.get(url);
-    if reqwest::Url::parse(url).is_ok_and(|u| u.host_str() == Some("api.github.com")) {
-        request = request.header("Accept", "application/vnd.github+json");
+    if let Some(accept) = github_accept(config, url) {
+        request = request.header("Accept", accept);
         if let Ok(token) = std::env::var("MX_UPDATE_GITHUB_TOKEN") {
             request = request.bearer_auth(token);
         }
@@ -61,6 +63,53 @@ async fn response(config: &UpdateConfig, url: &str) -> Result<reqwest::Response>
         ));
     }
     Ok(result)
+}
+fn github_accept(config: &UpdateConfig, value: &str) -> Option<&'static str> {
+    let url = reqwest::Url::parse(value).ok()?;
+    if config.feed_url.is_some()
+        || url.scheme() != "https"
+        || url.host_str() != Some("api.github.com")
+        || url.port_or_known_default() != Some(443)
+    {
+        return None;
+    }
+    let base = format!("/repos/{}/releases", config.repository);
+    if url.path() == base {
+        return Some("application/vnd.github+json");
+    }
+    let asset = url.path().strip_prefix(&format!("{base}/assets/"))?;
+    (url.query().is_none() && !asset.is_empty() && asset.bytes().all(|b| b.is_ascii_digit()))
+        .then_some("application/octet-stream")
+}
+
+#[cfg(test)]
+#[test]
+fn github_credentials_are_scoped_to_the_configured_repository() {
+    let mut config = UpdateConfig::default();
+    let listing = "https://api.github.com/repos/Litiaina/EMX/releases?per_page=100";
+    let asset = "https://api.github.com/repos/Litiaina/EMX/releases/assets/123";
+    assert_eq!(github_accept(&config, listing), Some("application/vnd.github+json"));
+    assert_eq!(github_accept(&config, asset), Some("application/octet-stream"));
+    for url in [
+        "https://api.github.com/repos/Litiaina/MX/releases/assets/123",
+        "https://api.github.com:8443/repos/Litiaina/EMX/releases/assets/123",
+        "https://api.github.com/repos/Litiaina/EMX/releases/assets/123?redirect=1",
+        "https://github.com/Litiaina/EMX/releases/download/v1.0.0/emx.mxupdate",
+    ] {
+        assert_eq!(github_accept(&config, url), None, "{url}");
+    }
+    config.feed_url = Some(listing.into());
+    assert_eq!(github_accept(&config, listing), None);
+}
+fn asset_url<'a>(config: &UpdateConfig, asset: &'a Asset) -> &'a str {
+    if std::env::var_os("MX_UPDATE_GITHUB_TOKEN").is_some()
+        && let Some(url) = asset.url.as_deref()
+        && github_accept(config, url) == Some("application/octet-stream")
+    {
+        url
+    } else {
+        &asset.browser_download_url
+    }
 }
 async fn small(config: &UpdateConfig, url: &str) -> Result<Vec<u8>> {
     let mut response = response(config, url).await?;
@@ -123,7 +172,7 @@ async fn download(config: &UpdateConfig, offer: &Offer, destination: &Path) -> R
     output.sync_all().await.map_err(|e| e.to_string())?;
     Ok(())
 }
-async fn installed_version(config: &UpdateConfig) -> Result<String> {
+pub(super) async fn installed_version(config: &UpdateConfig) -> Result<String> {
     let binary = config.root.join("current/litiaina-mx-origin");
     if binary.exists() {
         package::executable_version(&binary).await
@@ -158,8 +207,19 @@ pub(super) async fn discover(config: &UpdateConfig) -> Result<Option<Offer>> {
             continue;
         };
         let result: Result<Offer> = async {
+            if config.feed_url.is_none() {
+                let prefix = format!(
+                    "https://github.com/{}/releases/download/{}/",
+                    config.repository, release.tag_name
+                );
+                if [&metadata, &archive].iter().any(|asset| {
+                    asset.browser_download_url.strip_prefix(&prefix) != Some(asset.name.as_str())
+                }) {
+                    return Err("Release assets are outside the configured repository/tag.".into());
+                }
+            }
             let signed: SignedRelease =
-                serde_json::from_slice(&small(config, &metadata.browser_download_url).await?)
+                serde_json::from_slice(&small(config, asset_url(config, metadata)).await?)
                     .map_err(|e| e.to_string())?;
             let manifest = package::verify(config, &signed)?;
             if manifest.version != version.to_string()
@@ -167,15 +227,8 @@ pub(super) async fn discover(config: &UpdateConfig) -> Result<Option<Offer>> {
             {
                 return Err("GitHub tag/channel does not match the signed release.".into());
             }
-            config.validate_url(&archive.browser_download_url)?;
-            if config.feed_url.is_none()
-                && !archive.browser_download_url.starts_with(&format!(
-                    "https://github.com/{}/releases/download/{}/",
-                    config.repository, release.tag_name
-                ))
-            {
-                return Err("Release package is outside the configured repository/tag.".into());
-            }
+            let archive_url = asset_url(config, archive);
+            config.validate_url(archive_url)?;
             Ok(Offer {
                 version: manifest.version,
                 tag: release.tag_name.clone(),
@@ -186,7 +239,7 @@ pub(super) async fn discover(config: &UpdateConfig) -> Result<Option<Offer>> {
                     .chars()
                     .take(16000)
                     .collect(),
-                url: archive.browser_download_url.clone(),
+                url: archive_url.into(),
                 signed,
             })
         }
@@ -236,7 +289,7 @@ pub(super) async fn systemctl_unit(
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().into())
 }
-async fn assert_service(config: &UpdateConfig) -> Result<()> {
+pub(super) async fn assert_service(config: &UpdateConfig) -> Result<()> {
     let start = systemctl(config, &["show", "--value", "--property=ExecStart"]).await?;
     let expected = config
         .root
@@ -248,26 +301,31 @@ async fn assert_service(config: &UpdateConfig) -> Result<()> {
             "Service ExecStart must use {expected}. Follow the one-time managed deployment setup."
         ));
     }
-    if !start.contains(&format!("argv[]={expected} --origin-managed-preview ;")) {
+    let entry = if config.managed_deployment {
+        "--origin-managed"
+    } else {
+        "--origin-managed-preview"
+    };
+    if !start.contains(&format!("argv[]={expected} {entry} ;")) {
         return Err(
-            "The service must explicitly use the protected managed preview entry point.".into(),
+            "The service ExecStart must use the entry point configured for this managed deployment.".into(),
         );
     }
     let directory = systemctl(config, &["show", "--value", "--property=WorkingDirectory"]).await?;
-    if fs::canonicalize(directory).ok() != fs::canonicalize(&config.deployment_dir).ok() {
+    if fs::canonicalize(directory).map_err(|e| e.to_string())? != config.deployment_dir {
         return Err(
             "The configured service WorkingDirectory does not match the MX deployment.".into(),
         );
     }
     let live = config.live()?;
-    if fs::canonicalize(live.frontend).ok()
-        != fs::canonicalize(config.root.join("current/frontend/dist")).ok()
+    if fs::canonicalize(live.frontend).map_err(|e| e.to_string())?
+        != fs::canonicalize(config.root.join("current/frontend/dist")).map_err(|e| e.to_string())?
     {
         return Err("Set static_site_path to the managed current/frontend/dist path before enabling activation.".into());
     }
     Ok(())
 }
-fn current_slot(config: &UpdateConfig) -> Result<String> {
+pub(super) fn current_slot(config: &UpdateConfig) -> Result<String> {
     let link = fs::read_link(config.root.join("current"))
         .map_err(|_| "Managed current must be a symlink to slots/RELEASE.")?;
     let name = link
@@ -304,7 +362,56 @@ fn switch(config: &UpdateConfig, name: &str) -> Result<()> {
         Err("Activation requires Linux/systemd.".into())
     }
 }
-async fn n1_services(config: &UpdateConfig, restored: bool, action: &str) -> Result<()> {
+
+pub(super) async fn bootstrap(config: &UpdateConfig, archive: &Path) -> Result<()> {
+    #[cfg(unix)]
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("Provision the signed release as the dedicated EMX service account.".into());
+    }
+    if !config.managed_deployment {
+        return Err("Set managed_deployment in the private deployment configuration.".into());
+    }
+    let plan = config
+        .recovery
+        .as_ref()
+        .ok_or("Configure paired recovery first.")?;
+    plan.validate(config)?;
+    store::initialize(config)?;
+    let _worker = store::Lock::acquire(&config.root.join("worker.lock"), false)?;
+    let _submit = store::Lock::acquire(&config.root.join("submit.lock"), false)?;
+    for name in [
+        "current",
+        "state.json",
+        "request.json",
+        "activation.json",
+        "maintenance.json",
+        "backup-activation.json",
+    ] {
+        match fs::symlink_metadata(config.root.join(name)) {
+            Ok(_) => return Err("Initial provisioning requires a new update root. Use Updates for an existing installation.".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let staged = package::stage(config, archive, None)?;
+    let manifest = package::verify_tree(config, &staged)?;
+    let binary = store::slot(config, &staged.slot)?.join("litiaina-mx-origin");
+    if package::executable_version(&binary).await? != manifest.version {
+        return Err("Initial package executable differs from its signed release.".into());
+    }
+    let db = crate::origin::postgres::runtime::open_managed(&plan.primary_runtime)
+        .await
+        .map_err(|error| error.to_string())?;
+    db.close().await;
+    recovery::switch_runtime(config, &plan.primary_runtime)?;
+    switch(config, &staged.slot)?;
+    println!(
+        "Provisioned signed EMX {}. The systemd service can now start.",
+        manifest.version
+    );
+    Ok(())
+}
+pub(super) async fn n1_services(config: &UpdateConfig, restored: bool, action: &str) -> Result<()> {
     let plan = config
         .recovery
         .as_ref()
@@ -326,7 +433,7 @@ async fn n1_services(config: &UpdateConfig, restored: bool, action: &str) -> Res
     Ok(())
 }
 
-async fn snapshot(config: &UpdateConfig, job: &mut Activation) -> Result<()> {
+pub(super) async fn capture_pair(config: &UpdateConfig, job: &mut Activation) -> Result<()> {
     let plan = config
         .recovery
         .as_ref()
@@ -340,8 +447,7 @@ async fn snapshot(config: &UpdateConfig, job: &mut Activation) -> Result<()> {
         .and_then(|name| name.to_str())
         .map(str::to_owned);
     job.snapshot_sha256 = Some(package::hash_file(&bundle.join("recovery.json"))?);
-    job.phase = "backed_up".into();
-    store::atomic(&config.root.join("activation.json"), job)
+    Ok(())
 }
 
 fn health_client() -> Result<reqwest::Client> {
@@ -352,7 +458,7 @@ fn health_client() -> Result<reqwest::Client> {
         .build()
         .map_err(|e| e.to_string())
 }
-async fn health(config: &UpdateConfig) -> Result<serde_json::Value> {
+pub(super) async fn health(config: &UpdateConfig) -> Result<serde_json::Value> {
     health_client()?
         .get(config.live()?.health_url)
         .send()
@@ -364,7 +470,7 @@ async fn health(config: &UpdateConfig) -> Result<serde_json::Value> {
         .await
         .map_err(|e| e.to_string())
 }
-async fn wait_healthy(
+pub(super) async fn wait_healthy(
     config: &UpdateConfig,
     version: &str,
     job: &Activation,
@@ -414,14 +520,14 @@ async fn wait_healthy(
         config.health_timeout_seconds
     ))
 }
-async fn stopped(config: &UpdateConfig) -> Result<()> {
+pub(super) async fn stopped(config: &UpdateConfig) -> Result<()> {
     systemctl(config, &["stop"]).await?;
     if systemctl(config, &["show", "--value", "--property=MainPID"]).await? != "0" {
         return Err("MX did not stop completely. The database will not be replaced.".into());
     }
     Ok(())
 }
-async fn start_previous(config: &UpdateConfig) -> Result<()> {
+pub(super) async fn start_previous(config: &UpdateConfig) -> Result<()> {
     // An inactive unit can be garbage-collected between stop and restart.
     // reset-failed does not load it, whereas start does. Try resetting a crash
     // limit, but let start/readiness be authoritative for recovery success.
@@ -674,7 +780,9 @@ pub(super) async fn install(
             0,
             0,
         )?;
-        snapshot(config, &mut job).await?;
+        capture_pair(config, &mut job).await?;
+        job.phase = "backed_up".into();
+        store::atomic(&config.root.join("activation.json"), &job)?;
         plan.check_identity(&job)?;
         job.phase = "switching".into();
         store::atomic(&config.root.join("activation.json"), &job)?;
@@ -819,17 +927,24 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
         &config.root.join("worker.json"),
         &serde_json::json!({"last_started_at":store::now(),"format":package::FORMAT}),
     )?;
+    if super::backup::resume(config).await? {
+        return Ok(());
+    }
     let journal = config.root.join("activation.json");
     if journal.exists() {
         let mut job: Activation = store::read(&journal)?;
         recovery::bundle(config, &job)?;
-        assert_service(config).await?;
-        config
-            .recovery
-            .as_ref()
-            .ok_or("Paired recovery rehearsal is not configured.")?
-            .assert_n1_services(config)
-            .await?;
+        if !matches!(job.phase.as_str(), "committed" | "rolled_back")
+            || config.root.join("maintenance.json").exists()
+        {
+            assert_service(config).await?;
+            config
+                .recovery
+                .as_ref()
+                .ok_or("Paired recovery is not configured.")?
+                .assert_n1_services(config)
+                .await?;
+        }
         match job.phase.as_str() {
             "committed" if config.root.join("maintenance.json").exists() => {
                 config
@@ -847,7 +962,7 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
             }
             "rolled_back" if config.root.join("maintenance.json").exists() => {
                 start_previous(config).await?;
-                wait_healthy(config, &job.previous_version, &job, false).await?;
+                wait_healthy(config, &job.previous_version, &job, true).await?;
                 store::remove(&config.root.join("request.json"))?;
                 store::remove(&config.root.join("announcement.json"))?;
                 store::remove(&config.root.join("maintenance.json"))?;
@@ -863,26 +978,35 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
     let path = config.root.join("request.json");
     if !path.exists() {
         let state = store::state(config)?;
-        if state.last_checked_at.is_some_and(|checked| {
-            store::now() - checked < (config.check_interval_seconds * 1000) as i64
-        }) {
-            schedule_next(config).await?;
-            return Ok(());
+        if !super::backup::schedule(config, &state).await? {
+            if state.last_checked_at.is_some_and(|checked| {
+                store::now() - checked < (config.check_interval_seconds * 1000) as i64
+            }) {
+                schedule_next(config).await?;
+                return Ok(());
+            }
+            store::queue(
+                config,
+                Request {
+                    uid: uuid::Uuid::new_v4().to_string(),
+                    action: "check".into(),
+                    version: None,
+                    actor_uid: "scheduled-worker".into(),
+                    created_at: store::now(),
+                },
+            )?;
         }
-        store::queue(
-            config,
-            Request {
-                uid: uuid::Uuid::new_v4().to_string(),
-                action: "check".into(),
-                version: None,
-                actor_uid: "scheduled-worker".into(),
-                created_at: store::now(),
-            },
-        )?;
     }
     let request: Request = store::read(&path)?;
-    if uuid::Uuid::parse_str(&request.uid).is_err() {
+    if !store::canonical_id(&request.uid) {
         return Err("Invalid durable request ID.".into());
+    }
+    if config.root.join("maintenance.json").exists() {
+        return Err("Maintenance is held without an active recovery journal. Inspect the deployment before reopening access.".into());
+    }
+    if !store::begin_request(config, &request)? {
+        store::remove(&path)?;
+        return Ok(());
     }
     if request.actor_uid == "scheduled-worker"
         && matches!(request.action.as_str(), "stage" | "install")
@@ -924,6 +1048,7 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
                 store::remove(&package)?;
             },
             "install"=>{let staged=store::state(config)?.staged.ok_or("Stage and verify a signed release before installation.")?;install(config,&request,&staged).await?;},
+            "backup"=>super::backup::run(config, &request).await?,
             _=>return Err("Unknown update action.".into()),
         }Ok(())
     }.await;
@@ -931,7 +1056,7 @@ pub async fn run(config: &UpdateConfig) -> Result<()> {
         store::terminal(
             config,
             "failed",
-            "Update failed. Inspect the details below before retrying.",
+            "Maintenance job failed. Inspect the details before retrying.",
             Some(error.clone()),
         )?;
         if matches!(request.action.as_str(), "stage" | "import") {

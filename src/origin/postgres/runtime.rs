@@ -93,6 +93,34 @@ pub(crate) async fn open(path: &Path) -> Result<Database> {
     Ok(db)
 }
 
+pub(crate) async fn open_managed(path: &Path) -> Result<Database> {
+    use sqlx_core::row::Row;
+    let db = open(path).await?;
+    let result = async {
+        let row = super::query(
+            "SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls
+             OR has_schema_privilege('mx_origin','CREATE')
+             OR has_schema_privilege('mx_workspace','CREATE')
+             OR has_database_privilege(current_database(),'CREATE')) AS runtime_role
+             FROM pg_roles WHERE rolname=current_user",
+        )
+        .fetch_one(&db.pool)
+        .await?;
+        if !row.try_get::<bool, _>("runtime_role")? {
+            return Err(Error::Configuration(
+                "managed EMX requires a restricted PostgreSQL runtime role",
+            ));
+        }
+        Ok(())
+    }
+    .await;
+    if let Err(error) = result {
+        db.close().await;
+        return Err(error);
+    }
+    Ok(db)
+}
+
 /// Explicit development preview only. This never opens the ordinary server
 /// gate, runs migrations, or adopts an original MX/production database.
 pub(crate) async fn open_preview(path: &Path) -> Result<Database> {

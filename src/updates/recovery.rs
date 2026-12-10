@@ -64,12 +64,12 @@ const MODE: &str = "emx-offline-recovery-v1";
 impl RecoveryConfig {
     pub(super) fn validate(&self, update: &UpdateConfig) -> Result<()> {
         let sandbox = update.root.parent().ok_or("Update root has no parent")?;
-        if update.scope != "user"
+        if (!update.managed_deployment && update.scope != "user")
             || sandbox.parent().is_none()
             || update.deployment_dir.parent() != Some(sandbox)
             || !(10..=86400).contains(&self.timeout_seconds)
         {
-            return Err("Managed rehearsal requires sibling update/deployment directories and user systemd.".into());
+            return Err("Managed recovery requires sibling update/deployment directories. A rehearsal requires user systemd.".into());
         }
         let mut units = std::collections::BTreeSet::from([update.service.as_str()]);
         if self.primary_n1.keys().ne(self.restored_n1.keys())
@@ -109,13 +109,14 @@ impl RecoveryConfig {
         let capture = settings(&self.capture_settings)?;
         let restore = settings(&self.restore_settings)?;
         if capture.postgres == restore.postgres
-            || !preview_name(&capture.postgres.database)
-            || !preview_name(&restore.postgres.database)
+            || (!update.managed_deployment
+                && (!preview_name(&capture.postgres.database)
+                    || !preview_name(&restore.postgres.database)))
             || !capture.postgres.socket.starts_with(sandbox)
             || !restore.postgres.socket.starts_with(sandbox)
             || capture.postgres.socket == restore.postgres.socket
         {
-            return Err("Managed rehearsal requires two isolated preview databases on separate local sockets.".into());
+            return Err("Managed recovery requires two separate local PostgreSQL clusters. Rehearsal databases must use preview names.".into());
         }
         for (settings_path, target) in [
             (&self.primary_runtime, &capture.postgres),
@@ -199,7 +200,18 @@ impl RecoveryConfig {
                     &["show", "--value", "--property=ExecStart"],
                 )
                 .await?;
-                if !start.contains(&format!(" serve --config {}", path.display())) {
+                let args = start
+                    .split_once("argv[]=")
+                    .and_then(|(_, rest)| rest.split_once(" ;"));
+                let valid = args.is_some_and(|(argv, rest)| {
+                    !rest.contains("argv[]=")
+                        && argv
+                            .rsplit_once(" serve --config ")
+                            .is_some_and(|(exe, file)| {
+                                Path::new(exe).is_absolute() && Path::new(file) == path
+                            })
+                });
+                if !valid {
                     return Err(
                         "Each N1 service must serve its exact configured recovery path.".into(),
                     );

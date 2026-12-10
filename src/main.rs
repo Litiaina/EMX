@@ -75,7 +75,7 @@ async fn main() {
             "\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server."
         );
         println!(
-            "\nExplicit isolated development preview:\n  litiaina-mx-origin --origin-preview PRIVATE_RUNTIME_JSON\n\nRequires a prepared local origin_preview_<UUID hex> database and unprivileged runtime role. Unported APIs and ordinary production startup remain held.\n\nManaged update rehearsal:\n  litiaina-mx-origin --origin-update-rehearsal PRIVATE_UPDATE_CONFIG\n  litiaina-mx-origin --origin-managed-preview\nSee docs/updates.md for the isolated systemd recovery configuration."
+            "\nExplicit isolated development preview:\n  litiaina-mx-origin --origin-preview PRIVATE_RUNTIME_JSON\n\nManaged EMX service and independent worker:\n  litiaina-mx-origin --origin-managed\n  litiaina-mx-origin --origin-managed-preview\n  litiaina-mx-origin --update-worker --config PRIVATE_UPDATE_CONFIG\n\nRelease tools:\n  litiaina-mx-origin --update-bootstrap PRIVATE_UPDATE_CONFIG SIGNED_PACKAGE\n  litiaina-mx-origin --update-keygen PRIVATE_KEY_FILE\n  litiaina-mx-origin --update-package RELEASE_DIRECTORY PRIVATE_KEY_FILE OUTPUT.mxupdate CHANNEL\n\nSee docs/updates.md for managed service configuration."
         );
         return;
     }
@@ -201,24 +201,33 @@ async fn main() {
         }
         return;
     }
+    if let Some(result) = updates::cli(&arguments).await {
+        if let Err(error) = result {
+            eprintln!("EMX updater: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let mut managed_identity = None;
-    let preview = if arguments.as_slice() == ["--origin-managed-preview"] {
-        let runtime = updates::managed_runtime().unwrap_or_else(|error| {
-            eprintln!("EMX managed preview refused: {error}");
+    let managed_deployment = arguments.as_slice() == ["--origin-managed"];
+    let preview = if managed_deployment || arguments.as_slice() == ["--origin-managed-preview"] {
+        let runtime = updates::managed_runtime(managed_deployment).unwrap_or_else(|error| {
+            eprintln!("EMX managed startup refused: {error}");
             std::process::exit(1);
         });
         managed_identity = Some(updates::runtime_identity(&runtime).unwrap_or_else(|error| {
             eprintln!("EMX managed preview refused: {error}");
             std::process::exit(1);
         }));
-        Some(
-            origin::postgres::runtime::open_preview(&runtime)
-                .await
-                .unwrap_or_else(|error| {
-                    eprintln!("EMX managed preview refused: {error}");
-                    std::process::exit(1);
-                }),
-        )
+        let db = if managed_deployment {
+            origin::postgres::runtime::open_managed(&runtime).await
+        } else {
+            origin::postgres::runtime::open_preview(&runtime).await
+        };
+        Some(db.unwrap_or_else(|error| {
+            eprintln!("EMX managed startup refused: {error}");
+            std::process::exit(1);
+        }))
     } else if arguments.first().is_some_and(|a| a == "--origin-preview") {
         if arguments.len() != 2 {
             eprintln!("Use --origin-preview PRIVATE_RUNTIME_JSON");
@@ -235,13 +244,6 @@ async fn main() {
         if let Err(message) = origin::server_gate() {
             eprintln!("{message}");
             std::process::exit(2);
-        }
-        if let Some(result) = updates::cli(arguments.clone()).await {
-            if let Err(error) = result {
-                eprintln!("MX updater: {error}");
-                std::process::exit(1);
-            }
-            return;
         }
         if !arguments.is_empty() {
             eprintln!("Unknown MX command. Use --help; the server was not started.");
@@ -332,7 +334,7 @@ async fn main() {
         tracing::info!("Configuration file '{}' exists.", CONFIG_FILE);
     }
 
-    if let Err(error) = server(preview, managed_identity).await {
+    if let Err(error) = server(preview, managed_identity, managed_deployment).await {
         tracing::error!(error=%format!("{error:#}"), "EMX server stopped");
         std::process::exit(1);
     }
@@ -341,8 +343,15 @@ async fn main() {
 async fn server(
     preview: Option<origin::postgres::Database>,
     managed_identity: Option<String>,
+    managed_deployment: bool,
 ) -> anyhow::Result<()> {
-    let development_preview = preview.is_some();
+    let development_preview = preview.is_some() && !managed_deployment;
+    if managed_deployment {
+        let config = updates::configuration().map_err(anyhow::Error::msg)?
+            .context("managed EMX requires updater configuration")?;
+        anyhow::ensure!(updates::api::managed(config),
+            "managed EMX must serve its current executable and frontend from the same release slot");
+    }
     if !development_preview && let Err(error) = updates::validate_startup() {
         eprintln!("MX updater configuration: {error}");
         std::process::exit(1);

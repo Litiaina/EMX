@@ -7,7 +7,7 @@ export interface UpdateStatus {
   policy?:UpdatePolicy;notice_seconds?:number;busy?:boolean;maintenance?:boolean;last_checked_at?:number|null;worker_last_started_at?:number|null;
   available?:{version:string;tag:string;notes:string}|null;staged?:{version:string}|null;operation?:UpdateOperation|null;history?:UpdateOperation[];
 }
-export interface UpdateHealth {configured:boolean;version:string;ready:boolean;maintenance:boolean;scheduled_at:number|null}
+export interface UpdateHealth {configured:boolean;version:string;ready:boolean;maintenance:boolean;scheduled_at:number|null;maintenance_action?:'backup'|null}
 export const loadUpdateStatus=(signal?:AbortSignal)=>apiJson<UpdateStatus>('/mx/v1/admin/updates',{signal,cache:'no-store',timeoutMs:5000,maxAttempts:1});
 export const loadUpdateHealth=(signal?:AbortSignal)=>apiJson<UpdateHealth>('/mx/v1/system/update-health',{signal,cache:'no-store',timeoutMs:5000,maxAttempts:1},false);
 export function isHeldOperatorRoute(reason: unknown) {

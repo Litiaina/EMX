@@ -21,6 +21,27 @@ fn fixture() -> (UpdateConfig, Ed25519KeyPair, PathBuf) {
     store::initialize(&config).unwrap();
     (config, key, root)
 }
+
+#[test]
+fn completed_backup_request_is_consumed_without_repeating_capture() {
+    let (config, _, _) = fixture();
+    let job = store::Request {
+        uid: uuid::Uuid::new_v4().to_string(),
+        action: "backup".into(),
+        version: None,
+        actor_uid: "test-admin".into(),
+        created_at: store::now(),
+    };
+    store::queue(&config, job.clone()).unwrap();
+    assert!(store::begin_request(&config, &job).unwrap());
+    store::terminal(&config, "completed", "Verified", None).unwrap();
+    assert!(!store::begin_request(&config, &job).unwrap());
+    assert_eq!(store::state(&config).unwrap().backup_history.len(), 1);
+    assert!(store::state(&config).unwrap().history.is_empty());
+    let mut mismatch = job;
+    mismatch.actor_uid = "another-admin".into();
+    assert!(store::begin_request(&config, &mismatch).is_err());
+}
 fn manifest() -> Manifest {
     Manifest {
         format: 1,

@@ -4,28 +4,21 @@
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Upload from '@lucide/svelte/icons/upload';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
-  import { ApiError, ConnectionError } from '../../api/client';
-  import { isHeldOperatorRoute, loadUpdateHealth } from '../../api/updates';
-  import type { AuditPage, BackupEntry, DeploymentConfig } from '../../api/domain';
+  import type { AuditPage, DeploymentConfig } from '../../api/domain';
   import { requestConfirmation } from '../../confirmation';
   import { DEFAULT_BRANDING } from '../../util/branding';
   import { APPEARANCE_PRESETS, DEFAULT_APPEARANCE, primaryForeground, appearancePalettes, cornerSizes, textSize, workspaceFont, workspaceFonts } from '../../util/appearance';
-  import { createBackup, downloadBackup, listBackups, loadAudit, loadDeployment, saveDeployment, uploadDeploymentLogo, verifyBackup } from '../../api/workspace';
+  import { loadAudit, loadDeployment, saveDeployment, uploadDeploymentLogo } from '../../api/workspace';
+  import { apiJson } from '../../api/client';
 
-  let { section = 'deployment' }: { section?: 'deployment' | 'backups' | 'audit' } = $props();
+  let { section = 'deployment' }: { section?: 'deployment' | 'audit' } = $props();
 
   let config = $state<DeploymentConfig | null>(null); let configRevision = $state(0);
-  let backups = $state<BackupEntry[]>([]); let backupRunning = $state(false);
-  let backupPending = $state(false); let backupWaiting = $state(false); let backupHistoryLoaded = $state(false);
-  let backupStatusBusy = $state(false); let backupMessage = $state(''); let backupProblem = $state(''); let backupConnection = $state('');
-  let backupOperatorOnly = $state(false);
-  let backupStartedAt = $state(0); let backupElapsed = $state(0); let backupOwnStart = $state(false);
-  const backupActive = $derived(backupPending || backupRunning || backupWaiting);
-  let backupObservedRun = false; let backupUnconfirmed = false; let backupEmptyChecks = 0; let backupBaseline = new Set<string>(); let backupStatusSequence = 0;
-  let backupStatusController: AbortController | undefined; let alive = true;
   let audit = $state<AuditPage | null>(null); let auditPage = $state(1); let auditUser = $state(''); let auditAction = $state(''); let auditResult = $state('all');
+  let alive = true;
+  let storage = $state<{owners: number; pools: number; writable_pools: number}>();
+  let storageError = $state('');
+  let storageLoading = $state(false);
   let loading = $state(true); let busy = $state(''); let error = $state(''); let notice = $state('');
   let logoFile = $state<File | null>(null); let logoProgress = $state(0);
   const auditDay = $derived((audit?.data || []).filter((entry) => { const value = entry.created_at > 10_000_000_000 ? entry.created_at : entry.created_at * 1000; return value >= Date.now() - 86_400_000; }).length);
@@ -33,17 +26,22 @@
   const auditActors = $derived(new Set((audit?.data || []).map((entry) => entry.actor_uid).filter(Boolean)).size);
 
   onMount(() => {
-    if (section === 'backups') void refreshBackupStatus();
-    else if (section === 'audit') void filterAudit();
-    else void loadIdentity();
+    if (section === 'audit') void filterAudit();
+    else { void loadIdentity(); void loadStorage(); }
   });
-  onDestroy(() => { alive = false; ++backupStatusSequence; backupStatusController?.abort(); });
-  $effect(() => {
-    if (!backupActive || section !== 'backups') return;
-    const poll = setInterval(() => void refreshBackupStatus(), 2000);
-    const clock = setInterval(() => backupElapsed = Math.max(0, Math.floor((Date.now() - backupStartedAt) / 1000)), 1000);
-    return () => { clearInterval(poll); clearInterval(clock); };
-  });
+  onDestroy(() => { alive = false; });
+  async function loadStorage() {
+    if (storageLoading) return;
+    storageLoading = true;
+    try {
+      const result = await apiJson<{owners: number; pools: number; writable_pools: number}>(
+        '/mx/v1/admin/storage-status', { cache: 'no-store', timeoutMs: 5000, maxAttempts: 1 },
+      );
+      if (alive) { storage = result; storageError = ''; }
+    } catch {
+      if (alive) storageError = 'Could not confirm N1 storage status.';
+    } finally { storageLoading = false; }
+  }
   async function loadIdentity() {
     loading = true;
     try {
@@ -55,65 +53,10 @@
     } catch (reason) { if (alive) fail(reason); }
     finally { if (alive) loading = false; }
   }
-  async function refreshBackupStatus() {
-    if (!alive || backupStatusBusy) return;
-    backupStatusBusy = true; const sequence = ++backupStatusSequence;
-    const controller = backupStatusController = new AbortController();
-    try {
-      const result = await listBackups(controller.signal);
-      if (!alive || sequence !== backupStatusSequence) return;
-      if (!backupHistoryLoaded) backupBaseline = new Set(result.backups.map(item => item.uid));
-      backups = result.backups; backupHistoryLoaded = true; backupConnection = ''; backupOperatorOnly = false; backupRunning = result.backup_running;
-      if (backupRunning) {
-        backupObservedRun = true; backupEmptyChecks = 0;
-        if (!backupStartedAt) { backupStartedAt = Date.now(); backupElapsed = 0; backupOwnStart = false; }
-      } else if (!backupPending && (backupObservedRun || backupWaiting)) {
-        const completed = backups.find(item => !backupBaseline.has(item.uid) && item.status === 'verified');
-        if (completed) { backupObservedRun = false; backupUnconfirmed = false; backupWaiting = false; backupMessage = `A new verified backup is available in N1: ${completed.file_name}`; backupProblem = ''; }
-        // History and the running flag are not read atomically by the current
-        // API. Recheck once before treating a missing completion as a failure.
-        else if (++backupEmptyChecks < 2) backupWaiting = true;
-        else { backupObservedRun = false; backupWaiting = false; if (backupUnconfirmed || !backupProblem) backupProblem = 'EMX reports no backup running, but no new completed backup is recorded. Check the history before starting another backup.'; backupUnconfirmed = false; }
-      }
-    } catch (reason) {
-      if (!alive || controller.signal.aborted || sequence !== backupStatusSequence) return;
-      const held = isHeldOperatorRoute(reason);
-      const health = held ? await loadUpdateHealth(controller.signal).catch(() => null) : null;
-      if (!alive || controller.signal.aborted || sequence !== backupStatusSequence) return;
-      backupOperatorOnly = held && health?.ready === true;
-      backupConnection = backupOperatorOnly ? '' : held ? 'EMX could not confirm server readiness.' : reason instanceof Error ? reason.message : 'Backup status could not be checked.';
-      if (reason instanceof ApiError && [401,403].includes(reason.status)) { backups = []; backupHistoryLoaded = false; backupRunning = false; backupWaiting = false; }
-    } finally { if (backupStatusController === controller) { backupStatusBusy = false; backupStatusController = undefined; } }
-  }
-  function backupElapsedLabel() { const seconds = backupElapsed % 60; const minutes = Math.floor(backupElapsed / 60); return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`; }
   function fail(reason: unknown) { error = reason instanceof Error ? reason.message : 'The operation failed.'; notice = ''; }
   function success(value: string) { notice = value; error = ''; }
   async function saveIdentity(event: SubmitEvent) { event.preventDefault(); if (!config) return; if (!config.navigation.show_dashboard && !config.navigation.show_records) return fail(new Error('At least Dashboard or Records must remain visible.')); busy = 'deployment'; try { const result = await saveDeployment(config); configRevision = result.revision; success('Deployment identity saved. Reloaded clients receive it through live sync.'); } catch (reason) { fail(reason); } finally { busy = ''; } }
   async function uploadLogo() { if (!logoFile || !config) return; busy = 'logo'; logoProgress = 0; try { const result = await uploadDeploymentLogo(logoFile, (loaded,total) => logoProgress = total ? Math.round(loaded / total * 100) : 0); config = result.config; logoFile = null; success('Logo uploaded to N1 and published across EMX.'); } catch (reason) { fail(reason); } finally { busy = ''; } }
-  async function backup() {
-    if (backupActive || !backupHistoryLoaded || backupOperatorOnly || backupConnection || busy) return;
-    backupBaseline = new Set(backups.map(item => item.uid)); backupObservedRun = false; backupUnconfirmed = false; backupEmptyChecks = 0;
-    backupPending = true; backupWaiting = false; backupStartedAt = Date.now(); backupElapsed = 0; backupOwnStart = true;
-    backupMessage = ''; backupProblem = ''; backupConnection = '';
-    ++backupStatusSequence;
-    try {
-      const result = await createBackup();
-      if (!alive) return;
-      ++backupStatusSequence; backupRunning = false; backupWaiting = false; backupObservedRun = false;
-      backups = [result.backup, ...backups.filter(item => item.uid !== result.backup.uid)];
-      backupMessage = `Backup saved to N1 and verified: ${result.backup.file_name}`;
-    } catch (reason) {
-      if (!alive) return;
-      if (reason instanceof ConnectionError && reason.uncertainWrite || reason instanceof ApiError && reason.status === 502 && reason.payload === null) {
-        backupWaiting = true; backupUnconfirmed = true;
-        backupProblem = 'EMX has not confirmed the result. Checking backup status automatically; do not start another backup yet.';
-      } else if (reason instanceof ApiError && reason.status === 409) {
-        backupRunning = true; backupObservedRun = true; backupOwnStart = false;
-        backupProblem = '';
-      } else { backupWaiting = true; backupProblem = reason instanceof Error ? reason.message : 'The backup could not be created.'; }
-    } finally { if (alive) { backupPending = false; void refreshBackupStatus(); } }
-  }
-  async function verify(item: BackupEntry) { if (busy || backupActive) return; busy = item.uid; backupProblem = ''; backupMessage = ''; try { await verifyBackup(item.uid); if (alive) { backupMessage = `${item.file_name} passed verification.`; await refreshBackupStatus(); } } catch (reason) { if (alive) backupProblem = reason instanceof Error ? reason.message : 'Backup verification failed.'; } finally { if (alive) busy = ''; } }
   async function filterAudit(event?: SubmitEvent) {
     event?.preventDefault();
     busy = 'audit'; error = '';
@@ -124,7 +67,6 @@
     finally { if (alive) { busy = ''; loading = false; } }
   }
   async function pageAudit(page: number) { auditPage = page; await filterAudit(); }
-  function bytes(value: number) { if (value < 1024) return `${value} B`; if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`; return `${(value / 1024 ** 2).toFixed(1)} MB`; }
   function when(value: number | null) { if (!value) return '—'; return new Date(value > 10_000_000_000 ? value : value * 1000).toLocaleString(); }
   function actionLabel(action: string) {
     const labels: Record<string, string> = {
@@ -163,6 +105,19 @@
 <div class={`operations-section operations-section-${section}`}>
 {#if notice}<div class="notice success">{notice}</div>{/if}{#if error}<div class="notice error">{error}</div>{/if}
 {#if section === 'deployment'}
+<section class="panel section-panel" aria-label="N1 storage">
+  <div class="panel-heading">
+    <div>
+      <h2>N1 storage</h2>
+      {#if storageError}<p class="muted" role="status">{storageError}</p>
+      {:else if storage}
+        <p class="muted">{storage.owners} enrolled {storage.owners === 1 ? 'owner' : 'owners'} · {storage.writable_pools} of {storage.pools} pools accepting new files</p>
+        {#if storage.writable_pools === 0}<p class="muted">File uploads require an active, verified pool. Ask the operator to check the N1 connection and pool configuration.</p>{/if}
+      {:else}<p class="muted" role="status">Checking N1 placement…</p>{/if}
+    </div>
+    <button class="button" type="button" disabled={storageLoading} onclick={() => void loadStorage()}>Check status</button>
+  </div>
+</section>
 {#if loading}<p class="muted" role="status">Loading deployment settings…</p>
 {:else if !config}<button class="button" type="button" onclick={() => void loadIdentity()}>Retry loading settings</button>
 {:else}
@@ -207,21 +162,6 @@
 <section class="panel section-panel"><div class="panel-heading"><div><h2>System logo</h2><p class="muted">Upload PNG, JPEG, WebP, or GIF. EMX stores it in N1 and uses the same asset on sign-in, navigation, and browser metadata.</p></div>{#if config?.branding.logo_url}<img class="branding-logo-preview" src={config.branding.logo_url} alt="Current system logo" />{/if}</div><div class="logo-upload-row"><label class="file-picker"><span class="file-picker-icon"><Upload size={19} /></span><span class="file-picker-copy"><strong>{logoFile?.name || 'Choose a logo image'}</strong><small>Maximum 5 MiB</small></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={(event) => logoFile = event.currentTarget.files?.[0] || null} /></label><button class="button primary" onclick={uploadLogo} disabled={!logoFile || busy === 'logo'}>{busy === 'logo' ? `Uploading ${logoProgress}%…` : 'Upload to N1'}</button></div></section>
 
 {/if}
-{:else if section === 'backups'}
-<section class="panel section-panel backup-panel" aria-label="Database backups">
-  <div class="panel-heading"><div><h2>Database backups</h2><p class="muted">Recovery requires a matching PostgreSQL backup and N1 recovery point.</p></div><div class="inline-actions backup-actions"><button class="button" type="button" onclick={() => void refreshBackupStatus()} disabled={backupStatusBusy}>Refresh status</button>{#if backupHistoryLoaded && !backupOperatorOnly}<button class="button primary" type="button" onclick={backup} disabled={backupActive || !!backupConnection || !!busy} aria-busy={backupActive}>{#if backupActive}<span class="backup-spinner" aria-hidden="true"><LoaderCircle size={16} /></span>{/if}{backupPending ? 'Creating backup…' : backupRunning ? 'Backup running…' : backupWaiting ? 'Checking backup…' : 'Create backup'}</button>{/if}</div></div>
-  {#if backupActive}<div class="backup-progress" role="status" aria-live="polite"><div class="backup-progress-heading"><strong>{backupWaiting && !backupPending && !backupRunning ? 'Waiting for EMX to confirm the backup' : 'Database backup in progress'}</strong><span class="backup-elapsed" aria-live="off">{backupOwnStart ? 'Elapsed' : 'Observed for'} {backupElapsedLabel()}</span></div><progress aria-label="Database backup activity"></progress><p>A backup appears in the history after EMX confirms completion.</p></div>{/if}
-  {#if backupConnection}<div class="notice warning backup-status" role="alert"><strong>Backup status unavailable</strong><p>{backupConnection}{#if backupActive} EMX will check again automatically.{/if}</p></div>{/if}
-  {#if backupProblem}<div class="notice error backup-feedback" role="alert">{backupProblem}</div>{/if}
-  {#if backupMessage}<div class="notice success backup-feedback" role="status"><CircleCheck size={18} aria-hidden="true" /><span>{backupMessage}</span></div>{/if}
-  {#if backupOperatorOnly}
-    <div class="notice backup-status"><strong>Backups are managed by the deployment operator</strong><p>This deployment uses the operator recovery procedure. Create, verify, and retain the PostgreSQL and N1 recovery point together.</p></div>
-  {:else if backupHistoryLoaded}
-  <div class="table-wrap"><table><thead><tr><th>File</th><th>Size</th><th>Status</th><th>Created</th><th>Verified</th><th></th></tr></thead><tbody>{#if !backups.length}<tr><td colspan="6">No backup history yet.</td></tr>{/if}{#each backups as item}<tr><td><strong>{item.file_name}</strong><small class="block">{item.integrity_check}</small></td><td>{bytes(item.size)}</td><td><span class:success-text={item.status === 'verified'}>{item.status}</span></td><td>{when(item.created_at)}</td><td>{when(item.verified_at)}</td><td><div class="inline-actions"><button class="button small" type="button" onclick={() => verify(item)} disabled={!!busy || backupActive || !!backupConnection} aria-busy={busy === item.uid}>{#if busy === item.uid}<span class="backup-spinner" aria-hidden="true"><LoaderCircle size={14} /></span>Verifying…{:else}Verify{/if}</button><button class="button small" onclick={() => downloadBackup(item.uid)}>Download</button></div></td></tr>{/each}</tbody></table></div>
-  {:else if !backupConnection}
-    <p class="muted" role="status">Loading backup history…</p>
-  {/if}
-</section>
 {:else}
 {#if loading}
   <p class="muted" role="status">Loading audit log…</p>
@@ -236,21 +176,6 @@
   .identity-font-sample { font-size:var(--preview-typography); }
   .identity-sample-action { justify-self:start; padding:.35rem .6rem; border-radius:var(--control-radius); background:var(--preview-primary); }
   @media (max-width:480px) { .appearance-pair { grid-template-columns:minmax(0,1fr); } }
-  .backup-panel>.panel-heading{flex-wrap:wrap;gap:.75rem;margin-bottom:.85rem;}
-  .backup-panel>.panel-heading>div:first-child{flex:1;min-width:min(100%,22rem);}
-  .backup-actions{flex-wrap:wrap;}
-  .backup-spinner{display:inline-flex;flex-shrink:0;animation:backup-spin 1s linear infinite;}
-  .backup-progress{display:grid;gap:.65rem;margin:.2rem 0 1rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface-2);font-size:calc(.8rem * var(--font-scale));}
-  .backup-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;}
-  .backup-elapsed{color:var(--muted);font-variant-numeric:tabular-nums;font-size:calc(.75rem * var(--font-scale));}
-  .backup-progress progress{display:block;width:100%;height:.45rem;accent-color:var(--primary);}
-  .backup-progress p{margin:0;color:var(--muted);line-height:1.5;}
-  .backup-feedback{display:flex;align-items:center;gap:.5rem;overflow-wrap:anywhere;}
-  .backup-feedback>span{min-width:0;}
-  .backup-status p{margin:.25rem 0 0;overflow-wrap:anywhere;}
-  @keyframes backup-spin{to{transform:rotate(360deg);}}
-  @media(prefers-reduced-motion:reduce){.backup-spinner{animation:none;}}
-  @media(max-width:600px){.backup-actions{width:100%;}.backup-actions .button{flex:1;}.backup-progress{padding:.75rem;}}
   /* Deployment only: independent stacks prevent Appearance's height from
      creating blank space between Branding and Terminology. Do not restyle Drive. */
   .deployment-form { container: deployment-settings / inline-size; }

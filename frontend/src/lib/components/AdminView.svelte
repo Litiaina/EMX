@@ -18,6 +18,7 @@
   import SchemaAdmin from './admin/SchemaAdmin.svelte';
   import TrashAdmin from './admin/TrashAdmin.svelte';
   import UpdatesAdmin from './admin/UpdatesAdmin.svelte';
+  import BackupsAdmin from './admin/BackupsAdmin.svelte';
   import UploadLimitsSettings from './admin/UploadLimitsSettings.svelte';
   let { session, revision = 0, refreshRevision = 0, administrationLabel = 'Administration', dashboardLabel = 'Dashboard', onFilesAccessChanged = () => {} }: { session: Session; revision?: number; refreshRevision?: number; administrationLabel?: string; dashboardLabel?: string; onFilesAccessChanged?: () => void } = $props();
   const tabs = $derived([
@@ -70,7 +71,7 @@
   </nav>
   <div class="admin-content tab-panel" use:tabPanel={tabs.findIndex(item => item.id === tab)}>
     {#if tab === 'deployment'}<UploadLimitsSettings />{/if}
-    {#if tab === 'updates'}<UpdatesAdmin {revision} />{:else}
+    {#if tab === 'updates'}<UpdatesAdmin {revision} />{:else if tab === 'backups'}<BackupsAdmin />{:else}
       {#key `${tab}:${panelRevision}`}
         {#if tab === 'accounts'}<AccountsAdmin {session} />{:else if tab === 'files-access'}<FilesAccessAdmin onChanged={onFilesAccessChanged} />{:else if tab === 'schema'}<SchemaAdmin {session} />{:else if tab === 'dashboard'}<DashboardAdmin />{:else if tab === 'trash'}<TrashAdmin />{:else}<OperationsAdmin section={tab} />{/if}
       {/key}

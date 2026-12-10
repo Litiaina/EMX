@@ -40,8 +40,6 @@ pub struct N1Config {
     pub insecure_tls: bool,
     pub attachment_max_size_mb: usize,
     pub collaboration_file_max_size_mb: usize,
-    pub multipart_part_size_mb: usize,
-    pub max_concurrent_uploads: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -502,7 +500,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
             )
         });
 
-    let max_concurrent_uploads = upload_concurrency(n1_section.get("max_concurrent_uploads"))
+    upload_concurrency(n1_section.get("max_concurrent_uploads"))
         .unwrap_or_else(|| {
             crate::fatal_error!(
                 "'[n1] max_concurrent_uploads' must be an integer between 1 and 64",
@@ -614,8 +612,6 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
             insecure_tls: n1_insecure_tls,
             attachment_max_size_mb,
             collaboration_file_max_size_mb,
-            multipart_part_size_mb,
-            max_concurrent_uploads,
         },
 
         webrtc: WebRtcConfig {

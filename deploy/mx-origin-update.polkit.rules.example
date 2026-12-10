@@ -1,10 +1,10 @@
 // OPTIONAL system-service mode only. User services do not need this rule.
-// Development template only; Origin update activation is currently held.
-// Replace "mx-origin" and "mx-origin.service" with the dedicated account and exact unit.
-// Do not grant arbitrary systemctl, shell, sudo, unit-file editing or N1 access.
+// Replace these names with the dedicated account and the exact units in the
+// recovery plan. For multiple owners list every source and recovery unit.
 polkit.addRule(function(action, subject) {
+    var units = ["mx-origin.service", "mx-origin-n1-primary.service", "mx-origin-n1-recovered.service"];
     if (action.id === "org.freedesktop.systemd1.manage-units" &&
-        subject.user === "mx-origin" && action.lookup("unit") === "mx-origin.service" &&
+        subject.user === "mx-origin" && units.indexOf(action.lookup("unit")) !== -1 &&
         ["start", "stop", "reset-failed"].indexOf(action.lookup("verb")) !== -1) {
         return polkit.Result.YES;
     }

@@ -263,7 +263,19 @@ pub(crate) async fn port_gate(request: Request, next: Next) -> Response {
         "/mx/v1/admin/dashboard-config" => method == "PUT",
         _ => false,
     };
+    let maintenance_ported = match path {
+        "/mx/v1/admin/updates" => matches!(method, "GET" | "HEAD"),
+        "/mx/v1/admin/storage-status" => matches!(method, "GET" | "HEAD"),
+        "/mx/v1/admin/updates/policy" => method == "PUT",
+        "/mx/v1/admin/updates/check"
+        | "/mx/v1/admin/updates/stage"
+        | "/mx/v1/admin/updates/install"
+        | "/mx/v1/admin/updates/package" => method == "POST",
+        "/mx/v1/admin/backups" => matches!(method, "GET" | "HEAD" | "POST"),
+        _ => false,
+    };
     let ported = dashboard_ported
+        || maintenance_ported
         || (path == "/mx/v1/search" && matches!(method, "GET" | "HEAD"))
         || record_ported
         || import_ported

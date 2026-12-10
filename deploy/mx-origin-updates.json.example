@@ -6,6 +6,8 @@
   "scope": "user",
   "repository": "Litiaina/EMX",
   "channel": "rc",
+  "managed_deployment": false,
+  "backup_utc_hour": null,
   "trusted_keys": {
     "REPLACE_WITH_KEY_ID": "REPLACE_WITH_64_HEXADECIMAL_ED25519_PUBLIC_KEY"
   },

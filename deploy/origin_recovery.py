@@ -137,7 +137,10 @@ class Postgres:
                 self.quiet()
                 yield
             finally:
-                client.stdin.close()
+                try:
+                    client.stdin.close()
+                except BrokenPipeError:
+                    pass
                 try:
                     client.wait(timeout=5)
                 except subprocess.TimeoutExpired:
@@ -151,7 +154,7 @@ class Postgres:
             self.client.stdin.write(statement.encode() + b"\n\\echo " + marker + b"\n")
             self.client.stdin.flush()
         except BrokenPipeError:
-            raise SetupError("PostgreSQL recovery connection closed") from None
+            raise self.client_failure() from None
         deadline = time.monotonic() + 30
         with selectors.DefaultSelector() as ready:
             ready.register(self.client.stdout, selectors.EVENT_READ)
@@ -167,8 +170,20 @@ class Postgres:
                 require(ready.select(max(deadline - time.monotonic(), 0)),
                         "PostgreSQL recovery check timed out")
                 content = os.read(self.client.stdout.fileno(), 65536)
-                require(content, "PostgreSQL recovery check failed; inspect locks, privileges and schema")
+                if not content:
+                    raise self.client_failure()
                 self.buffer += content
+
+    def client_failure(self):
+        try:
+            code = self.client.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            code = None
+        if code == 127:
+            return SetupError("The PostgreSQL client could not start. Check the configured binaries and the worker's library environment.")
+        if code == 2:
+            return SetupError("The PostgreSQL recovery connection was refused or closed. Check the configured socket, database and backup role.")
+        return SetupError("PostgreSQL recovery check failed; inspect locks, privileges and schema")
 
     def quiet(self):
         self.sql("SELECT pg_stat_clear_snapshot();")
@@ -234,6 +249,33 @@ def verify_n1(tool, node, point, timeout):
     verified = n1_action(tool, "verify", node, ["--snapshot", point], timeout)
     require(verified.get("verified") == point, "N1 returned a different recovery point")
 
+def load_bundle(bundle):
+    manifest = load_json(bundle / MANIFEST)
+    require(manifest.get("format") == FORMAT and manifest.get("product") == PRODUCT,
+            "Select a completed EMX recovery bundle")
+    digest = manifest.get("database_sha256")
+    require(isinstance(digest, str) and HEX.fullmatch(digest) is not None
+            and fingerprint(private_file(bundle / DUMP)) == digest,
+            "PostgreSQL archive checksum mismatch")
+    return manifest
+
+
+def verify_points(settings, manifest):
+    configured = by_uid(settings["nodes"])
+    require_matching_nodes(manifest["inventory"], configured)
+    points = manifest["points"]
+    require(set(points) == set(configured), "The recovery bundle lacks an N1 owner")
+    tool = canonical(settings["n1_backup"])
+    for uid, point in points.items():
+        verify_n1(tool, configured[uid], point, settings["timeout_seconds"])
+    return configured
+
+
+def verify(settings, bundle):
+    manifest = load_bundle(bundle)
+    nodes = verify_points(settings, manifest)
+    return {"verified": True, "n1_owners": len(nodes)}
+
 
 def capture(settings, bundle):
     timeout = settings["timeout_seconds"]
@@ -292,12 +334,7 @@ def restore_targets(configured, bundle):
 
 
 def restore(settings, bundle):
-    manifest = load_json(bundle / MANIFEST)
-    require(manifest.get("format") == FORMAT and manifest.get("product") == PRODUCT,
-            "Select a completed EMX recovery bundle")
-    digest = manifest["database_sha256"]
-    require(HEX.fullmatch(digest) is not None and fingerprint(private_file(bundle / DUMP)) == digest,
-            "PostgreSQL archive checksum mismatch")
+    manifest = load_bundle(bundle)
     inventory = manifest["inventory"]
     points = manifest["points"]
     configured = by_uid(settings["nodes"])
@@ -311,8 +348,7 @@ def restore(settings, bundle):
     with pg.exclusive_operation():
         require(pg.sql(EMPTY_DATABASE) == "empty",
                 "Restore requires an empty target database; existing data is not replaced")
-        for uid, point in points.items():
-            verify_n1(tool, configured[uid], point, timeout)
+        verify_points(settings, manifest)
         for uid, point in points.items():
             node = configured[uid]
             args = ["--snapshot", point, "--output-config", canonical(node["output_config"])]
@@ -330,7 +366,7 @@ def restore(settings, bundle):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["capture", "restore"])
+    parser.add_argument("command", choices=["capture", "verify", "restore"])
     parser.add_argument("--settings", required=True)
     parser.add_argument("--bundle", required=True)
     args = parser.parse_args()
@@ -338,11 +374,11 @@ def main():
     timeout = settings["timeout_seconds"]
     require(type(timeout) is int and 1 <= timeout <= 86400, "Choose a recovery operation timeout from 1 to 86400 seconds")
     bundle = canonical(args.bundle)
-    if args.command == "restore":
+    if args.command != "capture":
         info = bundle.stat()
         require(bundle.is_dir() and info.st_uid == os.geteuid() and info.st_mode & 0o077 == 0,
                 "Use an owner-only recovery bundle directory")
-    report = (capture if args.command == "capture" else restore)(settings, bundle)
+    report = {"capture": capture, "verify": verify, "restore": restore}[args.command](settings, bundle)
     print(json.dumps(report))
 
 

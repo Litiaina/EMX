@@ -21,6 +21,8 @@ separate keys with `litiaina-n1-backup keygen`. Keep recovery repositories
 outside the live member roots and protect the selected recovery points from
 pruning. The database archive contains private workspace data. Use protected
 storage and transfer it through the same trusted recovery process.
+If the PostgreSQL binaries came from a standalone bundle, set its library
+environment on the worker unit as well as in the operator shell.
 
 Create a mode-600 settings JSON file. Supply the trusted PostgreSQL client
 binaries and N1 backup helper, an explicit local connection with peer
@@ -64,6 +66,26 @@ A directory containing just an archive is incomplete. An interrupted capture
 can be retried into a new directory. Keep the N1 recovery keys, EMX environment
 and TLS secrets, private PostgreSQL role configuration, and exact EMX and N1
 builds available through separate protected recovery storage.
+
+On a managed installation, **Administration → Backups** queues this capture
+through the independent maintenance worker. EMX announces the pause, checks
+for active calls, drains requests and restarts the application and N1 after
+capture. History reports the recovery point only after PostgreSQL and all N1
+snapshots were verified. Bundles are stored in `UPDATE_ROOT/backups`; N1
+snapshots remain in their configured repositories.
+
+Set optional `backup_utc_hour` to 0–23 for one scheduled capture in that UTC
+hour. The systemd timer checks for an idle maintenance slot. It leaves active
+calls alone and records scheduled failures for operator review. Omit the
+setting for administrator-requested capture only.
+
+Recheck a retained bundle and its encrypted snapshots without contacting a
+live database or stopping EMX:
+
+```sh
+python3 deploy/origin_recovery.py verify \
+  --settings /secure/emx-capture.json --bundle /recovery/emx/point-01
+```
 
 ## Restore on an independent target
 
@@ -130,6 +152,6 @@ database archive and an occupied target, and detected an incorrect catalogue
 hash. Both test owners used 1+0 pools on the designated HDD. Restore across
 separate machines and physical failure domains still needs qualification.
 
-This offline procedure is part of the [RC.1 qualification](origin-qualification.md).
-The administrator backup page, scheduled backups, and update rollback need
-their own integration and verification.
+Managed capture and rollback share this offline procedure. See the
+[RC.1 qualification](origin-qualification.md) for verified environments and
+remaining recovery gates.

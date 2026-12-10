@@ -418,7 +418,6 @@ export interface StorageLayout {
   frozen_records: number; preview: string;
 }
 
-export interface BackupEntry { uid: string; file_name: string; object_key: string; size: number; status: string; integrity_check: string; created_at: number; verified_at: number | null }
 
 export interface AuditEntry {
   id: number; event_uid: string; actor_uid: string; actor_name: string; actor_email: string;

@@ -44,7 +44,6 @@ rand = "0.10"
 anyhow = "1"
 argon2 = "0.5"
 rust-ini = "0.21.3"
-regex = "1.12.4"
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
 rustls = { version = "0.23.31", features = ["ring"] }
 rusqlite = { version = "0.40", features = ["bundled", "chrono"] }

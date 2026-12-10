@@ -45,7 +45,6 @@ use crate::origin::workspace::storage_layout::{
     update_storage_layout,
 };
 
-use crate::api::backup::{create_backup, download_backup, list_backups, verify_backup};
 use crate::api::modules::delete_module;
 use crate::origin::workspace::assets::{
     delete_notification_sound, get_notification_sound, get_notification_sound_info,
@@ -162,6 +161,7 @@ fn admin_routes() -> Router {
             put(crate::origin::workspace::settings::save_upload_limits),
         )
         .route("/mx/v1/admin/updates", get(crate::updates::api::status))
+        .route("/mx/v1/admin/storage-status", get(crate::origin::workspace::storage_layout::storage_status))
         .route(
             "/mx/v1/admin/updates/policy",
             put(crate::updates::api::save_policy),
@@ -225,10 +225,8 @@ fn admin_routes() -> Router {
         )
         .route(
             "/mx/v1/admin/backups",
-            get(list_backups).post(create_backup),
+            get(crate::updates::backup::status).post(crate::updates::backup::create),
         )
-        .route("/mx/v1/admin/backups/{uid}/verify", post(verify_backup))
-        .route("/mx/v1/admin/backups/{uid}/download", get(download_backup))
         .route("/mx/v1/auth/get", post(get_user))
         .route("/mx/v1/auth/modify", patch(modify_super_user))
         .route("/mx/v1/auth/delete", delete(delete_super_user))

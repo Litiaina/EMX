@@ -43,6 +43,8 @@ pub struct State {
     pub staged: Option<Staged>,
     pub operation: Option<Operation>,
     pub history: Vec<Operation>,
+    #[serde(default)]
+    pub backup_history: Vec<Operation>,
     // Independent of the bounded UI history: trimming history must not cause
     // a previously failed activation to be installed automatically again.
     #[serde(default)]
@@ -321,13 +323,18 @@ pub fn terminal(
                     }
                 }
             }
-            if let Some(previous) = state.history.iter_mut().find(|old| old.uid == entry.uid) {
+            let history = if op.action == "backup" {
+                &mut state.backup_history
+            } else {
+                &mut state.history
+            };
+            if let Some(previous) = history.iter_mut().find(|old| old.uid == entry.uid) {
                 *previous = entry;
             } else {
-                state.history.push(entry);
+                history.push(entry);
             }
-            if state.history.len() > 30 {
-                state.history.remove(0);
+            if history.len() > 30 {
+                history.remove(0);
             }
         }
         Ok(())
@@ -336,29 +343,46 @@ pub fn terminal(
 }
 pub fn queue(config: &UpdateConfig, request: Request) -> Result<()> {
     initialize(config)?;
-    if uuid::Uuid::parse_str(&request.uid).is_err()
+    if !canonical_id(&request.uid)
         || !matches!(
             request.action.as_str(),
-            "check" | "stage" | "install" | "import"
+            "check" | "stage" | "install" | "import" | "backup"
         )
     {
         return Err("Invalid update request.".into());
     }
     let _lock = Lock::acquire(&config.root.join("state.lock"), true)?;
     let mut state = state(config)?;
+    let path = config.root.join("request.json");
     if let Some(op) = state
         .operation
         .as_ref()
         .filter(|op| op.uid == request.uid)
-        .or_else(|| state.history.iter().find(|op| op.uid == request.uid))
+        .or_else(|| {
+            state
+                .history
+                .iter()
+                .chain(&state.backup_history)
+                .find(|op| op.uid == request.uid)
+        })
     {
-        return if op.action == request.action && op.version == request.version {
+        return if op.action == request.action
+            && op.version == request.version
+            && op.actor_uid == request.actor_uid
+        {
+            if op.phase == "queued"
+                && !path.exists()
+                && !config.root.join("maintenance.json").exists()
+            {
+                // Recover the state/request publication boundary with the same ID.
+                atomic(&path, &request)?;
+            }
             Ok(())
         } else {
             Err("This update operation ID was already used for a different request.".into())
         };
     }
-    if config.root.join("request.json").exists() || config.root.join("maintenance.json").exists() {
+    if path.exists() || config.root.join("maintenance.json").exists() {
         return Err(
             "An update is already queued or maintenance needs recovery. Check update history."
                 .into(),
@@ -367,21 +391,66 @@ pub fn queue(config: &UpdateConfig, request: Request) -> Result<()> {
     if matches!(request.action.as_str(), "stage" | "install") && request.version.is_none() {
         return Err("Choose the exact release version first.".into());
     }
-    state.operation = Some(Operation {
+    state.operation = Some(operation_for(&request));
+    atomic(&config.root.join("state.json"), &state)?;
+    atomic(&path, &request)
+}
+
+fn operation_for(request: &Request) -> Operation {
+    Operation {
         uid: request.uid.clone(),
         action: request.action.clone(),
         actor_uid: request.actor_uid.clone(),
         phase: "queued".into(),
-        message: "Waiting for the independent update worker.".into(),
+        message: "Waiting for the independent maintenance worker.".into(),
         version: request.version.clone(),
         bytes: 0,
         total: 0,
         started_at: request.created_at,
         updated_at: now(),
         error: None,
-    });
-    atomic(&config.root.join("state.json"), &state)?;
-    atomic(&config.root.join("request.json"), &request)
+    }
+}
+
+/// Operator-created requests and application-queued requests share the same
+/// durable status record. A crash after reporting completion can leave a request
+/// file behind. Consume it without doing the completed work a second time.
+pub(super) fn begin_request(config: &UpdateConfig, request: &Request) -> Result<bool> {
+    let state = mutate(config, |state| {
+        if let Some(operation) = state
+            .operation
+            .as_ref()
+            .filter(|op| op.uid == request.uid)
+            .or_else(|| {
+                state
+                    .history
+                    .iter()
+                    .chain(&state.backup_history)
+                    .find(|op| op.uid == request.uid)
+            })
+        {
+            if operation.action != request.action
+                || operation.version != request.version
+                || operation.actor_uid != request.actor_uid
+            {
+                return Err("The maintenance request differs from its recorded operation.".into());
+            }
+            state.operation = Some(operation.clone());
+        } else {
+            state.operation = Some(operation_for(request));
+        }
+        Ok(())
+    })?;
+    Ok(state.operation.is_some_and(|op| {
+        !matches!(
+            op.phase.as_str(),
+            "completed" | "failed" | "deferred" | "rolled_back"
+        )
+    }))
+}
+
+pub(super) fn canonical_id(uid: &str) -> bool {
+    uuid::Uuid::parse_str(uid).is_ok_and(|parsed| parsed.to_string() == uid)
 }
 pub fn remove(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
