@@ -18,6 +18,6 @@ assert.equal(lock.packages[''].version,version,'Frontend lockfile root version m
 assert.equal(backendLock?.match(/^version\s*=\s*"([^"]+)"/m)?.[1],version,'Cargo lockfile root version must match');
 const readme=await read('../../README.md');
 assert.equal(frontend.name,'litiaina-mx-origin-frontend','Frontend product must be EMX');
-assert.ok(readme.includes(`**Development target: ${version}.**`),'README development target must match the package');
-assert.ok(readme.includes('unreleased and not production-qualified'),'Development status must be explicit');
-console.log(`EMX development metadata verified: ${version} (unreleased; no release approval implied).`);
+const releaseLink=`[EMX ${version}](https://github.com/Litiaina/EMX/releases/tag/v${version})`;
+assert.ok(readme.includes(releaseLink),'README release version and tag must match the package');
+console.log(`EMX release metadata verified: ${version}.`);
