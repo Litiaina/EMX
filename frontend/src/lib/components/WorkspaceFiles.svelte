@@ -37,6 +37,7 @@
   let search = $state('');
   let includeVersions = $state(false);
   let filtersOpen = $state(false);
+  let shortcutsOpen = $state(false);
   let recentlyAdded = $state<BrowserFile[]>([]);
   let sourceLabels = $state<Record<string, string>>({});
   let access = $state<BrowserAccess | null>(null);
@@ -356,7 +357,11 @@
 
 <section class="files-workspace" aria-labelledby="workspace-files-title" inert={!!renaming}>
   <header class="heading">
-    <h1 id="workspace-files-title">Files</h1>
+    <div class="files-title"><span><Folder size={22} aria-hidden="true"/></span><h1 id="workspace-files-title">Files</h1></div>
+    {#if access?.can_browse && atHome}
+      <button class="button icon-only shortcut-toggle" type="button" aria-label="File locations and recently added" title="File locations and recently added" aria-expanded={shortcutsOpen} aria-controls="file-shortcuts" onclick={() => shortcutsOpen = !shortcutsOpen}><LayoutGrid size={17} aria-hidden="true"/></button>
+    {/if}
+    {#if access?.can_browse && !location.prefix}{@render fileSearch()}{/if}
   </header>
 
   {#if transferError}<div class="feedback error" role="alert">{transferError}</div>{/if}
@@ -377,22 +382,20 @@
       {/if}
     </div>
   {:else}
-    {#if !location.prefix}
-      <div class="files-home-search">{@render fileSearch()}</div>
-    {/if}
+    <div class="file-workspace-layout" class:library-home={atHome}>
     {#if atHome}
+      <aside id="file-shortcuts" class="file-shortcuts" class:expanded={shortcutsOpen} aria-label="File shortcuts">
       <nav class="source-cards" aria-label="File locations">
+        <h2>Locations</h2>
         {#each sources.slice(1) as source}
           <button type="button" onclick={() => navigate(source.path)}>
             <span class="source-icon"><source.icon size={19} strokeWidth={1.8}/></span>
-            <ArrowRight size={16} class="source-arrow" aria-hidden="true"/>
             <strong>{source.label}</strong>
+            <ChevronRight size={15} class="source-arrow" aria-hidden="true"/>
           </button>
         {/each}
       </nav>
-    {/if}
-
-    {#if atHome && recentlyAdded.length}
+    {#if recentlyAdded.length}
       <section class="recent-section" aria-labelledby="recent-files-title">
         <h2 id="recent-files-title">Recently added</h2>
         <div class="recent-grid">
@@ -407,9 +410,11 @@
         </div>
       </section>
     {/if}
+      </aside>
+    {/if}
 
     <section class="file-library" aria-labelledby="file-library-title"
-      use:tabPanel={{index:0,key:location.prefix,childSelector:':scope > .files-table'}}>
+      use:tabPanel={{index:0,key:location.prefix,childSelector:':scope .files-table'}}>
       <div class="library-heading">
         <h2 id="file-library-title">{locationName}</h2>
         <span>{access.scope === 'own' ? 'Your files' : 'Files you can access'}</span>
@@ -454,7 +459,7 @@
               {/each}
             </div>
             <label class="compact-file-type">
-              File type
+              <span class="sr-only">File type</span>
               <select value={location.kind} onchange={event => navigate(location.prefix, location.query, event.currentTarget.value as typeof location.kind)}>
                 {#each fileTypes as type}<option value={type.value}>{type.label}</option>{/each}
               </select>
@@ -589,6 +594,7 @@
         {/if}
       </div>
     </section>
+    </div>
   {/if}
 </section>
 
@@ -625,35 +631,41 @@
 {/if}
 
 <style>
-  .files-workspace { container: files / inline-size; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset, 1.8rem) var(--shell-gutter) 2.2rem; }
+  .files-workspace { container: files / inline-size; width: var(--workspace-content-width); min-width: 0; margin-inline: auto; padding: var(--page-inset, 1.8rem) 0 2.2rem; }
   h1, h2, h3, p { margin: 0; }
   .heading, .library-heading, .library-controls, .search-tools, .navigation-buttons, .breadcrumbs, .pages, .inspector header, .status-bar, .feedback { display: flex; align-items: center; gap: .55rem; min-width: 0; }
   .heading, .library-heading, .library-controls, .inspector header, .feedback { justify-content: space-between; flex-wrap: wrap; }
-  .heading { margin-bottom: 1.6rem; }
+  .heading { gap: .8rem 1.2rem; margin-bottom: 1.1rem; }
   .heading h1 { font-size: var(--page-title, 1.65rem); letter-spacing: -.035em; line-height: 1.18; }
+  .files-title { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+  .files-title > span { width: 2.55rem; height: 2.55rem; flex: none; display: grid; place-items: center; border-radius: var(--control-radius); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+  .heading > .library-search { flex: 0 1 25rem; }
+  .heading > .shortcut-toggle { display: none; }
   h2 { font-size: var(--section-title, 1.16rem); letter-spacing: -.02em; line-height: 1.25; }
-  .source-cards, .recent-grid { display: grid; gap: .75rem; }
-  .source-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.8rem; }
-  .source-cards button, .recent-file { min-width: 0; text-align: start; color: var(--text); border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--shadow-control); transition: background var(--motion-fast), border-color var(--motion-fast); }
-  .source-cards button:hover, .recent-file:hover { border-color: var(--line-strong); background: var(--surface-2); }
-  .source-cards button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .75rem; min-height: 5.5rem; padding: .75rem .85rem; }
-  .source-cards strong { grid-column: 1 / -1; align-self: end; font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
+  .file-workspace-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .library-home { grid-template-columns: minmax(0, 1fr) minmax(13rem, 17.25rem); }
+  .library-home .file-shortcuts { grid-column: 2; grid-row: 1; }
+  .library-home .file-library { grid-column: 1; grid-row: 1; }
+  .file-shortcuts { display: grid; gap: .85rem; min-width: 0; }
+  .source-cards, .recent-section, .file-library { min-width: 0; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--workspace-shadow); }
+  .source-cards, .recent-grid { display: grid; gap: .14rem; padding: .35rem; }
+  .source-cards h2, .recent-section h2 { margin: 0; padding: .53rem .5rem; font-size: .97rem; }
+  .recent-section h2 { padding: .78rem .85rem .24rem; }
+  .source-cards button, .recent-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-width: 0; min-height: 2.65rem; gap: .55rem; padding: .36rem .45rem; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--text); text-align: start; transition: background var(--motion-fast), color var(--motion-fast); }
+  .source-cards button:hover, .recent-file:hover { background: var(--surface-2); color: var(--primary-text); }
+  .source-cards strong { font-size: .84rem; font-weight: 640; overflow-wrap: anywhere; }
   .source-icon, .file-glyph { display: grid; flex: none; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .52rem; background: var(--surface-2); color: var(--text-2); }
+  .source-icon, .recent-file .file-glyph { width: 1.85rem; height: 1.85rem; }
   .source-icon { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); color: var(--primary-text); }
   .source-cards :global(.source-arrow), .recent-file :global(.recent-arrow) { flex: none; color: var(--muted); }
-  .recent-section { margin-bottom: 1.6rem; }
-  .recent-section h2 { margin-bottom: .85rem; }
-  .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .recent-file { display: flex; align-items: center; gap: .6rem; padding: .65rem .7rem; }
-  .recent-file .file-text { flex: 1; }
-  .recent-file .file-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .library-heading { margin-bottom: .85rem; }
+  .recent-file .file-text strong { font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-library { padding: .85rem; }
+  .library-heading { margin-bottom: .64rem; }
   .library-heading > span { color: var(--muted); font-size: .8rem; }
   .library-controls { margin-bottom: .95rem; gap: .8rem; }
   .search-tools:has(.library-search) { flex: 0 1 23rem; }
   .search-tools > .button { flex: none; }
   .library-search { flex: 1; min-width: 0; }
-  .files-home-search { width: min(32rem, 100%); margin-bottom: 1rem; }
   .address-row, .query-status, .listing-options { display: flex; align-items: center; gap: .6rem; min-width: 0; margin-bottom: .75rem; }
   .breadcrumbs { flex: 1; overflow: auto; scrollbar-width: thin; white-space: nowrap; }
   .breadcrumbs :global(svg) { flex: none; color: var(--muted); }
@@ -686,13 +698,14 @@
   .browser { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
   .browser.with-inspector { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
   .listing, .files-table { min-width: 0; }
-  .files-table { overflow: auto; overscroll-behavior-inline: contain; }
+  .files-table { overflow: auto; overscroll-behavior-inline: contain; border: 1px solid var(--line); border-radius: var(--control-radius); }
+  .files-table:has(.tiles) { border: 0; }
   table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .89rem; }
   th { color: var(--muted); background: var(--surface-2); text-align: left; font-size: .78rem; font-weight: 600; text-transform: none; letter-spacing: 0; }
-  th:first-child { border-radius: var(--control-radius) 0 0 var(--control-radius); }
-  th:last-child { border-radius: 0 var(--control-radius) var(--control-radius) 0; }
   td, th { padding: .55rem .5rem; border: 0; vertical-align: middle; }
   td { border-bottom: 1px solid var(--line); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
   tbody tr td { transition: background-color var(--motion-fast) ease; }
   tbody tr:hover td { background: var(--surface-2); }
   tbody tr.marked td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
@@ -749,11 +762,22 @@
   .context-menu .tool :global(svg) { flex: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (max-width: 1100px) { .browser.with-inspector { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 850px) { .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recent-grid { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); } }
+  @container files (max-width: 52rem) {
+    .library-home { grid-template-columns: minmax(0, 1fr); }
+    .library-home :is(.file-shortcuts, .file-library) { grid-column: auto; grid-row: auto; }
+    .source-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .source-cards h2 { grid-column: 1 / -1; }
+    .recent-grid { grid-auto-flow: column; grid-auto-columns: minmax(10rem, 1fr); overflow-x: auto; scrollbar-width: thin; }
+  }
+  @container files (max-width: 34rem) {
+    .heading > .shortcut-toggle { display: inline-flex; }
+    .file-shortcuts:not(.expanded) { display: none; }
+  }
   @media (max-width: 660px) {
-    .source-cards { gap: .5rem; margin-bottom: 1.2rem; }
-    .source-cards button { min-height: 4.7rem; padding: .55rem; gap: .4rem; }
-    .heading { margin-bottom: .95rem; }
+    .file-library { padding: .55rem; }
+    .heading { margin-bottom: .85rem; }
+    .heading > .library-search { flex: 1 1 100%; }
+    .files-title > span { width: min(2.55rem, 44px); height: min(2.55rem, 44px); }
     .file-command-slot, .search-tools:has(.library-search) { flex: 1 1 100%; }
     .source-column, .date-column { display: none; }
     table { table-layout: fixed; }
@@ -763,8 +787,6 @@
   }
   @container files (max-width: 19rem) {
     .source-cards { grid-template-columns: minmax(0, 1fr); }
-    .source-cards button { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-height: 0; }
-    .source-cards strong { grid-column: 2; grid-row: 1; align-self: center; }
-    .source-cards :global(.source-arrow) { grid-column: 3; }
+    .source-cards button { min-height: 2.15rem; }
   }
 </style>

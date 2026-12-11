@@ -9,6 +9,7 @@
   import ModuleReadingDialog from './ModuleReadingDialog.svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
+  import Columns3 from '@lucide/svelte/icons/columns-3';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Eye from '@lucide/svelte/icons/eye';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -17,6 +18,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Upload from '@lucide/svelte/icons/upload';
   import History from '@lucide/svelte/icons/history';
+  import Plus from '@lucide/svelte/icons/plus';
   import { ApiError } from '../api/client';
   import type { LiveMessage } from '../live/client';
   import { requestConfirmation } from '../confirmation';
@@ -551,6 +553,14 @@
     await refresh();
   }
   async function clearFilters() { filters = {}; search = ''; attachmentMode = ''; sortBy = ''; sortDir = 'asc'; page = 1; await refresh(); }
+  export function openNewRecord() {
+    if (!canCreate) return;
+    recordOpenSequence++;
+    editorChanges = null;
+    focusAttachments = false;
+    editorWritable = true;
+    editor = null;
+  }
   function openRecord(row: MxRecord, attachments = false, edit = false) { if (deletedRecordUids.has(row.uid)) return;recordOpenSequence++;editorAnchor=currentAnchor();rememberPosition(); editorChanges=null;rowMenuUid = ''; focusAttachments = attachments; editorWritable = edit && canUpdate; editor = row; }
   function closeEditor() { recordOpenSequence++;const anchor=editorAnchor;editorChanges=null;focusAttachments = false; editorWritable = false; editor = undefined; if (openRecordUid) location.hash = `module/${encodeURIComponent(moduleUid || 'mx-default-records')}`;void tick().then(()=>restoreAnchor(anchor)); }
   async function removeRecord(row: MxRecord, event: MouseEvent) {
@@ -569,26 +579,28 @@
 </script>
 
 <section class="workspace-page records-page" class:continuous-page={continuous}>
+  <div class="records-tools">
   <div class="toolbar records-toolbar">
-    {#if canCreate}<button class="button primary records-new-button" onclick={() => { recordOpenSequence++;editorChanges=null;focusAttachments = false; editorWritable = true; editor = null; }}>+ New {recordSingular.toLowerCase()}</button>{/if}
+    {#if canCreate}<button class="button primary records-new-button" aria-label={`+ New ${recordSingular.toLowerCase()}`} onclick={openNewRecord}><Plus size={16} aria-hidden="true"/>New {recordSingular.toLowerCase()}</button>{/if}
     <form class="search-form" onsubmit={searchSubmit}>
       <label class="records-search-input">
         <Search size={16} aria-hidden="true"/>
-        <input bind:value={search} oninput={scheduleSearch} type="search" placeholder="Search records…" aria-label={`Search ${recordPlural.toLowerCase()}`} />
+        <input bind:value={search} oninput={scheduleSearch} type="search" placeholder="Search…" aria-label={`Search ${recordPlural.toLowerCase()}`} />
       </label>
       <select bind:value={matchMode} onchange={() => { page = 1; void refresh(); }} aria-label="Search matching">
         <option value="contains">Contains</option><option value="prefix">Starts with</option><option value="exact">Exact</option>
       </select>
-      <button class="button record-search-submit" type="submit" aria-label="Search" title="Search"><Search size={17} aria-hidden="true"/><span>Search</span></button>
+      <button class="button icon-only record-search-submit" type="submit" aria-label="Search" title="Search records"><Search size={17} aria-hidden="true"/></button>
     </form>
-    {#if !formView}<details class="toolbar-menu"><summary class="button">Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>{/if}
-    <button class="button reading-settings-button" type="button" aria-label="Reading settings" title="Reading settings" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={15} aria-hidden="true"/><span>Reading settings</span></button>
-    <button class="button records-refresh-button" type="button" aria-label="Refresh" title="Refresh records" onclick={() => refresh(true)}><RefreshCw size={16} aria-hidden="true"/><span>Refresh</span></button>
+    {#if !formView}<details class="toolbar-menu"><summary class="button"><Columns3 size={16} aria-hidden="true"/>Columns</summary><div class="toolbar-popover">{#each eligibleFields as field}<label class="checkbox"><input type="checkbox" checked={selectedKeys.includes(field.key)} onchange={(event) => toggleColumn(field.key, event.currentTarget.checked)} /> {field.label}</label>{/each}<button class="button small" type="button" onclick={resetColumns}>Use administrator defaults</button><small>Only your overrides are saved, so new fields can follow the deployment defaults.</small></div></details>{/if}
+    <button class="button icon-only reading-settings-button" type="button" aria-label="Reading settings" title="Reading settings" onclick={() => readingOpen = true} disabled={!schema}><SlidersHorizontal size={16} aria-hidden="true"/></button>
+    <button class="button icon-only records-refresh-button" type="button" aria-label="Refresh" title="Refresh records" onclick={() => refresh(true)}><RefreshCw size={16} aria-hidden="true"/></button>
     {#if moduleUid}<ModuleWorkQueue {moduleUid} moduleName={recordPlural} {revision} onOpen={uid=>void openLinkedRecord(uid)}/>{/if}
     {#if moduleUid}{#key moduleUid}<ModuleBooks {moduleUid} moduleName={recordPlural} {revision}/>{/key}{/if}
     {#if canCreate && schema}<button class="button module-import-trigger" type="button" data-module-import-actions aria-label="Module actions" title="Module actions" aria-haspopup="menu" aria-expanded={importMenuOpen} aria-controls={importMenuOpen ? 'module-import-menu' : undefined} onclick={toggleImportMenu} onkeydown={importTriggerKeydown}><Ellipsis size={18} aria-hidden="true" /></button>{/if}
   </div>
     <details class="advanced-search"><summary>Advanced filters and sorting{#if advancedFilterCount} <span class="record-filter-count">{advancedFilterCount} active</span>{/if}</summary><form class="filter-grid" onsubmit={searchSubmit}>{#each searchableFields as field}<label>{field.label}{#if field.field_type === 'select'}<select aria-label={field.label} value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Any value</option>{#each (field.config.options as (string | number | boolean)[] || []) as option}<option value={String(option)}>{optionLabel(field, option)}</option>{/each}</select>{:else if field.field_type === 'boolean'}<select aria-label={field.label} value={filters[field.key] || ''} onchange={(event) => filters[field.key] = event.currentTarget.value}><option value="">Either</option><option value="true">Yes</option><option value="false">No</option></select>{:else}<input type={field.field_type === 'date' ? 'date' : ['integer', 'decimal', 'formula'].includes(field.field_type) ? 'number' : 'text'} value={filters[field.key] || ''} oninput={(event) => filters[field.key] = event.currentTarget.value} placeholder={field.field_type === 'date' ? undefined : 'Field contains…'} />{/if}</label>{/each}{#if canAttachments}<label>Attachments<select bind:value={attachmentMode}><option value="">With or without files</option><option value="with">With attachments</option><option value="without">Without attachments</option></select></label>{/if}<label>Sort field<select bind:value={sortBy}><option value="">Default order</option>{#each eligibleFields.filter((field) => field.sortable) as field}<option value={field.key}>{field.label}</option>{/each}</select></label><label>Sort direction<select bind:value={sortDir}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label><div class="button-row"><button class="button primary">Apply filters</button><button class="button" type="button" onclick={clearFilters}>Clear all</button></div></form></details>
+  </div>
   {#if error}<div class="notice error">{error}</div>{/if}
   {#if continuous && updatesAvailable}<div class="record-updates" role="status"><span>Records changed. Your browsing position is kept.</span><button class="button small" disabled={loading} onclick={()=>void refresh(true)}>Refresh this view</button></div>{/if}
   <div class="records-view-controls">
@@ -763,8 +775,6 @@
   .records-refresh-button { order: 4; }
   @media(max-width:520px){
     .records-page .reading-settings-button{min-width:2.75rem;justify-content:center;padding-inline:.45rem}
-    .reading-settings-button > span{display:none}
-    .records-page .advanced-search{margin-bottom:.35rem;padding:.45rem .65rem}
   }
   .module-import-trigger { order: 5; flex: 0 0 auto; width: 2.2rem; padding-inline: 0; justify-content: center; }
   .module-import-menu { position: fixed; visibility: hidden; min-width: 13rem; z-index: 120; overflow: auto; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; box-shadow: var(--shadow-popover); color: var(--text); font-size: calc(.8rem * var(--font-scale)); }

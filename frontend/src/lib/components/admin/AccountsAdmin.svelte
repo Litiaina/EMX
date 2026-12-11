@@ -22,6 +22,7 @@
 
   let { session }: { session: Session } = $props();
   let users = $state<UserSummary[]>([]); let loading = $state(true); let error = $state(''); let notice = $state('');
+  let accountsLoaded = $state(false);
   let name = $state(''); let email = $state(''); let password = $state(''); let access = $state(2);
   let recovery = $state<{ mode: 'password' | 'security'; user: UserSummary } | null>(null);
   let createOpen = $state(false);
@@ -39,7 +40,12 @@
   type ModuleCapability = 'can_read' | 'can_create' | 'can_update' | 'can_delete' | 'can_configure' | 'can_report' | 'can_attachments';
 
   onMount(() => void refresh());
-  async function refresh() { loading = true; try { users = await loadUsers(); } catch (reason) { fail(reason); } finally { loading = false; } }
+  async function refresh() {
+    loading = true;
+    try { users = await loadUsers(); accountsLoaded = true; }
+    catch (reason) { fail(reason); }
+    finally { loading = false; }
+  }
   function fail(reason: unknown) { error = reason instanceof Error ? reason.message : 'The operation failed.'; notice = ''; moduleAccessNotice = ''; }
   function message(value: string) { notice = value; error = ''; }
   function secondFactor() { const value = factor.trim(); return /^\d{6}$/.test(value) ? { admin_otp: value, admin_recovery_code: null } : { admin_otp: null, admin_recovery_code: value || null }; }
@@ -113,10 +119,10 @@
 
   {#if notice}<div class="notice success">{notice}</div>{/if}{#if error && !createOpen && !managedUser && !recovery}<div class="notice error">{error}</div>{/if}
 
-  <div class="account-summary" aria-label="Account summary">
-    <article><UsersRound size={18} /><span><strong>{users.length}</strong><small>Total accounts</small></span></article>
-    <article><ShieldCheck size={18} /><span><strong>{securedAccounts}</strong><small>Protected by 2FA</small></span></article>
-    <article><UserCog size={18} /><span><strong>{administratorAccounts}</strong><small>Administrators</small></span></article>
+  <div class="account-summary" aria-label="Account summary" aria-busy={loading}>
+    <article><UsersRound size={18} /><span><strong>{accountsLoaded ? users.length : '—'}</strong><small>Total accounts</small></span></article>
+    <article><ShieldCheck size={18} /><span><strong>{accountsLoaded ? securedAccounts : '—'}</strong><small>Protected by 2FA</small></span></article>
+    <article><UserCog size={18} /><span><strong>{accountsLoaded ? administratorAccounts : '—'}</strong><small>Administrators</small></span></article>
   </div>
 
   <div class="account-directory-tools">

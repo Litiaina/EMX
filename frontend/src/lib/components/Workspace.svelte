@@ -39,6 +39,7 @@
   import NotificationCenter from './NotificationCenter.svelte';
   import DisplaySettingsDialog from './DisplaySettingsDialog.svelte';
   import NotificationKindIcon from './NotificationKindIcon.svelte';
+  import ModuleBrowser from './ModuleBrowser.svelte';
   import ModuleWorkspace from './ModuleWorkspace.svelte';
   import WorkspaceSidebar from './WorkspaceSidebar.svelte';
   import WorkspaceTopbar from './WorkspaceTopbar.svelte';
@@ -74,6 +75,7 @@
   const desktopQuery = matchMedia('(min-width: 821px)');
   let desktop = $state(desktopQuery.matches);
   let desktopOpen = $state(false);
+  let moduleBrowserOpen = $state(false);
   const navigationOpen = $derived(desktop ? desktopOpen : mobileOpen);
   const mobileNavigationOpen = $derived(!desktop && mobileOpen);
   async function closeMobileNavigation(restoreFocus = true) {
@@ -88,6 +90,13 @@
     if (desktop) desktopOpen = !desktopOpen;
     else if (mobileOpen) void closeMobileNavigation();
     else mobileOpen = true;
+  }
+  function browseModules() {
+    moduleBrowserOpen = true;
+  }
+  function chooseModuleFromBrowser(uid: string) {
+    moduleBrowserOpen = false;
+    goModule(uid);
   }
   onMount(() => {
     const resizeNavigation = (event: MediaQueryListEvent) => {
@@ -189,7 +198,7 @@
     const handleSearchShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
         event.preventDefault();
-        go('search');
+        openWorkspaceSearch();
       }
     };
     window.addEventListener('keydown', handleSearchShortcut);
@@ -626,6 +635,10 @@
     selectModuleFromHash();
     view = 'records'; void closeMobileNavigation();
   }
+  function openWorkspaceSearch() {
+    if (view === 'search') document.getElementById('workspace-search-input')?.focus();
+    else go('search');
+  }
   function dismissLinkedDriveItem() {
     linkedDriveItemUid = '';
     linkedDriveLocate = false;
@@ -801,13 +814,13 @@
 <svelte:window onkeydown={event => { if (event.key === 'Escape' && !event.defaultPrevented && mobileNavigationOpen) { event.preventDefault(); void closeMobileNavigation(); } }} />
 
 <div class="application" class:expanded-navigation={desktop && desktopOpen}>
-  <WorkspaceSidebar {deployment} {session} {modules} {moduleListStatus} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} mobile={!desktop} onToggle={toggleNavigation} onRetryModules={loadWorkspaceModules} onOpenSettings={() => { void closeMobileNavigation(false); openDisplaySettings(); }} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
-  <main class="main-stage" inert={mobileNavigationOpen} use:tabPanel={{
+  <WorkspaceSidebar {deployment} {session} {modules} {moduleListStatus} {view} {selectedModuleUid} {selectedModule} {live} {filesAvailable} open={navigationOpen} mobile={!desktop} onToggle={toggleNavigation} onBrowseModules={browseModules} onOpenSettings={() => { void closeMobileNavigation(false); openDisplaySettings(); }} onSignOut={() => onSessionEnded('Signed out.')} onNavigate={go} onNavigateModule={goModule} onExport={() => exportReport('records', undefined, '', '', selectedModule?.uid || 'mx-default-records')} />
+  <main class="main-stage" data-view={view} inert={mobileNavigationOpen} use:tabPanel={{
     index: viewOrder.indexOf(view),
     key: view === 'records' ? `records:${selectedModuleUid}` : view,
     childSelector: ':scope > :is(.workspace-page,.search-page,.module-workspace,.account-page,.module-access-empty,.drive,.files-workspace)'
   }}>
-    <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
+    <WorkspaceTopbar productName={deployment.branding.display_name} {viewTitle} {live} {navigationOpen} {notificationRevision} {unreadNotifications} onToggleNavigation={toggleNavigation} onSearch={openWorkspaceSearch} onRefresh={() => refreshCurrent(true)} onOpenSettings={openDisplaySettings} onToggleTheme={toggleTheme} onOpenAccount={() => go('account')} onSignOut={() => onSessionEnded('Signed out.')} onUnread={(count) => unreadNotifications = count} onOpenNotification={openNotification} />
     <UpdateNotice isAdmin={session.access_level===0} onOpenUpdates={() => { location.hash = 'admin?section=updates'; }} />
     {#if view === 'search'}
       {#await import('./WorkspaceSearch.svelte')}
@@ -817,7 +830,7 @@
       {:catch}
         <p class="muted" role="alert">Search could not load. Refresh EMX and try again.</p>
       {/await}
-    {:else if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordSingular={deployment.terminology.record_singular} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications}>
+    {:else if view === 'dashboard'}<DashboardView isAdmin={session.access_level === 0} revision={dashboardRevision} dashboardLabel={deployment.terminology.dashboard_label} recordPlural={deployment.terminology.record_plural} {showInbox} inboxCount={unreadNotifications} onBrowseModules={browseModules}>
       {#snippet inbox()}<NotificationCenter embedded revision={notificationRevision} {modules} onOpen={openNotification} onUnread={count=>unreadNotifications=count}/>{/snippet}
     </DashboardView>
     {:else if view === 'records' && selectedModule}{#key selectedModuleUid}<ModuleWorkspace {session} module={selectedModule} modulePermission={selectedModulePermission} openRecordUid={linkedRecordUid} openRequestRevision={linkedRecordRequestRevision} focusLinkedAttachments={linkedRecordFocusAttachments} focusReplyUid={linkedReplyUid} revision={recordRevision} liveMessage={lastRecordEvent}/>{/key}
@@ -846,6 +859,8 @@
   </main>
   {#if mobileNavigationOpen}<button class="sidebar-scrim" aria-label="Close menu" tabindex="-1" onclick={() => void closeMobileNavigation()}></button>{/if}
 </div>
+
+{#if moduleBrowserOpen}<ModuleBrowser {modules} status={moduleListStatus} onRetry={loadWorkspaceModules} selectedModuleUid={view === 'records' ? selectedModuleUid : ''} onChoose={chooseModuleFromBrowser} onClose={() => moduleBrowserOpen = false}/>{/if}
 
 {#if linkedFile}
   {#key linkedFile}<LinkedFilePreview id={linkedFile} onClose={closeLinkedFile} />{/key}

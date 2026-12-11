@@ -19,7 +19,6 @@
   import type { Session } from '../api/types';
   import ModuleIcon from './ModuleIcon.svelte';
   import ProfileAvatar from './ProfileAvatar.svelte';
-  import ModuleBrowser from './ModuleBrowser.svelte';
   import { matchingModules, orderedModules } from '../util/moduleNavigation';
 
   type View = 'search' | 'dashboard' | 'records' | 'collaboration' | 'drive' | 'files' | 'admin' | 'account';
@@ -37,7 +36,7 @@
     open,
     mobile,
     onToggle,
-    onRetryModules,
+    onBrowseModules,
     onOpenSettings,
     onSignOut,
     onNavigate,
@@ -56,7 +55,7 @@
     open: boolean;
     mobile: boolean;
     onToggle: () => void;
-    onRetryModules: () => void;
+    onBrowseModules: () => void;
     onOpenSettings: () => void;
     onSignOut: () => void;
     onNavigate: (view: View) => void;
@@ -64,12 +63,23 @@
     onExport: () => void;
   } = $props();
 
-  let moduleBrowserOpen = $state(false), modulesExpanded = $state(false), moduleQuery = $state('');
+  let modulesExpanded = $state(false), moduleQuery = $state('');
   const availableModules = $derived(orderedModules(modules));
   const shortcutMatches = $derived(matchingModules(availableModules, moduleQuery));
   const shortcuts = $derived(shortcutMatches.slice(0, 12));
+  let toggleButton = $state<HTMLButtonElement>();
 
-  function chooseModule(uid: string) { moduleBrowserOpen = false; onNavigateModule(uid); }
+  $effect(() => {
+    const button = toggleButton;
+    if (!mobile || !open || !button) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        // Let browsers finish clearing focus from the inert workspace.
+        if (!button.closest('aside')?.contains(document.activeElement)) button.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   function initials(name: string) {
     return name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
@@ -77,14 +87,20 @@
 </script>
 
 <aside id="workspace-navigation" class:open class="sidebar" aria-label="Workspace navigation" inert={mobile && !open} use:focusDialog={mobile && open} tabindex="-1">
-  <header class="sidebar-account">
-    <button class:active={view === 'account'} class="profile-button" type="button" title="My account" onclick={() => onNavigate('account')}>
-      <span><ProfileAvatar userUid={session.uid} name={session.name} updatedAt={session.profile_photo_updated_at} /></span>
-      <div><strong>{session.name}</strong><small>{session.email}</small></div>
-    </button>
-    <button class="sidebar-toggle" type="button" aria-label={mobile ? 'Close navigation' : 'Collapse navigation'} aria-controls="workspace-navigation" aria-expanded={open} data-dialog-initial-focus onclick={onToggle}>
-      <PanelLeftClose size={17}/>
-    </button>
+  <header class="sidebar-header">
+    <div class="sidebar-brand" title={deployment.branding.display_name}>
+      {#if deployment.branding.logo_url}
+        <img src={deployment.branding.logo_url} alt="" />
+      {:else}
+        <span class="brand-initials" aria-hidden="true">{initials(deployment.branding.display_name)}</span>
+      {/if}
+      <strong>{deployment.branding.display_name}</strong>
+    </div>
+    {#if mobile}
+      <button bind:this={toggleButton} class="sidebar-toggle" type="button" title="Close navigation" aria-label="Close navigation" aria-controls="workspace-navigation" aria-expanded={open} data-dialog-initial-focus onclick={onToggle}>
+        <PanelLeftClose size={17} aria-hidden="true"/>
+      </button>
+    {/if}
   </header>
 
   <div class="sidebar-links">
@@ -98,15 +114,15 @@
       <span><Search size={18}/></span><b>Search</b>
     </button>
     {#if availableModules.length || deployment.navigation.show_records}
-      <button class:active={view === 'records'} class:expanded-trigger={open} title="Modules" aria-label="Modules" aria-current={view==='records'?'location':undefined} aria-expanded={open ? modulesExpanded : undefined} aria-haspopup={!open ? 'dialog' : undefined} aria-controls={open && modulesExpanded ? 'workspace-module-shortcuts' : undefined} onclick={() => { if (open) modulesExpanded = !modulesExpanded; else moduleBrowserOpen = true; }}>
+      <button class:active={view === 'records'} class:expanded-trigger={open} title="Modules" aria-label="Modules" aria-current={view==='records'?'location':undefined} aria-expanded={open ? modulesExpanded : undefined} aria-haspopup={!open ? 'dialog' : undefined} aria-controls={open && modulesExpanded ? 'workspace-module-shortcuts' : undefined} onclick={() => { if (open) modulesExpanded = !modulesExpanded; else onBrowseModules(); }}>
         <span><Blocks size={18} /></span><b>Modules</b>{#if open}{#if modulesExpanded}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}{/if}
       </button>
       {#if open && modulesExpanded}
         <section id="workspace-module-shortcuts" class="module-shortcuts" aria-label="Module shortcuts">
-          <button type="button" class="browse-modules" onclick={() => moduleBrowserOpen = true}><span><Search size={16}/></span><b>Browse all modules{moduleListStatus === 'ready' ? ` (${availableModules.length})` : ''}</b></button>
+          <button type="button" class="browse-modules" onclick={onBrowseModules}><span><Search size={16}/></span><b>Browse all modules{moduleListStatus === 'ready' ? ` (${availableModules.length})` : ''}</b></button>
           {#if availableModules.length}<input type="search" aria-label="Filter module shortcuts" placeholder="Find a module…" bind:value={moduleQuery}/>{/if}
           <div class="module-shortcut-list">
-            {#each shortcuts as module (module.uid)}<button class:active={view === 'records' && selectedModuleUid === module.uid} title={module.name} onclick={() => chooseModule(module.uid)}><span style={`color:${module.color}`}><ModuleIcon name={module.icon} size={17}/></span><b>{module.name}</b></button>{/each}
+            {#each shortcuts as module (module.uid)}<button class:active={view === 'records' && selectedModuleUid === module.uid} title={module.name} onclick={() => onNavigateModule(module.uid)}><span style={`color:${module.color}`}><ModuleIcon name={module.icon} size={17}/></span><b>{module.name}</b></button>{/each}
           </div>
           {#if !shortcutMatches.length}<p>{moduleListStatus === 'loading' ? 'Loading modules…' : moduleListStatus === 'error' ? 'Could not load modules.' : availableModules.length ? 'No matching modules.' : 'No modules available yet.'}</p>{:else if shortcutMatches.length > shortcuts.length}<p>Showing {shortcuts.length} of {shortcutMatches.length}. Browse all to see more.</p>{/if}
         </section>
@@ -145,22 +161,17 @@
       <button type="button" title="Personal settings" onclick={onOpenSettings}><Settings2 size={17}/><b>Personal settings</b></button>
       <button type="button" title="Sign out" onclick={onSignOut}><LogOut size={17}/><b>Sign out</b></button>
     </nav>
-    <div class="sidebar-brand">
-      {#if deployment.branding.logo_url}
-        <img src={deployment.branding.logo_url} alt="" />
-      {:else}
-        <span class="brand-initials">{initials(deployment.branding.display_name)}</span>
-      {/if}
-      <strong>{deployment.branding.display_name}</strong>
-      <span class="sidebar-status" class:online={live} title={live ? 'Live sync connected' : 'Reconnecting live sync'} aria-label={live ? 'Live sync connected' : 'Reconnecting live sync'}></span>
+    <div class="sidebar-account">
+      <button class:active={view === 'account'} class="profile-button" type="button" title="My account" aria-label="My account" onclick={() => onNavigate('account')}>
+        <span><ProfileAvatar userUid={session.uid} name={session.name} updatedAt={session.profile_photo_updated_at} online={live} /></span>
+        <div><strong>{session.name}</strong><small>{session.email}</small></div>
+      </button>
     </div>
   </footer>
 </aside>
 
-{#if moduleBrowserOpen}<ModuleBrowser modules={availableModules} status={moduleListStatus} onRetry={onRetryModules} selectedModuleUid={view === 'records' ? selectedModuleUid : ''} onChoose={chooseModule} onClose={() => moduleBrowserOpen = false}/>{/if}
-
 <style>
-  .main-nav .expanded-trigger { grid-template-columns: 1.75rem minmax(0, 1fr) 1rem; padding-right: .6rem; }
+  .main-nav .expanded-trigger { grid-template-columns: var(--sidebar-icon-column, 1.75rem) minmax(0, 1fr) 1rem; padding-right: .6rem; }
   .module-shortcuts { min-width: 0; border-left: 1px solid var(--line); margin: .3rem .35rem .55rem 1.05rem; padding-left: .5rem; }
   .module-shortcuts input { width: 100%; min-width: 0; font-size: .82rem; margin: .3rem 0; }
   .module-shortcut-list { max-height: 32dvh; min-height: 0; overflow: auto; }

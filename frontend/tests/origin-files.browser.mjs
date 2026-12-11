@@ -96,7 +96,7 @@ try {
   const browserType=({chromium,firefox})[engine];
   const executablePath=process.env[`MX_ORIGIN_${engine.toUpperCase()}_EXECUTABLE`]||browserType.executablePath();
   browser=await browserType.launch({headless:true,executablePath,...(engine==='chromium'?{args:['--no-sandbox','--mute-audio']}:{firefoxUserPrefs:{'pdfjs.disabled':false}}),env:{...process.env,TMPDIR:process.env.TMPDIR}});
-  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true,reducedMotion:'reduce'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let enabled=true,scope='own',revision=1,accessLevel=0;let ticketCounter=0, previewDenied=false;const requests=[];
   const timingPath='/mx/v1/modules/timing-fixture';
   const timingModule={uid:'timing-fixture',slug:'timing-fixture',name:'Timing records',singular_name:'Timing record',
@@ -179,10 +179,9 @@ try {
    else if(url.pathname==='/mx/v1/presence')body={online:0,accounts:[]};
    else if(url.pathname==='/mx/v1/dashboard/config')body={config:{widgets:[],show_user_performance:false},revision:1};
    else if(url.pathname==='/mx/v1/system/update-health')body={configured:false,ready:true,maintenance:false,version:'1.0.0'};
-   else if(['/mx/v1/admin/updates','/mx/v1/admin/backups'].includes(url.pathname)){
-    status=503;
-    body={error:'EMX business backend port is incomplete; this route is not active. No SQLite fallback was used.'};
-   }
+   else if(url.pathname==='/mx/v1/admin/backups')body={configured:false};
+   else if(url.pathname==='/mx/v1/admin/updates')
+    body={configured:false,current_version:'1.0.0',message:'Managed updates require deployment setup.'};
    else if(url.pathname==='/mx/v1/drive')body={
     items:[{uid:'drive-fixture',current_version_uid:'saved-version',name:'Drive sample.txt',kind:'file',
      owner_uid:'user-fixture',parent_uid:null,permission:'owner',size:12,mime_type:'text/plain',
@@ -353,7 +352,21 @@ try {
    const topbar=page.locator('.workspace-topbar');
    await sidebar.getByRole('button',{name:'My account',exact:true}).waitFor();
    assert.equal(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')),false);
-   await topbar.getByRole('button',{name:'Open navigation',exact:true}).click();
+   assert.equal(await sidebar.locator('.sidebar-toggle').count(),0);
+   const sidebarOpener=topbar.getByRole('button',{name:'Open navigation',exact:true});
+   assert.equal(await sidebarOpener.getAttribute('aria-expanded'),'false');
+   const collapsedToggle=await sidebarOpener.boundingBox();
+   const collapsedRail=await sidebar.boundingBox();
+   await sidebarOpener.press('Enter');
+   const sidebarCloser=topbar.getByRole('button',{name:'Collapse navigation',exact:true});
+   assert.equal(await sidebarCloser.getAttribute('aria-expanded'),'true');
+   assert.ok(await sidebarCloser.evaluate(button=>button===document.activeElement));
+   const expandedToggle=await sidebarCloser.boundingBox();
+   const expandedRail=await sidebar.boundingBox();
+   const collapsedInset=collapsedToggle.x-collapsedRail.x-collapsedRail.width;
+   const expandedInset=expandedToggle.x-expandedRail.x-expandedRail.width;
+   assert.ok(collapsedInset>0 && collapsedInset<16 && Math.abs(expandedInset-collapsedInset)<1 &&
+    Math.abs(collapsedToggle.y-expandedToggle.y)<1,'The button stays just outside the sidebar on the header line');
    await sidebar.getByText('Alex Chen').waitFor();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
    await table.getByRole('button',{name:'Quarterly summary.png',exact:true}).click();
@@ -372,7 +385,8 @@ try {
 
    const hasOneSearchFocusRing = async search => {
     await search.focus();
-    return search.evaluate(input => {
+    return search.evaluate(async input => {
+     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
      const field = input.closest('.file-search');
      const inner = getComputedStyle(input);
      const outer = getComputedStyle(field);
@@ -560,7 +574,7 @@ try {
    await page.goto(base+'/__origin-workspace-review#files');
    assert.ok(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')));
    await page.screenshot({path:join(artifacts,`${engine}-origin-desktop.png`),fullPage:true});
-   await sidebar.getByRole('button',{name:'Collapse navigation',exact:true}).click();
+   await topbar.getByRole('button',{name:'Collapse navigation',exact:true}).click();
    assert.equal(await page.locator('.application').evaluate(element=>element.classList.contains('expanded-navigation')),false);
    const rail = await sidebar.boundingBox();
    const stage = await page.locator('.main-stage').boundingBox();
@@ -583,6 +597,22 @@ try {
    const driveSearch=page.getByRole('searchbox',{name:'Search EMX Drive',exact:true});
    assert.ok(await hasOneSearchFocusRing(driveSearch), 'EMX Drive has the same single focus ring');
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Drive has no page-level horizontal overflow at half screen');
+   const driveSort=page.getByRole('combobox',{name:'Sort Drive files',exact:true});
+   const selectDrivePage=page.getByRole('checkbox',{name:'Select all files on this page',exact:true});
+   await driveSort.waitFor();
+   for(const width of [960,1559]) {
+    await page.setViewportSize({width,height:900});
+    for(const selected of [false,true]) {
+     await selectDrivePage.setChecked(selected);
+     const controls=await page.locator('.drive-list-toolbar').locator('input,select,button').evaluateAll(nodes=>nodes.map(node=>{
+      const {y,height}=node.getBoundingClientRect();
+      return y+height/2;
+     }));
+     assert.ok(Math.max(...controls)-Math.min(...controls)<=2, `Drive toolbar aligns at ${width}px with selection ${selected}`);
+    }
+    await selectDrivePage.uncheck();
+   }
+   await page.setViewportSize({width:960,height:640});
    await page.screenshot({path:join(artifacts,`${engine}-drive-search-960.png`)});
    await page.setViewportSize({width:1440,height:950});
    await page.getByRole('button',{name:'More actions for Drive sample.txt',exact:true}).click();
@@ -613,21 +643,28 @@ try {
    await page.getByRole('heading',{name:'Messages',exact:true}).waitFor();
    await navigation.getByRole('button',{name:'Files',exact:true}).click();
    await page.getByRole('region',{name:'Recently added'}).getByText('Report.pdf').waitFor();
+   const fileLocations=page.getByRole('navigation',{name:'File locations',exact:true});
+   const lightSurface=await fileLocations.evaluate(node=>getComputedStyle(node).backgroundColor);
    await topbar.getByRole('button',{name:'More workspace actions'}).click();
    await topbar.getByRole('menuitem',{name:'Change theme'}).click();
-   await page.waitForFunction(()=>{
-    const card=document.querySelector('.source-cards button');
+   await page.waitForFunction(lightBackground=>{
+    const card=document.querySelector('.source-cards');
     return document.documentElement.dataset.theme==='dark' &&
-      card && getComputedStyle(card).backgroundColor === 'rgb(26, 30, 41)';
-   });
+      card && getComputedStyle(card).backgroundColor !== lightBackground;
+   },lightSurface);
    await page.screenshot({path:join(artifacts,`${engine}-origin-desktop-dark.png`),fullPage:true});
    await page.setViewportSize({width:390,height:850});
    await sidebar.waitFor({state:'hidden'});
+   const fileShortcuts=page.getByRole('button',{name:'File locations and recently added',exact:true});
+   assert.equal(await fileShortcuts.getAttribute('aria-expanded'),'false');
+   await fileShortcuts.click();
+   await page.getByRole('region',{name:'Recently added'}).waitFor();
    assert.ok(await page.evaluate(() => {
     const search = document.querySelector('.files-workspace input[type="search"]');
     const recent = document.querySelector('.recent-section');
     return search.getBoundingClientRect().bottom < recent.getBoundingClientRect().top;
    }), 'Files search precedes discovery content on the phone');
+   await fileShortcuts.click();
    const drawerTrigger=topbar.getByRole('button',{name:'Open navigation',exact:true});
    await drawerTrigger.press('Enter');
    await sidebar.waitFor();
@@ -692,15 +729,15 @@ try {
    await moduleTable.getByText('Module record loaded',{exact:true}).waitFor();
    const beforeBackups=requests.length;
    await page.goto(base+'/__origin-workspace-review#admin?section=backups');
-   await page.getByText('Backups are managed by the deployment operator').waitFor();
+   await page.getByText('Operator recovery',{exact:true}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Create backup'}).count(),0);
    assert.ok(!requests.slice(beforeBackups).some(({path})=>path==='/mx/v1/admin/audit'));
    const adminNav=page.getByRole('navigation',{name:'Administration sections'});
    await adminNav.getByRole('button',{name:'Updates',exact:true}).click();
-   await page.getByRole('heading',{name:'Updates are managed by the deployment operator'}).waitFor();
+   await page.getByRole('heading',{name:'One-time deployment setup required'}).waitFor();
    assert.match(await page.locator('.updates-heading').innerText(),/Installed version 1\.0\.0/);
    await page.goBack();
-   await page.getByText('Backups are managed by the deployment operator').waitFor();
+   await page.getByText('Operator recovery',{exact:true}).waitFor();
    attachmentFixture=true;
    await page.goto(base+'/__origin-workspace-review?fixture=attachments#module/timing-fixture');
    const attachments=page.getByRole('region',{name:'Attachments',exact:true});

@@ -28,6 +28,7 @@
  const reading=getContext<Writable<ModuleReadingMap>>(moduleReadingContext)||writable<ModuleReadingMap>({});
  let configuration=$state<ModuleWorkspaceConfiguration|null>(null);let savedSchema=$state<SchemaResponse|null>(null);let loading=$state(true);let error=$state('');let selected=$state('');let editor=$state<MxRecord|null|undefined>(undefined);let editing=$state(false);let importer=$state(false);let readingOpen=$state(false);let recordRevision=$state(0);
  let descriptionOpen=$state(false);
+ let basicRecords = $state<{openNewRecord: () => void}>();
  let openedForms=$state<string[]>([]);
  let savedForms=$state<Record<string,string>>({});
  let savedFormActions=$state<Record<string,HTMLButtonElement>>({});
@@ -75,6 +76,10 @@
  function close(){editorSequence++;editor=undefined;editing=false;if(openRecordUid)location.hash=`module/${encodeURIComponent(module.uid)}`;}
  function choose(view:ModuleView){selected=view.id;descriptionOpen=false;}
  async function saved(){recordRevision++;}
+ function createRecord() {
+  if (!active) basicRecords?.openNewRecord();
+  else { editorSequence++; editor=null; editing=true; }
+ }
  async function savedForm(viewId:string,uid?:string){
   await saved();
   if(!uid)return;
@@ -83,19 +88,23 @@
   if(active?.id===viewId)savedFormActions[viewId]?.focus();
  }
 </script>
-{#if error}<div class="workspace-page"><div class="notice error" role="alert">{error}<button class="button" onclick={load}>Retry workspace</button></div></div>{/if}
-{#if loading&&!layout}<div class="workspace-page" role="status">Loading module workspace…</div>
-{:else if layout&&!layout.views.length}
- <RecordsView {session} accessLevel={session.access_level} moduleUid={module.uid} workspaceSchema={preview ? null : schema} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name}/>
-{:else if layout&&active}
 <div class="module-workspace" class:layout-preview={!!preview} style={`--module-color:${module.color}`}>
  <header class="module-workspace-heading">
-  <div class="module-identity"><span class="module-identity-icon" aria-hidden="true"><ModuleIcon name={module.icon} size={18}/></span><h1>{module.name}</h1>
-   {#if module.description||active.description}<button class="module-about-button" type="button" title="Module and view information" aria-label={`About ${module.name}`} aria-expanded={descriptionOpen} aria-controls={`module-about-${module.uid}`} onclick={()=>descriptionOpen=!descriptionOpen}><Info size={15}/></button>{/if}
+  <div class="module-identity"><span class="module-identity-icon" aria-hidden="true"><ModuleIcon name={module.icon} size={18}/></span><h1>{module.name}</h1></div>
+  <div class="workspace-actions">
+   {#if module.description||active?.description}<button class="button icon-only" type="button" title="Module and view information" aria-label={`About ${module.name}`} aria-expanded={descriptionOpen} aria-controls={`module-about-${module.uid}`} onclick={()=>descriptionOpen=!descriptionOpen}><Info size={17}/></button>{/if}
+   {#if session.access_level===0}<a class="button icon-only" aria-label="Configure module" title="Configure module" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={17} aria-hidden="true"/></a>{/if}
+   {#if canCreate&&schema&&active?.kind!=='form'}<button class="button primary new-record-action" aria-label={`${active ? '' : '+ '}New ${module.singular_name.toLocaleLowerCase()}`} title={`New ${module.singular_name.toLocaleLowerCase()}`} onclick={createRecord}><Plus size={17} aria-hidden="true"/><span>New {module.singular_name.toLocaleLowerCase()}</span></button>{/if}
   </div>
-  <div class="workspace-actions">{#if session.access_level===0}<a class="button" href={`#admin?module=${encodeURIComponent(module.uid)}`}><Settings2 size={15}/>Configure module</a>{/if}{#if canCreate&&active.kind!=='form'}<button class="button primary" onclick={()=>{editorSequence++;editor=null;editing=true;}}><Plus size={16}/>New {module.singular_name.toLocaleLowerCase()}</button>{/if}</div>
  </header>
- {#if module.description||active.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen&&!preview}>{#if module.description}<p>{module.description}</p>{/if}{#if active.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
+ {#if module.description||active?.description}<div class="module-description" id={`module-about-${module.uid}`} hidden={!descriptionOpen&&!preview}>{#if module.description}<p>{module.description}</p>{/if}{#if active?.description}<p><strong>{active.name}</strong> · {active.description}</p>{/if}</div>{/if}
+ {#if error}<div class="notice error" role="alert">{error}<button class="button" onclick={load}>Retry workspace</button></div>{/if}
+ {#if loading&&!layout}<p class="module-loading muted" role="status"><span class="loader" aria-hidden="true"></span>Loading module workspace…</p>
+ {:else if layout&&!layout.views.length}
+  <div class="module-view-body table-module-body">
+    <RecordsView bind:this={basicRecords} {session} accessLevel={session.access_level} moduleUid={module.uid} workspaceSchema={preview ? null : schema} {modulePermission} {openRecordUid} {openRequestRevision} {focusLinkedAttachments} {focusReplyUid} {revision} {liveMessage} recordSingular={module.singular_name} recordPlural={module.name} previewOnly={!!preview}/>
+  </div>
+ {:else if layout&&active}
  <div class="module-view-bar">
   <nav class="section-tabs tab-track" use:tabIndicator aria-label="Module views">
    {#each layout.views as view (view.id)}
@@ -147,8 +156,8 @@
   {/each}
  {/if}
  </div>
+ {/if}
 </div>
-{/if}
 {#if editor!==undefined&&schema}<RecordEditor {schema} moduleUid={module.uid} record={editor} canWrite={editor===null?canCreate:editing&&canUpdate} canDelete={editing&&canDelete} {canAttachments} allowEdit={editor!==null&&canUpdate} {liveMessage} focusAttachments={focusLinkedAttachments} focusReplyUid={editor?.uid===openRecordUid?focusReplyUid:''} recordLabel={module.singular_name} recordSections={layout?.sections||[]} onEdit={()=>editing=true} onClose={close} onSaved={saved}/>{/if}
 {#if importer&&schema}
  <ImportRecords {schema} moduleUid={module.uid} onClose={()=>importer=false} onChanged={saved}
@@ -156,17 +165,17 @@
 {/if}
 {#if readingOpen&&schema}<ModuleReadingDialog moduleUid={module.uid} moduleName={module.name} {fields} onSaved={preferences=>$reading=preferences} onClose={()=>readingOpen=false}/>{/if}
 <style>
- .module-workspace{padding:var(--page-inset) var(--shell-gutter) 1.65rem;min-width:0;width:100%;max-width:none;box-sizing:border-box}
+ .module-workspace{container:module-workspace / inline-size;padding:clamp(.85rem, 1.7vw, 1.6rem) var(--shell-gutter) 1.65rem;min-width:0;width:100%;max-width:none;box-sizing:border-box}
  .layout-preview{padding:1rem}.layout-preview .module-workspace-heading{flex-wrap:wrap}
- .module-workspace-heading{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:1.15rem;min-height:2.6rem}
- .module-identity{display:flex;align-items:center;gap:.55rem;min-width:0}
- .module-identity-icon{width:2.5rem;height:2.5rem;flex:none;display:grid;place-items:center;border-radius:var(--control-radius);color:var(--primary-text);background:color-mix(in srgb,var(--module-color) 15%,var(--surface))}
- .module-workspace-heading h1{font-size:var(--page-title);font-weight:680;margin:0;line-height:1.3;letter-spacing:-.02em;overflow-wrap:anywhere}
- .module-about-button{display:grid;place-items:center;flex:none;width:1.8rem;height:1.8rem;padding:0;border:1px solid transparent;border-radius:var(--control-radius);background:transparent;color:var(--muted)}
- .module-about-button:hover,.module-about-button[aria-expanded=true]{color:var(--text);background:var(--surface-3)}
+ .module-workspace-heading{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:.8rem;min-height:2.55rem}
+ .module-identity{display:flex;align-items:center;gap:.62rem;min-width:0}
+ .module-identity-icon{width:2.45rem;height:2.45rem;flex:none;display:grid;place-items:center;border-radius:var(--control-radius);color:color-mix(in srgb,var(--module-color) 50%,var(--text));background:color-mix(in srgb,var(--module-color) 14%,var(--surface))}
+ .module-workspace-heading h1{font-size:clamp(1.2rem, 2.2vw, 1.65rem);font-weight:690;margin:0;line-height:1.24;letter-spacing:-.025em;overflow-wrap:anywhere}
+ .module-loading { display:flex;align-items:center;gap:.65rem;margin-top:1.2rem; }
+ .module-loading .loader { width:1.1rem;height:1.1rem; }
  .module-description{color:var(--text-2);font-size:.8125rem;line-height:1.6;padding:.65rem .8rem;margin:.4rem 0;max-width:65rem;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--card-radius)}
  .module-description p{margin:0}.module-description p+p{margin-top:.5rem}
- .workspace-actions{display:flex;flex-wrap:wrap;gap:.4rem;flex-shrink:0}
+ .workspace-actions{display:flex;flex-wrap:wrap;gap:.4rem;flex-shrink:0;max-width:50%}
  .module-view-bar {
   display: flex;
   align-items: flex-start;
@@ -183,5 +192,16 @@
  .view-options{position:relative;flex-shrink:0}.view-options>summary{min-height:2rem;padding:.35rem .55rem;border-color:transparent;background:transparent;font-size:.75rem;color:var(--muted)}
  .view-options>div{position:absolute;right:0;top:calc(100% + .25rem);z-index:20;padding:.4rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--card-radius);box-shadow:var(--shadow-popover);display:grid;gap:.25rem;min-width:12rem}
  .module-view-body :global(.records-page){padding:0}.module-view-body :global(.records-toolbar .records-new-button){display:none}.module-view-body :global(.records-page.continuous-page){height:calc(100dvh - var(--topbar-height) - 9rem)}
- @media(max-width:700px){.module-workspace{padding:var(--page-inset) var(--shell-gutter)}.module-workspace-heading{flex-wrap:wrap;gap:.5rem;margin-bottom:.6rem}.module-identity{flex:1 1 12rem}.workspace-actions{flex-wrap:wrap;max-width:100%}.module-view-bar{gap:.25rem;margin-bottom:.65rem}}
+ .table-module-body :global(.records-page.continuous-page) { height:calc(100dvh - var(--topbar-height) - 5.5rem); }
+ @media(max-width:760px){.module-workspace-heading{flex-wrap:wrap;gap:.6rem;margin-bottom:.65rem}.module-identity{flex:1 1 12rem}.workspace-actions{max-width:100%}.module-view-bar{gap:.25rem;margin-bottom:.65rem}}
+ @media(max-width:420px){
+  .module-identity{flex-basis:100%}
+  .module-identity-icon{display:none}
+  .workspace-actions .icon-only{inline-size:40px;min-inline-size:40px;min-block-size:40px;padding-inline:0}
+ }
+ @container module-workspace (max-width: 12rem) {
+  .module-workspace-heading h1 { font-size:1.05rem; }
+  .new-record-action { inline-size:42px;min-inline-size:42px;min-block-size:42px;padding-inline:0; }
+  .new-record-action span { display:none; }
+ }
 </style>

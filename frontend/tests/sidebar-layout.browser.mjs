@@ -1,16 +1,13 @@
 // Use production CSS and a disposable MX database, never the encoding test or MCH.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
-import { startIsolatedMx } from './isolated-mx.mjs';
+import { connectEmxPreview } from './emx-preview-fixture.mjs';
 import { disconnectedBrowserAudio } from './silent-audio.mjs';
 
-assert.ok(isAbsolute(process.env.MX_TEST_ARTIFACTS || ''), 'Set MX_TEST_ARTIFACTS to an external artifact directory');
-assert.ok(!process.env.MX_TEST_N1_URL, 'Sidebar tests must not use live N1');
-const mx = await startIsolatedMx(fileURLToPath(new URL('../', import.meta.url)));
+const mx = await connectEmxPreview();
 const browsers = [];
 const results = [];
 let page;
@@ -41,8 +38,8 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(tokens => {
-      sessionStorage.setItem('mx_access_token', tokens.access_token);
-      sessionStorage.setItem('mx_refresh_token', tokens.refresh_token);
+      sessionStorage.setItem('mx_origin_access_token', tokens.access_token);
+      sessionStorage.setItem('mx_origin_refresh_token', tokens.refresh_token);
     }, tokens);
     await page.goto(`https://127.0.0.1:${mx.port}/#drive`, {waitUntil: 'networkidle'});
     await page.getByRole('heading', {name: 'EMX Drive', exact: true}).waitFor();
@@ -63,16 +60,20 @@ try {
         const icons = [...nav.querySelectorAll('button > span > svg')];
         return {sidebar, expectedCenter: sidebar.x + (sidebar.width - parseFloat(getComputedStyle(node).borderRightWidth)) / 2,
           logo: rect(node.querySelector('.sidebar-brand > img')), search: rect(node.querySelector('[aria-label="Search workspace"] svg')),
-          icons: icons.map(rect), profile: rect(node.querySelector('.profile-button > span')), live: rect(node.querySelector('.live-state i')),
-          navWidth: nav.clientWidth, navScrollWidth: nav.scrollWidth,
+          icons: icons.map(rect), profile: rect(node.querySelector('.profile-button > span')),
+          toggle: rect(document.querySelector('.workspace-topbar .navigation-trigger')),
+          navWidth: nav.clientWidth, navScrollWidth: nav.scrollWidth, markerWidth: getComputedStyle(nav, '::before').width,
           footer: rect(node.querySelector('.sidebar-foot'))};
       });
       if (factor === .85) await page.screenshot({path: join(mx.directory, `${engine}-${theme}-collapsed-85.png`)});
-      for (const [name, box] of Object.entries({logo: geometry.logo, search: geometry.search, profile: geometry.profile, live: geometry.live, ...Object.fromEntries(geometry.icons.map((box, index) => [`icon-${index}`, box]))})) {
+      for (const [name, box] of Object.entries({logo: geometry.logo, search: geometry.search, profile: geometry.profile, ...Object.fromEntries(geometry.icons.map((box, index) => [`icon-${index}`, box]))})) {
         assert.ok(Math.abs(box.center - geometry.expectedCenter) <= 1, `${engine}/${theme}/${factor}: ${name} centered: ${JSON.stringify({box, expected: geometry.expectedCenter})}`);
         assert.ok(box.x >= geometry.sidebar.x + 3 && box.right <= geometry.sidebar.right - 3, `${name} has room inside the rail`);
       }
-      assert.ok(geometry.navScrollWidth <= geometry.navWidth + 1, 'Collapsed navigation has no clipped expanded-width rows');
+      assert.ok(geometry.toggle.x >= geometry.sidebar.right - 1 && geometry.toggle.x <= geometry.sidebar.right + 12,
+        'Desktop toggle sits immediately to the right of the rail');
+      assert.ok(geometry.navScrollWidth <= geometry.navWidth + 1,
+        `${engine}/${theme}/${factor}: collapsed navigation width ${geometry.navWidth}px, scroll width ${geometry.navScrollWidth}px, marker width ${geometry.markerWidth}`);
       assert.ok(geometry.footer.bottom <= 901, 'Footer remains available with many modules');
       assert.ok(await sidebar.locator('.sidebar-brand img').evaluate(img => img.complete && img.naturalWidth > 0), 'Existing branding image is intact');
       await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).click();
@@ -90,7 +91,7 @@ try {
       assert.ok(expanded.navScrollWidth <= expanded.navWidth + 1, 'Expanded navigation has no horizontal clipping');
       assert.ok(expanded.children.every(child => child.right <= expanded.right - 1), 'Expanded controls fit inside the drawer');
       await page.screenshot({path: join(mx.directory, `${engine}-${theme}-expanded-${factor}.png`)});
-      await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
+      await page.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
       await settle();
       const drive = sidebar.getByRole('button', {name: 'EMX Drive', exact: true});
       await drive.scrollIntoViewIfNeeded();
@@ -105,11 +106,11 @@ try {
       await page.setViewportSize({width, height: 844});
       await page.getByRole('button', {name: 'Open navigation', exact: true}).click();
       await settle();
-      await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).waitFor();
+      await sidebar.getByRole('button', {name: 'Close navigation', exact: true}).waitFor();
       assert.ok((await sidebar.boundingBox()).width <= width, 'Mobile drawer fits');
       const right = (await sidebar.boundingBox()).x + (await sidebar.boundingBox()).width;
       assert.ok((await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).boundingBox()).x + (await sidebar.getByRole('button', {name: 'Search workspace', exact: true}).boundingBox()).width <= right - 1, 'Mobile search fits');
-      await sidebar.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
+      await sidebar.getByRole('button', {name: 'Close navigation', exact: true}).click();
       await settle();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No mobile page overflow');
       results.push({engine, width, mobile: true});

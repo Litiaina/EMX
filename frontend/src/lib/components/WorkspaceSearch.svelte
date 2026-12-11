@@ -154,15 +154,23 @@
 <section class:landing={!query} class="search-page workspace-enter" aria-labelledby="workspace-search-title">
   <header>
     <h1 id="workspace-search-title">Search workspace</h1>
-    {#if !query}<p>Find modules, records, files, and messages across EMX.</p>{/if}
+    {#if !query}<p>Search by name, keyword, or text inside a file.</p>{/if}
     <form role="search" aria-label="Search workspace" onsubmit={submit}>
       <div class="search-field">
         <span aria-hidden="true"><Search size={22}/></span>
-        <input id="workspace-search-input" type="search" aria-label="Search terms" placeholder="Search by name, keyword, or text inside a file" maxlength="200" autocomplete="off" bind:value={draft} bind:this={field}/>
+        <input id="workspace-search-input" type="search" aria-label="Search terms" placeholder="Enter a search term" maxlength="200" autocomplete="off" bind:value={draft} bind:this={field}/>
         {#if draft}<button class="clear" type="button" onclick={clear} aria-label="Clear search"><X size={18}/></button>{/if}
       </div>
       <button class="button primary" type="submit">Search</button>
     </form>
+    {#if !query}
+      <div class="scope-options" role="group" aria-label="Search scope">
+        <button type="button" aria-pressed={scope === 'all'} onclick={() => scope = 'all'}><Search size={16} aria-hidden="true"/> Everything</button>
+        {#each categories as category (category.id)}
+          <button type="button" aria-pressed={scope === category.id} onclick={() => scope = category.id}><category.icon size={16}/> {category.label}</button>
+        {/each}
+      </div>
+    {/if}
   </header>
 
   {#if query}
@@ -244,15 +252,23 @@
 {#if preview}<SearchFilePreview file={preview.file} locationHref={preview.href} onClose={() => preview = undefined}/>{/if}
 
 <style>
-  .search-page { width: min(100%, 54rem); margin: 0 auto; padding: clamp(1.1rem, 4vh, 2.5rem) clamp(.2rem, 2vw, 1rem) 3rem; color: var(--text); }
-  .search-page.landing { padding-top: clamp(2.5rem, 15vh, 9rem); }
-  header { display: grid; gap: .7rem; }
-  .landing header { text-align: center; }
-  h1 { margin: 0; font-size: calc(clamp(1.65rem, 3vw, 2.5rem) * var(--font-scale, 1)); line-height: 1.15; letter-spacing: -.035em; }
+  .search-page { width: var(--workspace-content-width); margin: 0 auto; padding: clamp(1.1rem, 4vh, 2.5rem) 0 3rem; color: var(--text); }
+  .search-page.landing { padding-top: clamp(1.55rem, 8vh, 5rem); }
+  header { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+  .landing header {
+    gap: .75rem; padding: clamp(1rem, 3.7vw, 2.4rem); border: 1px solid var(--line);
+    border-radius: var(--card-radius); background: linear-gradient(145deg, var(--surface), color-mix(in srgb, var(--primary) 7%, var(--surface)));
+    box-shadow: var(--workspace-shadow);
+  }
+  h1 { margin: 0; font-size: calc(clamp(1.65rem, 3vw, 2.5rem) * var(--font-scale, 1)); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
   p { margin: 0; }
   header p, .summary, .feedback p { color: var(--muted); }
   form { display: flex; gap: .55rem; align-items: stretch; margin-top: .35rem; }
   form > .button { min-height: 3.3rem; padding-inline: clamp(.75rem, 3vw, 1.25rem); }
+  .scope-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .scope-options button { display: inline-flex; align-items: center; gap: .38rem; min-width: 0; max-width: 100%; min-height: 2.25rem; padding: .3rem .62rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); color: var(--text-2); font-size: .84rem; overflow-wrap: anywhere; }
+  .scope-options button:hover { border-color: var(--line-strong); color: var(--text); }
+  .scope-options button[aria-pressed='true'] { color: var(--primary-text); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); }
   .search-field { display: flex; flex: 1; min-width: 0; gap: .65rem; align-items: center; padding: 0 .85rem; color: var(--muted); border: 1px solid var(--line); background: var(--surface); border-radius: var(--control-radius, .6rem); }
   .search-field:focus-within { border-color: var(--primary-text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary-text) 28%, transparent); }
   .search-field > span, .clear { display: grid; place-items: center; flex: none; }
@@ -271,7 +287,7 @@
   .feedback { display: grid; gap: .65rem; justify-items: start; padding: .95rem 0; overflow-wrap: anywhere; }
   .empty { padding-block: 1.6rem; }
   h2 { margin: 0; font-size: calc(1rem * var(--font-scale, 1)); }
-  .result-group { display: grid; gap: .2rem; }
+  .result-group { display: grid; gap: .2rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--workspace-shadow); }
   ul { list-style: none; margin: 0; padding: 0; }
   .result-row {
     display: grid;
@@ -334,6 +350,10 @@
   .more { width: fit-content; padding: .45rem .05rem; color: var(--primary-text); }
   .pages { gap: .75rem; }
   @media (max-width: 480px) {
+    .landing header { padding: min(1rem, 4vw); }
+    h1 { font-size: 1.35rem; }
+    form { flex-wrap: wrap; }
+    .search-field { flex-basis: min(11rem, 100%); }
     nav { gap: 0; }
     nav a { gap: .2rem; padding-inline: .42rem; }
     nav a :global(svg) { display: none; }

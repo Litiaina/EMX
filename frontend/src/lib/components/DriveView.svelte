@@ -57,6 +57,7 @@
   let dialog = $state<'folder' | 'rename' | 'share' | 'history' | null>(null); let selected = $state<DriveItem | null>(null); let label = $state(''); let moving = $state<DriveItem[] | null>(null);
   let chosen = $state(new Set<string>()); let anchor = $state<string | null>(null); let historyTab = $state<'versions'|'activity'>('versions');
   let root: HTMLElement; let fileArea: HTMLDivElement; let menu = $state<{x:number;y:number;anchor?:HTMLElement;items:DriveItem[]}|null>(null);
+  let selectAllInput = $state<HTMLInputElement>();
   let dragDepth = 0; let dropping = $state(false); let marquee = $state<{left:number;top:number;width:number;height:number}|null>(null); let endMarquee: (()=>void)|undefined;
   const chosenItems = $derived((page?.items || []).filter(item => chosen.has(item.uid)));
   const allChosen = $derived(!!page?.items.length && chosenItems.length === page.items.length);
@@ -237,31 +238,95 @@
 </script>
 
 <section class="drive" bind:this={root} aria-label="EMX Drive" ondragover={dragOver} ondragenter={(event)=>{if(canUpload&&event.dataTransfer?.types.includes('Files')){dragDepth++;dropping=true;}}} ondragleave={()=>{if(--dragDepth<=0){dragDepth=0;dropping=false;}}} ondrop={(event)=>void drop(event)}>
-  <header class="drive-heading"><h1>EMX Drive</h1><div class="top-actions"><button disabled={!canUpload || preparing} onclick={() => { label = ''; dialogError = ''; dialog = 'folder'; }}><FolderPlus size={17} />New folder</button><button disabled={!canUpload || preparing} onclick={() => folderInput.click()}><FolderInput size={17} />Upload folder</button><button class="emphasis" disabled={!canUpload || preparing} onclick={() => fileInput.click()}><Upload size={17} />Upload files</button></div></header>
+  <header class="drive-heading">
+    <div class="drive-title"><span><HardDrive size={22} aria-hidden="true"/></span><h1>EMX Drive</h1></div>
+    <div class="top-actions">
+      <button aria-label="New folder" title="New folder" disabled={!canUpload || preparing} onclick={() => { label = ''; dialogError = ''; dialog = 'folder'; }}><FolderPlus size={17} aria-hidden="true"/></button>
+      <button aria-label="Upload folder" title="Upload folder" disabled={!canUpload || preparing} onclick={() => folderInput.click()}><FolderInput size={17} aria-hidden="true"/></button>
+      <button class="emphasis" disabled={!canUpload || preparing} onclick={() => fileInput.click()}><Upload size={17} aria-hidden="true"/>Upload files</button>
+    </div>
+  </header>
   <!-- Reset before choosing again, not during change, while the queue takes ownership. -->
   <input class="hidden" type="file" multiple bind:this={fileInput} onclick={(event) => { event.currentTarget.value = ''; }} onchange={(event) => { void queueFiles(event.currentTarget.files || []); }} />
   <input class="hidden" type="file" multiple webkitdirectory bind:this={folderInput} onclick={(event) => { event.currentTarget.value = ''; }} onchange={(event) => { void queueFiles(event.currentTarget.files || []); }} />
   <input class="hidden" type="file" bind:this={versionInput} onclick={(event) => { event.currentTarget.value = ''; }} onchange={(event) => { const file = event.currentTarget.files?.[0]; if (file && versionTarget) void queueFiles([file], versionTarget); }} />
-  <div class="drive-content" use:tabPanel={{index:tabs.findIndex(entry => entry.id === tab),key:JSON.stringify([tab, parent]),childSelector:':scope > .files'}}><div class="drive-toolbar"><nav class="segments tab-track" use:tabIndicator aria-label="Drive views">{#each tabs as entry}<button class:active={tab === entry.id} aria-current={tab === entry.id ? 'page' : undefined} onclick={() => navigate(null, entry.id)}>{#if entry.id === 'mine'}<HardDrive size={18} />{:else if entry.id === 'shared'}<Share2 size={18} />{:else if entry.id === 'recent'}<History size={18} />{:else if entry.id === 'starred'}<Star size={18} />{:else}<Trash2 size={18} />{/if}{entry.label}</button>{/each}</nav><div class="drive-search"><FileSearchField bind:value={query} label="Search EMX Drive" submitLabel="Search Drive" placeholder="Search files and folders"
-    onSearch={() => { closePreview(); offset = 0; void load(); }}/></div></div>
-  <div class="drive-location"><div class="breadcrumbs"><button onclick={() => navigate(null)}>{tabs.find((entry) => entry.id === tab)?.label}</button>{#each page?.breadcrumbs || [] as crumb}<ChevronRight size={13} /><button onclick={() => navigate(crumb.uid)}>{crumb.name}</button>{/each}</div><div class="view-actions"><button title="Refresh Drive" aria-label="Refresh Drive" disabled={loading} onclick={() => void load()}><RefreshCw size={16} /></button><button title={grid ? 'Switch to list' : 'Switch to grid'} aria-label={grid ? 'Switch to list' : 'Switch to grid'} onclick={() => grid = !grid}>{#if grid}<List size={16} />{:else}<LayoutGrid size={16} />{/if}</button>{#if tab === 'trash'}<button class="danger" disabled={busy || !page?.items.length} onclick={() => void purge()}>Empty trash</button>{/if}</div></div>
+  <div class="drive-content" use:tabPanel={{index:tabs.findIndex(entry => entry.id === tab),key:JSON.stringify([tab, parent]),childSelector:':scope > .files'}}>
+    <div class="drive-toolbar">
+      <nav class="segments tab-track" use:tabIndicator aria-label="Drive views">
+        {#each tabs as entry (entry.id)}
+          <button class:active={tab === entry.id} aria-current={tab === entry.id ? 'page' : undefined} onclick={() => navigate(null, entry.id)}>
+            {#if entry.id === 'mine'}<HardDrive size={18} />{:else if entry.id === 'shared'}<Share2 size={18} />{:else if entry.id === 'recent'}<History size={18} />{:else if entry.id === 'starred'}<Star size={18} />{:else}<Trash2 size={18} />{/if}
+            {entry.label}
+          </button>
+        {/each}
+      </nav>
+      <select class="compact-drive-view" aria-label="Drive view" value={tab} onchange={event => {
+        const selectedTab = tabs.find(entry => entry.id === event.currentTarget.value);
+        if (selectedTab) navigate(null, selectedTab.id);
+      }}>
+        {#each tabs as entry (entry.id)}<option value={entry.id}>{entry.label}</option>{/each}
+      </select>
+      <div class="drive-search"><FileSearchField bind:value={query} label="Search EMX Drive" submitLabel="Search Drive" placeholder="Search files and folders"
+        onSearch={() => { closePreview(); offset = 0; void load(); }}/></div>
+    </div>
   {#if notice}<div class="message" role="status">{notice}<button aria-label="Dismiss notice" onclick={() => notice = ''}><X size={15} /></button></div>{/if}
   {#if error}<div class="message error" role="alert">{error}<button onclick={() => void load()}>Retry</button></div>{/if}
   {#if preparing}<p role="status">Preparing folder structure… Files already queued will continue uploading.</p>{/if}
-  <div class="selection-toolbar" aria-label="File selection actions">
-    <label><input type="checkbox" aria-label="Select all files on this page" checked={allChosen} indeterminate={chosenItems.length>0&&!allChosen} onchange={selectAll} /><span>{chosenItems.length ? `${chosenItems.length} selected` : 'Select files'}</span></label>
-    {#if chosenItems.length}
-      <button title="Copy (Ctrl/Cmd+C)" disabled={tab==='trash'} onclick={()=>stage(chosenItems,'copy')}><Copy size={16}/>Copy</button>
-      <button title="Cut (Ctrl/Cmd+X)" disabled={tab==='trash'||chosenItems.some(i=>i.permission!=='owner')} onclick={()=>stage(chosenItems,'move')}><Scissors size={16}/>Cut</button>
-      <button disabled={tab==='trash'||busy||chosenItems.some(i=>i.permission!=='owner')} onclick={()=>moving=chosenItems}><FolderInput size={16}/>Move</button>
-      <button class="danger" disabled={tab==='trash'||busy||chosenItems.some(i=>i.permission!=='owner')} onclick={()=>void trashSelection(chosenItems)}><Trash2 size={16}/>Trash</button>
-      <button aria-label="Clear selection" onclick={()=>chosen=new Set()}><X size={16}/></button>
+  <div class="drive-list-toolbar">
+    <div class="listing-context">
+      {#if page?.items.length}
+        <input class="row-check" type="checkbox" bind:this={selectAllInput} aria-label="Select all files on this page" title="Select all files on this page" checked={allChosen} indeterminate={chosenItems.length > 0 && !allChosen} disabled={loading} onchange={selectAll}/>
+      {/if}
+      {#if parent}
+        <nav class="breadcrumbs" aria-label="Drive folder path">
+          <button type="button" onclick={() => navigate(null)}>{tabs.find(entry => entry.id === tab)?.label}</button>
+          {#each page?.breadcrumbs || [] as crumb (crumb.uid)}
+            <ChevronRight size={13} aria-hidden="true"/><button type="button" onclick={() => navigate(crumb.uid)}>{crumb.name}</button>
+          {/each}
+        </nav>
+      {/if}
+      <span class="listing-count" aria-live="polite">
+        {#if chosenItems.length}{chosenItems.length.toLocaleString()} selected
+        {:else if page}{page.total.toLocaleString()} {page.total === 1 ? 'item' : 'items'}{/if}
+      </span>
+    </div>
+    {#if chosenItems.length || (uploads.clipboard && canUpload)}
+      <div class="selection-actions" role="group" aria-label="File selection actions">
+        {#if chosenItems.length}
+          <button type="button" aria-label="Copy" title="Copy (Ctrl/Cmd+C)" disabled={tab === 'trash'} onclick={() => stage(chosenItems, 'copy')}><Copy size={16} aria-hidden="true"/></button>
+          <button type="button" aria-label="Cut" title="Cut (Ctrl/Cmd+X)" disabled={tab === 'trash' || chosenItems.some(item => item.permission !== 'owner')} onclick={() => stage(chosenItems, 'move')}><Scissors size={16} aria-hidden="true"/></button>
+        {/if}
+        {#if uploads.clipboard && canUpload}
+          {@const pasteLabel = `Paste ${uploads.clipboard.items.length} to ${uploads.clipboard.action === 'move' ? 'move' : 'copy'}`}
+          <button type="button" aria-label={pasteLabel} title={`${pasteLabel} (Ctrl/Cmd+V)`} disabled={busy} onclick={() => void paste()}><ClipboardPaste size={16} aria-hidden="true"/></button>
+        {/if}
+        {#if chosenItems.length}
+          <button type="button" aria-label="Move" title="Move to folder" disabled={tab === 'trash' || busy || chosenItems.some(item => item.permission !== 'owner')} onclick={() => moving = chosenItems}><FolderInput size={16} aria-hidden="true"/></button>
+          <button type="button" class="danger" aria-label="Trash" title="Move to trash" disabled={tab === 'trash' || busy || chosenItems.some(item => item.permission !== 'owner')} onclick={() => void trashSelection(chosenItems)}><Trash2 size={16} aria-hidden="true"/></button>
+          <button type="button" aria-label="Clear selection" title="Clear selection" onclick={() => { chosen = new Set(); anchor = null; selectAllInput?.focus(); }}><X size={16} aria-hidden="true"/></button>
+        {/if}
+      </div>
     {/if}
-    {#if uploads.clipboard && canUpload}<button disabled={busy} title="Paste (Ctrl/Cmd+V)" onclick={()=>void paste()}><ClipboardPaste size={16}/>Paste {uploads.clipboard.items.length} {uploads.clipboard.action==='move'?'to move':'to copy'}</button>{/if}
+    <div class="view-actions">
+      {#if page?.total}
+        <select class="drive-sort" title="Sort Drive files" aria-label="Sort Drive files" bind:value={sort} onchange={() => pageTo(0)}>
+          <optgroup label="Last modified">
+            <option value="modified_desc">Newest</option>
+            <option value="modified_asc">Oldest</option>
+          </optgroup>
+          <optgroup label="File name">
+            <option value="name_asc">A–Z</option>
+            <option value="name_desc">Z–A</option>
+          </optgroup>
+        </select>
+      {/if}
+      <button type="button" title="Refresh Drive" aria-label="Refresh Drive" disabled={loading} onclick={() => void load()}><RefreshCw size={16}/></button>
+      <button type="button" title={grid ? 'Switch to list' : 'Switch to grid'} aria-label={grid ? 'Switch to list' : 'Switch to grid'} onclick={() => grid = !grid}>{#if grid}<List size={16}/>{:else}<LayoutGrid size={16}/>{/if}</button>
+      {#if tab === 'trash' && page?.items.length}<button type="button" class="danger" aria-label="Empty trash" title="Empty trash" disabled={busy} onclick={() => void purge()}><Trash2 size={16} aria-hidden="true"/></button>{/if}
+    </div>
   </div>
-  <div class="listing-summary"><span aria-live="polite">{page?.total.toLocaleString()||0} {page?.total===1?'item':'items'}{chosenItems.length?` · ${chosenItems.length} selected on this page`:''}</span><label>Sort<select aria-label="Sort Drive files" bind:value={sort} onchange={()=>pageTo(0)}><option value="modified_desc">Modified · newest</option><option value="modified_asc">Modified · oldest</option><option value="name_asc">Name · A–Z</option><option value="name_desc">Name · Z–A</option></select></label></div>
-  <div class="files" class:grid bind:this={fileArea} role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Drive files" aria-busy={loading} onpointerdown={startSelection} oncontextmenu={(event)=>context(event)}>
-    {#if !grid}<div class="file-head" aria-hidden="true"><span></span><span>Name</span><span class="modified">Modified</span><span class="size">Size</span><span>Actions</span></div>{/if}
+  <div class="files" class:grid={grid && !!page?.items.length} bind:this={fileArea} role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Drive files" aria-busy={loading} onpointerdown={startSelection} oncontextmenu={(event)=>context(event)}>
+    {#if !grid && page?.items.length}<div class="file-head" aria-hidden="true"><span></span><span>Name</span><span class="modified">Modified</span><span class="size">Size</span><span>Actions</span></div>{/if}
     {#each page?.items || [] as item (item.uid)}
       <div class="file-row" class:located={locateItem && item.uid === itemUid} class:chosen={chosen.has(item.uid)} class:cut={uploads.clipboard?.action==='move'&&uploads.clipboard.items.some(i=>i.uid===item.uid)} role="option" aria-selected={chosen.has(item.uid)} tabindex="0" data-drive-uid={item.uid} onclick={(event)=>{if(!(event.target as Element).closest('.file-actions,input'))choose(item,event);}} ondblclick={(event)=>{if(!(event.target as Element).closest('.file-actions,input'))open(item);}} oncontextmenu={(event)=>context(event,item)} onkeydown={(event)=>{if(event.target!==event.currentTarget)return;if(event.key==='Enter'){event.preventDefault();open(item);}else if(event.key===' '){event.preventDefault();choose(item,event,true);}}} ondrop={(event)=>{if(item.kind==='folder'&&item.permission==='owner')void drop(event,item.uid);}}><input class="row-check" type="checkbox" aria-label={`Select ${item.name}`} checked={chosen.has(item.uid)} onclick={(event)=>{event.stopPropagation();choose(item,event,true);}} /><button class="file-name" title="Click to select; double-click to open" onclick={(event)=>{if(event.detail===0)open(item);}}><DriveFileIcon {item} large={grid && item.kind === 'file'} /><span><strong>{item.name}</strong><small>{item.kind === 'folder' ? 'Folder' : item.mime_type || 'File'}{item.permission !== 'owner' ? ` · ${item.permission}` : ''}</small></span></button><time class="modified" datetime={new Date(item.updated_at).toISOString()}>{date(item.updated_at)}</time><span class="size">{item.kind === 'folder' ? '—' : driveSize(item.size)}</span>
         <div class="file-actions">{#if tab === 'trash'}<button aria-label={`Restore ${item.name}`} title="Restore" disabled={busy} onclick={() => void action(() => driveChange(item, 'restore'))}><RotateCcw size={16} /></button><button class="danger" aria-label={`Delete permanently ${item.name}`} title="Delete permanently" disabled={busy} onclick={() => void purge(item)}><Trash2 size={16} /></button>
@@ -269,11 +334,23 @@
         {#if item.kind === 'file'}{#if canOpenOffice(item)}<button aria-label={`${canEditOffice(item)?'Edit':'Open'} ${item.name} in EMX Office`} title={canEditOffice(item)?'Edit in EMX Office':'Open in EMX Office'} onclick={()=>launchOffice(item)}><Pencil size={16}/></button>{/if}<button aria-label={`Download ${item.name}`} title="Download" onclick={() => void action(() => driveDownload(item))}><Download size={16} /></button>{/if}
         <button aria-label={`More actions for ${item.name}`} title="More actions" disabled={busy} onclick={(event)=>context(event,item,true)}><MoreHorizontal size={18}/></button>{/if}</div>
       </div>
-    {:else}<div class="empty"><HardDrive size={36} /><h2>{loading ? 'Loading Drive…' : tab === 'trash' ? 'Trash is empty' : 'No files here yet'}</h2><p>{tab === 'trash' ? 'Trashed files stay in your quota until permanently removed.' : tab === 'shared' ? 'Files shared with your EMX account will appear here.' : 'Upload files or a folder to get started. You can also attach Drive files to records and conversations.'}</p>{#if canUpload}<button onclick={() => fileInput.click()}><Upload size={17} />Upload files</button>{/if}</div>{/each}
-    <div class="selection-space" aria-hidden="true"></div>
+    {:else}
+      {#if loading}<div class="empty" role="status"><span class="loader" aria-hidden="true"></span>Loading Drive…</div>
+      {:else}
+        <div class="empty">
+          <HardDrive size={26} aria-hidden="true"/>
+          <h2>{query.trim() ? 'No matching files' : tab === 'trash' ? 'Trash is empty' : 'No files here yet'}</h2>
+          {#if query.trim()}<p>Try a different file or folder name.</p>
+          {:else if canUpload}<p>Upload files or a folder to get started.</p>{/if}
+        </div>
+      {/if}
+    {/each}
+    {#if page?.items.length}<div class="selection-space" aria-hidden="true"></div>{/if}
   </div>
   {#if dropping}<div class="drop-overlay" role="status"><Upload size={32}/><strong>Drop to upload to {page?.breadcrumbs.at(-1)?.name || 'My Drive'}</strong><span>Files and folder structure are kept</span></div>{/if}
-  <footer class="drive-page-footer"><DrivePagination total={page?.total||0} {offset} limit={pageSize} {loading} onPage={pageTo} onLimit={(value)=>{pageSize=value;pageTo(0);}}/></footer>
+  {#if page?.total}
+    <footer class="drive-page-footer"><DrivePagination total={page.total} {offset} limit={pageSize} {loading} onPage={pageTo} onLimit={(value)=>{pageSize=value;pageTo(0);}}/></footer>
+  {/if}
     <section class="storage-summary" aria-label="Drive storage"><div><HardDrive size={17} /><strong>Storage</strong></div>{#if page}<progress aria-label="Storage used" value={storagePercent} max="100"></progress><p><strong>{driveSize(page.used_bytes)}</strong> of {driveSize(page.quota_bytes)} used</p><small>{page.quota_assigned ? 'Assigned by your administrator' : 'Default account allowance'}{page.reserved_bytes ? ` · ${driveSize(page.reserved_bytes)} uploading` : ''}</small>{#if page.used_bytes >= page.quota_bytes}<p class="storage-warning">Storage is full. Empty trash or ask your administrator for more space.</p>{/if}<small>Includes versions and trash</small>{:else}<small>Loading storage…</small>{/if}</section>
   </div>
 </section>
@@ -349,9 +426,9 @@
 {/if}
 
 <style>
-  .drive { position: relative; width: min(100%, var(--content-max)); min-width: 0; margin-inline: auto; padding: var(--page-inset) var(--shell-gutter) 2rem; }
+  .drive { container: drive / inline-size; position: relative; width: var(--workspace-content-width); min-width: 0; margin-inline: auto; padding: var(--page-inset) 0 2rem; }
   .drive-content { min-width: 0; }
-  .storage-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .85rem; margin-top: 1rem; padding: .7rem .85rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-2); }
+  .storage-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .75rem; margin-top: .7rem; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface-2); }
   .storage-summary > div { display: flex; align-items: center; gap: .42rem; font-size: .85rem; }
   .storage-summary progress { width: 7rem; height: .4rem; margin: 0; }
   .storage-summary p, .storage-summary small { margin: 0; font-size: .8rem; }
@@ -359,15 +436,34 @@
   .drive .file-row { border-radius: 0; background: transparent; }
   .drive .grid .file-name { flex-direction: column; align-items: stretch; gap: .7rem; width: 100%; } .drive .grid .modified { margin-left: 0; }
   h1 { margin: 0; font-size: var(--page-title); letter-spacing: -.035em; } h2 { margin: 0; font-size: 1.15rem; } h3 { margin: 1.2rem 0 .6rem; font-size: .95rem; } p { color: var(--muted); margin: .3rem 0; font-size: .9rem; }
-  .drive-heading, .top-actions, .drive-toolbar, .drive-location, .view-actions, .breadcrumbs { display: flex; align-items: center; gap: .6rem; } .drive-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.4rem; } .top-actions { flex-wrap: wrap; }
+  .drive-heading, .top-actions, .drive-toolbar { display: flex; align-items: center; gap: .6rem; }
+  .drive-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: .85rem; }
+  .top-actions { flex-wrap: wrap; }
+  .drive-title { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+  .drive-title > span { display: grid; place-items: center; flex: none; width: 2.55rem; height: 2.55rem; border-radius: var(--control-radius); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+  .drive-title h1 { overflow-wrap: anywhere; }
   button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--surface); color: var(--text); font: inherit; font-size: .85rem; cursor: pointer; min-height: 2.2rem; } button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-strong); } button:disabled { opacity: .45; cursor: default; } button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--collab-selected-border); outline-offset: 2px; } button.emphasis { color: var(--on-primary); background: var(--primary); border-color: var(--primary); } button.emphasis:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 87%, var(--text)); } button.danger { color: var(--danger); } button.starred { color: var(--warning); } .hidden { display: none; }
   .segments button { min-height: 2.05rem; border-color: transparent; background: transparent; }
   .segments button.active { border-color: var(--line); background: var(--surface); font-weight: 650; }
-  .drive-toolbar { justify-content: space-between; flex-wrap: wrap; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
+  .drive-toolbar { justify-content: space-between; flex-wrap: wrap; padding: .6rem; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--workspace-shadow); }
   .drive-toolbar > nav { flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .drive-toolbar > nav button { justify-content: center; }
   .drive-search { width: min(23rem, 100%); min-width: 0; }
-  input, select { font: inherit; font-size: .9rem; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .4rem; padding: .5rem .6rem; min-width: 0; } input { width: 100%; } .drive-location { justify-content: space-between; padding: .8rem 0; } .breadcrumbs { flex-wrap: wrap; min-width: 0; } .breadcrumbs button { border: 0; background: transparent; padding: .2rem .4rem; text-align: left; overflow-wrap: anywhere; } .view-actions { flex-shrink: 0; }
+  .compact-drive-view { display: none; }
+  input, select { font: inherit; font-size: .9rem; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .4rem; padding: .5rem .6rem; min-width: 0; } input { width: 100%; }
+  .drive-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .65rem; padding-block: .45rem .35rem; }
+  .listing-context, .selection-actions, .view-actions, .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: .3rem; }
+  .listing-context { flex: 1 1 auto; gap: .55rem; }
+  .listing-context .row-check { flex: none; margin-inline-start: .22rem; }
+  .listing-count { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .listing-count:empty { display: none; }
+  .breadcrumbs button { min-height: 2rem; min-width: 0; border: 0; background: transparent; padding: .18rem .26rem; font-size: .82rem; text-align: start; overflow-wrap: anywhere; }
+  .view-actions { flex-wrap: nowrap; margin-inline-start: auto; }
+  .view-actions button { flex: none; }
+  .selection-actions button, .view-actions button { min-height: 36px; min-width: 36px; padding: .25rem .38rem; }
+  .selection-actions button { color: var(--primary-text); }
+  .selection-actions button.danger { color: var(--danger); }
+  .drive-sort { width: auto; max-width: 100%; min-height: 36px; padding-block: .28rem; font-size: .8rem; }
   .files { border: 1px solid var(--line); border-radius: .6rem; overflow: auto; background: var(--surface); max-height:clamp(18rem,calc(100dvh - 22rem),48rem); overscroll-behavior:contain; user-select:none; } .files:focus-visible { outline:2px solid var(--collab-selected-border); outline-offset:2px; }
   .file-head, .file-row { display: grid; grid-template-columns: 1.25rem minmax(0,1fr) 12rem 5rem 7.5rem; align-items: center; gap: .8rem; padding: .7rem 1rem; } .file-head { font-size: .75rem; color: var(--muted); background: var(--surface-2); font-weight: 600; } .file-head span:last-child { text-align:right; } .file-row + .file-row { border-top: 1px solid var(--line); } .drive .file-row:hover { background: var(--surface-2); } .drive .file-row.chosen { background:var(--collab-selected); box-shadow:inset 3px 0 var(--collab-selected-border); } .file-row.cut .file-name { opacity:.55; } .row-check { width:1rem; height:1rem; padding:0; margin:0; accent-color:var(--collab-icon); cursor:pointer; }
   .drive .file-row.located.chosen { box-shadow: none; background: var(--surface); }
@@ -375,17 +471,42 @@
   .file-row.located.chosen .file-name strong { color: var(--primary-text); text-decoration: underline; text-underline-offset: .2em; }
   .file-name { justify-content: flex-start; text-align: left; border: 0; background: transparent; padding: 0; min-width: 0; } .file-name span { min-width: 0; } .file-name strong { display: block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight: 600; } small { display: block; color: var(--muted); font-size: .75rem; line-height: 1.5; } .modified, .size { color: var(--muted); font-size: .8rem; } .file-actions { display: flex; gap: .2rem; flex-wrap: nowrap; justify-content: flex-end; } .file-actions button { padding: .4rem; width:2.2rem; border-color: transparent; background: transparent; }
   .files.grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(17rem,100%),1fr)); gap: .75rem; padding: .75rem; background: transparent; border: 0; align-content:start; } .grid .file-row { display: flex; flex-direction: column; align-items: stretch; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); gap: .6rem; padding: .9rem; } .grid .file-name { align-items: flex-start; } .grid .modified { margin-left: 3rem; } .grid .size { display: none; } .grid .file-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: .5rem; margin-top: auto; }
-  .selection-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; min-height:2.6rem; } .selection-toolbar label { display:flex; align-items:center; gap:.6rem; font-size:.8rem; margin-right:auto; } .selection-toolbar input { width:1rem; height:1rem; accent-color:var(--collab-icon); } .selection-toolbar button { font-size:.78rem; min-height:2rem; padding:.35rem .5rem; }
   .selection-marquee { position:fixed; pointer-events:none; z-index:90; border:1px solid var(--collab-selected-border); background:color-mix(in srgb,var(--collab-selected-border) 15%,transparent); }
   .selection-space { height:1.5rem; grid-column:1/-1; }
   .drop-overlay { position:absolute; inset:.5rem; border:2px dashed var(--collab-selected-border); border-radius:1rem; background:color-mix(in srgb,var(--collab-bg) 92%,transparent); pointer-events:none; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1rem; color:var(--collab-text); text-align:center; }
   .drive-menu { position:fixed; z-index:120; visibility:hidden; overflow:auto; padding:.35rem; min-width:15rem; border:1px solid var(--line); border-radius:.65rem; background:var(--surface); color:var(--text); box-shadow:0 .5rem 2rem #0003; } .drive-menu button { width:100%; justify-content:flex-start; border:0; background:transparent; text-align:left; gap:.65rem; font-size:.8rem; } .drive-menu kbd { margin-left:auto; padding-left:1rem; font:inherit; color:var(--muted); font-size:.65rem; } .drive-menu hr { border:0; border-top:1px solid var(--line); margin:.3rem; } .menu-caption { max-width:22rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:.5rem .65rem; font-size:.75rem; color:var(--muted); }
-  .empty { grid-column: 1 / -1; text-align: center; padding: 2rem 1rem; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: .7rem; } .empty p { max-width: 32rem; }
+  .empty { grid-column: 1 / -1; text-align: center; padding: clamp(1rem, 4vh, 1.7rem) 1rem; color: var(--muted); display: grid; justify-items: center; gap: .35rem; }
+  .empty h2 { color: var(--text); font-size: 1rem; }
+  .empty p { max-width: 32rem; margin: 0; }
   .message { display: flex; align-items: center; justify-content: space-between; gap: .6rem; background: var(--surface-2); border: 1px solid var(--line); padding: .7rem; border-radius: .4rem; margin: .5rem 0; font-size: .85rem; } .message.error, .dialog-error { color: var(--danger); } progress { width: 100%; height: .3rem; accent-color: var(--collab-icon); }
   .drive-modal-backdrop { position: fixed; inset: 0; background: #0008; z-index: 110; display: grid; place-items: center; padding: 1rem; } .drive-modal { width: min(40rem,100%); max-height: 90dvh; display:flex; flex-direction:column; overflow:hidden; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: .8rem; box-shadow: 0 1rem 4rem #0004; } .drive-modal header, .drive-modal footer { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1rem; border-bottom: 1px solid var(--line); flex-shrink:0; } .drive-modal footer { justify-content: flex-end; padding: 1rem 0 0; border: 0; } .drive-modal header>div {min-width:0;} .drive-modal header p {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} .drive-modal header button {flex-shrink:0;} .name-form, .dialog-body { padding: 0 1rem 1rem; overflow:auto;min-height:0;overscroll-behavior:contain; } .name-form { padding-top: 1rem; } .drive-modal label { display: grid; gap: .4rem; margin: .6rem 0; font-size: .85rem; font-weight: 500; } .hint { font-size: .8rem; line-height: 1.6; } .dialog-error { padding: .7rem 1rem; } .person, .version { display: flex; align-items: center; gap: .5rem; padding: .7rem 0; border-bottom: 1px solid var(--line); } .person > span, .version > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .person button {flex-shrink:0;} .version strong { font-size: .85rem; } .link-create { display: flex; gap: .5rem; margin-top: .8rem; flex-wrap:wrap; } .link-create select {width:auto;max-width:100%;} .role { max-width: 11rem; } .activity { padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: .8rem; }
   .access-row {display:grid;grid-template-columns:minmax(0,1fr) 8rem 2.25rem;gap:.65rem;align-items:center;padding:.85rem 0;border-bottom:1px solid var(--line);} .access-row select {width:100%;min-width:0;} .access-row button {padding:.4rem;} .access-identity {min-width:0;} .access-identity strong {display:flex;align-items:center;gap:.4rem;overflow-wrap:break-word;font-size:.85rem;} .access-identity strong :global(svg) {flex-shrink:0;} .access-identity small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} .owner-row,.inherited-row {display:flex;align-items:center;gap:.75rem;padding:.8rem 0;border-bottom:1px solid var(--line);font-size:.85rem;} .owner-row>span:first-of-type,.inherited-row>span:first-child {flex:1;min-width:0;overflow-wrap:break-word;} .owner-row>span:last-child,.inherited-row>span:last-child {flex-shrink:0;color:var(--muted);} .owner-row> :global(svg) {color:var(--collab-icon);flex-shrink:0;} .sharing-empty {padding:.6rem 0;font-size:.8rem;} .share-targets,.sharing-search {display:flex;align-items:center;gap:.5rem;} .sharing-search {margin-top:.7rem;} .sharing-search input {flex:1;min-width:0;} .sharing-search button {flex-shrink:0;} .share-result {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.75rem 0;border-bottom:1px solid var(--line);} .share-result button {flex-shrink:0;}
-  .listing-summary {display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;padding:.2rem 0 .35rem;font-size:.78rem;color:var(--muted);} .listing-summary label {display:flex;align-items:center;gap:.4rem;} .listing-summary select {width:auto;font-size:.78rem;padding:.35rem .4rem;} .file-head {position:sticky;top:0;z-index:2;} .drive-page-footer {border-top:1px solid var(--line);margin-top:.5rem;}
+  .file-head { position: sticky; top: 0; z-index: 2; }
+  .drive-page-footer { border-top: 1px solid var(--line); margin-top: .5rem; }
   .history-tabs { display:flex; gap:.4rem; padding:.75rem 1rem; border-bottom:1px solid var(--line); } .history-tabs span { font-size:.7rem; padding:.1rem .4rem; border-radius:1rem; background:var(--surface-2); } .history-body { padding-top:.5rem; } .history-intro { display:flex; align-items:center; gap:1rem; margin-bottom:1rem; } .history-intro>div { flex:1; } .history-intro h3 { margin:.5rem 0; } .history-intro button { flex-shrink:0; } .version { padding:1rem .6rem; gap:.7rem; border:1px solid var(--line); border-radius:.6rem; margin:.6rem 0; } .version.current { background:var(--surface-2); } .version-icon { color:var(--muted); } .version-actions { display:flex; flex-wrap:wrap; gap:.3rem; } .version-actions button { font-size:.75rem; min-height:2rem; } .activity-list { padding:0; list-style:none; } .activity { display:flex; gap:.8rem; padding:1rem 0; } .activity p { margin:.3rem 0; font-size:.85rem; color:var(--text); } .activity time { color:var(--muted); font-size:.75rem; } .activity-dot { width:.5rem; height:.5rem; border-radius:50%; margin-top:.35rem; flex-shrink:0; background:var(--collab-icon); } .history-empty { text-align:center; padding:2rem 1rem; color:var(--muted); }
   @media(max-width:1200px) { .file-head, .file-row { grid-template-columns:1.25rem minmax(0,1fr) 5rem 7.5rem; } .modified { display: none; } }
-  @media(max-width:760px) { .drive-heading { gap: 1rem; } .top-actions { width: 100%; } .top-actions button { flex: 1; font-size: .75rem; padding: .5rem .3rem; } .drive-search { width: 100%; } nav { width: 100%; } nav button { font-size: .75rem; flex: 1 1 auto; } .file-head { display: none; } .file-row { grid-template-columns:1rem minmax(0,1fr) 2.2rem; gap:.5rem; padding:.75rem .5rem; } .size { display:none; } .file-actions button:not(:last-child) { display:none; } .file-actions { padding:0; } .grid .file-actions button { display:inline-flex; } .file-name strong { font-size:.8rem; } .file-name small { font-size:.68rem; } .drive-modal-backdrop { padding: .5rem; } .person, .version, .history-intro { flex-wrap:wrap; } .version-actions { width:100%; } .drive-location { align-items: flex-start; } .selection-toolbar { margin-bottom:.5rem; } .access-row {grid-template-columns:minmax(0,1fr) 6.2rem 2.1rem;gap:.4rem;} .access-row select {font-size:.78rem;padding:.4rem .3rem;} .files {max-height:55dvh;} }
+  @media(max-width:760px) { .drive-heading { gap: .7rem; } .top-actions { width: 100%; } .top-actions button { flex: 1; font-size: .75rem; padding: .5rem .3rem; } .drive-search { width: 100%; } .drive-toolbar > nav { width: 100%; } .drive-toolbar > nav button { font-size: .75rem; flex: 1 1 auto; } .file-head { display: none; } .file-row { grid-template-columns:1rem minmax(0,1fr) 2.2rem; gap:.5rem; padding:.75rem .5rem; } .size { display:none; } .file-actions button:not(:last-child) { display:none; } .file-actions { padding:0; } .grid .file-actions button { display:inline-flex; } .file-name strong { font-size:.8rem; } .file-name small { font-size:.68rem; } .drive-modal-backdrop { padding: .5rem; } .person, .version, .history-intro { flex-wrap:wrap; } .version-actions { width:100%; } .access-row {grid-template-columns:minmax(0,1fr) 6.2rem 2.1rem;gap:.4rem;} .access-row select {font-size:.78rem;padding:.4rem .3rem;} .files {max-height:55dvh;} }
+  @container drive (max-width: 24rem) {
+    .drive-toolbar > nav { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(5.4rem, 100%), 1fr)); }
+    .drive-toolbar > nav button { min-width: 0; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+    .drive-toolbar > nav button :global(svg) { flex: none; }
+    .drive-search { width: 100%; }
+    .drive-title > span { width: min(2.55rem, 44px); height: min(2.55rem, 44px); }
+    .view-actions { gap: .3rem; }
+    .view-actions button { min-width: 36px; min-height: 36px; padding: .23rem; }
+    .file-row { grid-template-columns: 1rem minmax(0, 1fr) 2rem; }
+  }
+  @container drive (max-width: 13rem) {
+    .drive-toolbar > nav { display: none; }
+    .compact-drive-view { display: block; width: 100%; }
+    .view-actions:has(.drive-sort) { flex: 1 1 100%; }
+    .drive-sort { flex: 1 1 auto; --mx-select-inset: .4rem; }
+    .file-row { grid-template-columns: 24px minmax(0, 1fr) 36px; gap: 8px; padding: .48rem .35rem; }
+    .row-check { width: min(1rem, 22px); height: min(1rem, 22px); }
+    .file-name { gap: 8px; }
+    .file-name :global(.drive-file-icon:not(.large)) { flex: 0 0 32px; width: 32px; height: 32px; }
+    .file-name strong, .file-name small { white-space: normal; overflow-wrap: anywhere; }
+    .file-actions button { width: 36px; min-height: 36px; padding: .2rem; }
+    .drive-page-footer :global(.page-controls) { flex-wrap: wrap; min-width: 0; }
+  }
 </style>

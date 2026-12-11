@@ -4,9 +4,21 @@
   import { actionRate, exportReport, loadDashboardConfig, loadModules, loadPresence, userPerformance } from '../api/workspace';
   import { tabIndicator, tabPanel } from '../util/tabIndicator';
   import ChartNoAxesCombined from '@lucide/svelte/icons/chart-no-axes-combined';
+  import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+  import Blocks from '@lucide/svelte/icons/blocks';
+  import Download from '@lucide/svelte/icons/download';
+  import Inbox from '@lucide/svelte/icons/inbox';
+  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import UsersRound from '@lucide/svelte/icons/users-round';
+  import { orderedModules } from '../util/moduleNavigation';
+  import ModuleIcon from './ModuleIcon.svelte';
   import ReportChart from './ReportChart.svelte';
 
-  let { isAdmin, revision = 0, dashboardLabel = 'Dashboard', recordSingular = 'Record', recordPlural = 'Records', showInbox=false, inbox, inboxCount=0 }: { isAdmin: boolean; revision?: number; dashboardLabel?: string; recordSingular?: string; recordPlural?: string; showInbox?:boolean; inbox?:Snippet; inboxCount?:number } = $props();
+  let { isAdmin, revision = 0, dashboardLabel = 'Dashboard', recordPlural = 'Records', showInbox = false, inbox, inboxCount = 0, onBrowseModules }: {
+    isAdmin: boolean; revision?: number; dashboardLabel?: string; recordPlural?: string;
+    showInbox?: boolean; inbox?: Snippet; inboxCount?: number; onBrowseModules: () => void;
+  } = $props();
   let widgets = $state<DashboardWidget[]>([]);
   let modules = $state<ModuleDefinition[]>([]); let exportModuleUid = $state('mx-default-records');
   let widgetRows = $state<Record<string, ActionRateRow[]>>({});
@@ -23,9 +35,7 @@
   let exportError = $state('');
   let refreshId = 0;
   const hasReports = $derived(widgets.length > 0 || showPerformance);
-  const allRows = $derived(widgets.flatMap((widget) => widgetRows[widget.uid] || []));
-  const reportTotal = $derived(allRows.reduce((sum, row) => sum + row.total, 0));
-  const reportAnswered = $derived(widgets.reduce((sum, widget) => sum + totalAnswer(widget, widgetRows[widget.uid] || []), 0));
+  const moduleShortcuts = $derived(orderedModules(modules).slice(0, 5));
 
   onMount(() => { setPeriodDates(); void refresh(); });
   onDestroy(() => { refreshId++; });
@@ -129,12 +139,31 @@
       {#if showReportActions}<button class="button primary" onclick={refresh}>Apply range</button>{/if}
     {/if}
     {#if period !== '30d'}<button class="button" onclick={() => { period = '30d'; void changePeriod(); }}>Reset</button>{/if}
-    {#if showReportActions}<button class="button" onclick={refresh} disabled={loading}>Refresh data</button>{/if}
+    {#if showReportActions}
+      <button class="button icon-only report-tool" type="button" title="Refresh data" aria-label="Refresh data" onclick={refresh} disabled={loading}><RefreshCw size={16} aria-hidden="true"/></button>
+    {/if}
   </div>
 {/snippet}
 
 <section class="workspace-page dashboard-page" aria-labelledby="dashboard-title">
-  <header class="dashboard-hero"><h1 id="dashboard-title">{dashboardLabel}</h1></header>
+  <header class="dashboard-hero">
+    <div class="dashboard-title"><span class="dashboard-mark"><LayoutDashboard size={22} aria-hidden="true"/></span><h1 id="dashboard-title">{dashboardLabel}</h1></div>
+    {#if !showInbox}
+      <div class="dashboard-totals">
+        <button type="button" class="dashboard-total" aria-label="Browse modules" onclick={onBrowseModules}>
+          <Blocks size={18} aria-hidden="true"/><span><small>Available modules</small><strong>{moduleListResolved ? modules.length.toLocaleString() : '—'}</strong></span><ArrowUpRight size={15} class="total-arrow" aria-hidden="true"/>
+        </button>
+        {#if inbox}
+          <a class="dashboard-total" href="#dashboard?inbox=1">
+            <Inbox size={18} aria-hidden="true"/><span><small>Unread in my inbox</small><strong>{inboxCount.toLocaleString()}</strong></span><ArrowUpRight size={15} class="total-arrow" aria-hidden="true"/>
+          </a>
+        {/if}
+        <div class="dashboard-total">
+          <UsersRound size={18} aria-hidden="true"/><span><small>Online now</small><strong>{presence?.online.toLocaleString() ?? '—'}</strong></span>
+        </div>
+      </div>
+    {/if}
+  </header>
   {#if inbox}
     <nav class="dashboard-sections section-tabs tab-track" use:tabIndicator aria-label="Dashboard sections">
       <a aria-current={!showInbox?'page':undefined} href="#dashboard">Overview</a>
@@ -152,14 +181,15 @@
     {@render inbox()}
   {:else}
 
-  <div class="dashboard-overview" aria-busy={loading}>
-  {#if hasReports}{@render periodControls(true)}{/if}
+  <div class="dashboard-overview">
+  {#if exportError}<div class="notice error dashboard-alert" role="alert">{exportError}</div>{/if}
+  <section class="dashboard-reports" aria-labelledby="dashboard-reports-title" aria-busy={loading}>
+  <header class="dashboard-reports-heading">
+    <div><h2 id="dashboard-reports-title">Reports</h2>{#if loading && reportsLoaded}<small role="status">Refreshing…</small>{/if}</div>
+    {#if hasReports}{@render periodControls(true)}{/if}
+  </header>
   {#if error}<div class="notice error" role="alert">{error}</div>{/if}
-  {#if loading && reportsLoaded}<p class="muted" role="status">Refreshing dashboard…</p>{/if}
   {#if error && reportsLoaded && !hasReports}<button class="button dashboard-retry" type="button" onclick={refresh}>Retry loading dashboard</button>{/if}
-  {#if exportError}<div class="notice error" role="alert">{exportError}</div>{/if}
-
-  {#if widgets.length && !Object.keys(widgetErrors).length}<div class="report-summary"><div><span>Measures</span><strong>{widgets.length}</strong></div><div><span>Groups across measures</span><strong>{allRows.length}</strong></div><div><span>{recordPlural} across measures</span><strong>{reportTotal.toLocaleString()}</strong></div><div><span>Matches across measures</span><strong>{reportAnswered.toLocaleString()}</strong></div></div>{/if}
 
   {#if loading && !reportsLoaded}
     <div class="panel loading-card" role="status"><div class="loader"></div><span>Loading dashboard…</span></div>
@@ -180,8 +210,13 @@
       {@const measured = total(rows, 'total')}
       {@const answered = totalAnswer(widget, rows)}
       <article class:metric-card={widget.display_mode === 'metric'} class:wide-report={['table','line'].includes(widget.display_mode)} class="panel report-card">
-        <header><div><h2>{widget.title}</h2>{#if !widgetErrors[widget.uid]}<p class="muted report-subtitle">{answered.toLocaleString()} {resultLabel(widget)} out of {measured.toLocaleString()} measured · {measured ? (answered / measured * 100).toFixed(1) : '0.0'}%</p>{/if}</div><button class="button small" disabled={!!widgetErrors[widget.uid]} onclick={() => void downloadReport('action_rate', widget)}>Export CSV</button></header>
-        {#if widget.definition}<p class="definition top-definition">{widget.definition}</p>{/if}
+        <header>
+          <div><h3>{widget.title}</h3>{#if widget.definition}<p class="report-description">{widget.definition}</p>{/if}</div>
+          <button class="button icon-only report-tool" type="button" aria-label="Export CSV" title="Export CSV" disabled={!!widgetErrors[widget.uid]} onclick={() => void downloadReport('action_rate', widget)}><Download size={16} aria-hidden="true"/></button>
+        </header>
+        {#if !widgetErrors[widget.uid] && widget.display_mode !== 'metric'}
+          <div class="report-coverage"><strong>{answered.toLocaleString()} of {measured.toLocaleString()}</strong><span>{resultLabel(widget)}</span></div>
+        {/if}
         {#if widgetErrors[widget.uid]}<p class="notice error" role="alert">{widgetErrors[widget.uid]}</p>
         {:else if widget.display_mode === 'metric'}
           <div class="metric-layout"><div><strong class="metric-value">{metricValue(widget, rows).toLocaleString()}</strong><p class="muted">{recordPlural.toLowerCase()} {resultLabel(widget)}</p></div><div class="metric-rate"><strong>{measured ? (answered / measured * 100).toFixed(1) : '0.0'}%</strong><small>{Math.max(0, measured - answered).toLocaleString()} other {recordPlural.toLowerCase()}</small></div></div>
@@ -196,9 +231,28 @@
     {/each}</div>
   {/if}
 
-  <div class="dashboard-utilities">
-  <section class="panel online-presence-card">
-    <div class="panel-heading"><h2>Online now</h2>{#if presence}<span class="online-presence-count">{presence.online} online</span>{/if}</div>
+  {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {loadedPeriod.toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
+  </section>
+
+  <aside class="dashboard-side" aria-label="Workspace resources">
+  <section class="dashboard-resource">
+    <header class="resource-heading"><h2>Modules</h2><button class="button icon-only report-tool" type="button" aria-label="Browse all modules" title="Browse all modules" onclick={onBrowseModules}><ArrowUpRight size={17} aria-hidden="true"/></button></header>
+    {#if moduleShortcuts.length}
+      <ul class="dashboard-modules">
+        {#each moduleShortcuts as module (module.uid)}
+          <li><a href={`#module/${encodeURIComponent(module.uid)}`}>
+            <span class="dashboard-module-icon" style:--shortcut-color={module.color}><ModuleIcon name={module.icon} size={18}/></span>
+            <span class="dashboard-module-name" title={module.name}>{module.name}</span><ArrowUpRight size={14} aria-hidden="true"/>
+          </a></li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="resource-message">{moduleListError ? 'Could not load modules.' : moduleListResolved ? 'No modules are available yet.' : 'Loading modules…'}</p>
+    {/if}
+  </section>
+
+  <section class="dashboard-resource">
+    <header class="resource-heading"><h2>Online now</h2>{#if presence}<span class="online-presence-count">{presence.online} online</span>{/if}</header>
     {#if presence?.accounts.length}
       <div class="online-presence-list">{#each presence.accounts as account}<article class="online-person"><i aria-hidden="true"></i><div><strong>{account.name}</strong><small>{account.access_name}</small></div></article>{/each}</div>
     {:else}
@@ -206,31 +260,88 @@
     {/if}
   </section>
 
-  <section class="panel section-panel dashboard-exports">
-    <div class="panel-heading">
-      <div><h2>Data exports</h2><p class="muted">{moduleListError ? 'Could not refresh modules for export.' : !moduleListResolved ? 'Loading modules for export…' : modules.length ? 'Download CSV files for the selected module.' : isAdmin ? 'Create a module before exporting records or attachments.' : 'Your account has no modules available for export.'}</p></div>
-      {#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>{/if}
-    </div>
-    {#if isAdmin && !hasReports}{@render periodControls(false)}{/if}
-    <div class="button-row">
-      <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('records')}>Detailed records</button>
-      <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>
-      {#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}
+  <section class="dashboard-resource dashboard-exports">
+    <header class="resource-heading"><h2>Data exports</h2><Download size={17} aria-hidden="true"/></header>
+    <div class="export-content">
+      {#if modules.length}<label>Module<select bind:value={exportModuleUid}>{#each modules as module}<option value={module.uid}>{module.name}</option>{/each}</select></label>
+      {:else}<p class="resource-message">{moduleListError ? 'Could not load modules for export.' : moduleListResolved ? 'No modules are available for export.' : 'Loading modules for export…'}</p>{/if}
+      {#if isAdmin && !hasReports}{@render periodControls(false)}{/if}
+      <div class="button-row">
+        <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('records')}>Detailed records</button>
+        <button class="button" disabled={moduleListError || !modules.length} onclick={() => void downloadReport('attachments')}>Attachments</button>
+        {#if isAdmin}<button class="button" onclick={() => void downloadReport('user_performance')}>User performance</button>{/if}
+      </div>
     </div>
   </section>
-  </div>
-
-  {#if showPerformance}<section class="panel section-panel"><div class="panel-heading"><div><h2>User performance</h2><p class="muted">Audited activity during {loadedPeriod.toLowerCase()}.</p></div></div><div class="table-wrap"><table><thead><tr><th>User</th><th>Created</th><th>Updated</th><th>Uploads</th><th>Deleted</th><th>Downloads</th><th>Successful</th><th>Failed</th><th>Records touched</th><th>Last activity</th></tr></thead><tbody>{#each performance as row}<tr><td><strong>{row.actor_name}</strong><small class="block">{row.actor_email}</small></td><td>{row.records_created}</td><td>{row.records_updated}</td><td>{row.attachments_uploaded}</td><td>{row.records_deleted}</td><td>{row.attachment_downloads}</td><td>{row.successful_actions}</td><td>{row.failed_actions}</td><td>{row.unique_records_touched}</td><td>{time(row.last_activity)}</td></tr>{/each}</tbody></table></div></section>{/if}
+  </aside>
   </div>
   {/if}
   </div>
 </section>
 
 <style>
-  .dashboard-grid {align-items:stretch}
-  .report-card {min-width:0}
-  .report-card > header {gap:.6rem;flex-wrap:wrap}
-  .report-card > header > div {flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+  .dashboard-page { container: dashboard / inline-size; }
+  .dashboard-hero {
+    display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 2fr);
+    align-items: center; gap: 1rem; padding: clamp(.85rem, 2vw, 1.4rem);
+    border-radius: var(--card-radius); color: #f3f7fb;
+    background:
+      repeating-linear-gradient(125deg, transparent 0 26px, #ffffff0b 26px 27px),
+      linear-gradient(112deg, #151f2e, color-mix(in srgb, #162737 80%, var(--primary)));
+    box-shadow: var(--workspace-shadow);
+  }
+  .dashboard-title { display: flex; align-items: center; min-width: 0; gap: .68rem; }
+  .dashboard-title h1 { margin: 0; color: inherit; font-size: var(--page-title); overflow-wrap: anywhere; }
+  .dashboard-mark { display: grid; place-items: center; flex: none; width: 2.65rem; height: 2.65rem; border: 1px solid #ffffff30; border-radius: var(--control-radius); background: #ffffff10; }
+  .dashboard-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.7rem, 100%), 1fr)); gap: .55rem; min-width: 0; }
+  .dashboard-total {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .42rem;
+    min-width: 0; padding: .65rem; border: 1px solid #ffffff2b; border-radius: var(--control-radius);
+    background: #0c172859; color: inherit; text-decoration: none; text-align: start;
+  }
+  .dashboard-total:is(button, a):hover { background: #ffffff18; border-color: #ffffff59; }
+  .dashboard-total :global(svg) { margin-top: .09rem; color: #c6d8ed; }
+  .dashboard-total span { display: grid; gap: .22rem; min-width: 0; }
+  .dashboard-total small { color: #d4dfec; font-size: .75rem; line-height: 1.2; overflow-wrap: anywhere; }
+  .dashboard-total strong { font-size: 1.55rem; line-height: 1.02; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+
+  .dashboard-overview { grid-template-columns: minmax(0, 1fr) minmax(14.5rem, 18.5rem); align-items: start; }
+  .dashboard-alert { grid-column: 1 / -1; }
+  .dashboard-reports { display: grid; gap: .85rem; container: reports / inline-size; }
+  .dashboard-reports-heading { display: flex; align-items: end; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+  .dashboard-reports-heading h2, .resource-heading h2 { margin: 0; color: var(--text); }
+  .dashboard-reports-heading h2 { font-size: 1.22rem; }
+  .dashboard-reports-heading small { display: block; margin-top: .18rem; color: var(--muted); }
+  .dashboard-reports-heading .filter-strip, .export-content .filter-strip { padding: 0; border: 0; }
+  .filter-strip label { min-width: 0; max-width: 100%; }
+  .filter-strip label :is(input,select) { max-width: 100%; }
+  .report-tool { flex: none; min-width: 2.1rem; color: var(--text-2); }
+  .dashboard-grid { align-items: stretch; }
+  .report-card { min-width: 0; box-shadow: var(--workspace-shadow); }
+  .report-card > header { align-items: start; flex-wrap: nowrap; gap: .6rem; }
+  .report-card > header > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .report-card h3 { margin: 0; font-size: 1rem; font-weight: 690; }
+  .report-description { margin: .22rem 0 0; color: var(--muted); font-size: .79rem; line-height: 1.4; }
+  .report-coverage { display: flex; flex-wrap: wrap; align-items: baseline; gap: .12rem .5rem; margin-top: .6rem; color: var(--muted); font-size: .78rem; }
+  .report-coverage strong { color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums; }
+
+  .dashboard-side { display: grid; gap: .85rem; }
+  .dashboard-resource { min-width: 0; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--workspace-shadow); }
+  .resource-heading { min-height: 2.9rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .35rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); }
+  .resource-heading :global(svg) { color: var(--muted); }
+  .resource-heading h2 { font-size: .95rem; }
+  .dashboard-modules { margin: 0; padding: .2rem .35rem .35rem; list-style: none; }
+  .dashboard-modules a { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .58rem; padding: .45rem; border-radius: var(--control-radius); color: var(--text); text-decoration: none; }
+  .dashboard-modules a:hover { background: var(--surface-2); }
+  .dashboard-modules a > :global(svg) { color: var(--muted); }
+  .dashboard-module-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--control-radius); background: color-mix(in srgb, var(--shortcut-color, var(--primary)) 13%, var(--surface)); color: color-mix(in srgb, var(--shortcut-color, var(--primary)) 50%, var(--text)); }
+  .dashboard-module-name { font-size: .83rem; font-weight: 620; line-height: 1.3; overflow-wrap: anywhere; }
+  .resource-message { margin: 0; padding: .75rem .8rem; color: var(--muted); font-size: .83rem; }
+  .online-presence-list, .online-presence-empty { margin: 0; padding: .65rem .75rem; }
+  .export-content { display: grid; gap: .6rem; padding: .75rem; }
+  .export-content label { display: grid; min-width: 0; }
+  .export-content select { min-width: 0; width: 100%; }
+  .export-content .resource-message { padding: 0; }
   .dashboard-sections {
     margin-bottom: 0;
     border-bottom: 1px solid var(--line);
@@ -246,5 +357,21 @@
     font-size: .78em;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
+  }
+  @container dashboard (max-width: 48rem) {
+    .dashboard-overview { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-hero { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container reports (max-width: 37rem) {
+    .dashboard-grid > .report-card { grid-column: 1 / -1; }
+  }
+  @container dashboard (max-width: 23rem) {
+    .dashboard-totals { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-total { align-items: center; padding: .42rem .5rem; }
+    .dashboard-total span { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .dashboard-total strong { font-size: 1.14rem; }
+    .dashboard-reports-heading { align-items: start; flex-direction: column; }
+    .dashboard-reports-heading .filter-strip { display: flex; width: 100%; align-items: end; flex-wrap: wrap; }
+    .dashboard-reports-heading .filter-strip label { flex: 1 1 8rem; }
   }
 </style>

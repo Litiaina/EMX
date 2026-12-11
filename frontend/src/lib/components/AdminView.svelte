@@ -7,6 +7,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
   import ServerCog from '@lucide/svelte/icons/server-cog';
+  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import type { Session } from '../api/types';
@@ -61,11 +62,12 @@
 </script>
 
 <section class="workspace-page admin-page" aria-labelledby="administration-title">
-  <h1 id="administration-title">{administrationLabel}</h1>
-  <nav class="admin-subnav segments tab-track" use:tabIndicator aria-label={`${administrationLabel} sections`}>
+  <header class="admin-title"><span><ShieldCheck size={22} aria-hidden="true"/></span><h1 id="administration-title">{administrationLabel}</h1></header>
+  <div class="admin-layout">
+  <nav class="admin-subnav tab-track" use:tabIndicator aria-label={`${administrationLabel} sections`}>
     {#each tabs as item (item.id)}
       <button type="button" aria-pressed={tab === item.id} onclick={() => setTab(item.id)} title={'title' in item ? item.title : item.label}>
-        <item.icon size={15} /><span>{item.label}</span>
+        <item.icon size={17} aria-hidden="true"/><span>{item.label}</span>
       </button>
     {/each}
   </nav>
@@ -77,48 +79,60 @@
       {/key}
     {/if}
   </div>
+  </div>
 </section>
 
 <style>
-  .admin-page > .admin-subnav {
+  .admin-page { container: administration / inline-size; }
+  .admin-title { min-width: 0; display: flex; align-items: center; gap: .65rem; }
+  .admin-title > span { display: grid; place-items: center; flex: none; width: 2.55rem; height: 2.55rem; border-radius: var(--control-radius); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+  .admin-title h1 { min-width: 0; margin: 0; font-size: var(--page-title); overflow-wrap: anywhere; }
+  .admin-layout { display: grid; min-width: 0; grid-template-columns: minmax(10.7rem, 12.25rem) minmax(0, 1fr); align-items: start; gap: 1rem; }
+  .admin-subnav {
+    display: grid;
     width: 100%;
-    flex-wrap: wrap;
-    gap: .125rem .25rem;
-    overflow: visible;
-    padding: 0 0 .125rem;
-    margin-bottom: .8rem;
-    border-bottom: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
+    gap: .15rem;
+    padding: .4rem;
+    border: 1px solid var(--line);
+    border-radius: var(--card-radius);
+    background: var(--surface);
+    box-shadow: var(--workspace-shadow);
   }
   .admin-subnav > button {
-    width: auto;
-    min-width: 0;
+    display: flex; justify-content: start; align-items: center; gap: .55rem;
+    width: 100%; min-width: 0;
     min-height: calc(2.4rem * var(--interface-factor));
-    padding: .4rem .65rem;
-    font-size: calc(.81rem * var(--font-scale));
-    color: var(--muted);
+    padding: .4rem .6rem;
+    border: 0; border-radius: var(--control-radius); background: transparent;
+    font-size: .85rem; color: var(--text-2); text-align: start;
   }
+  .admin-subnav > button > :global(svg) { flex: none; }
+  .admin-subnav > button:hover { background: var(--surface-2); color: var(--text); }
   .admin-subnav > button > span {
     position: static;
     width: auto;
     height: auto;
     overflow: visible;
     clip-path: none;
+    overflow-wrap: anywhere;
   }
   .admin-subnav > button[aria-pressed='true'] {
     color: var(--primary-text);
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
+    font-weight: 650;
   }
   .admin-subnav:not(:global([data-tab-marker])) > button[aria-pressed='true'] {
-    box-shadow: inset 0 -2px var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    box-shadow: inset 3px 0 var(--primary);
   }
   .admin-subnav:global([data-tab-marker])::before {
     border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: inset 0 -2px var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    box-shadow: inset 3px 0 var(--primary);
+  }
+  .admin-content { min-width: 0; }
+  @container administration (max-width: 58rem) {
+    .admin-layout { grid-template-columns: minmax(0, 1fr); }
+    .admin-subnav { display: flex; flex-wrap: wrap; }
+    .admin-subnav > button { width: auto; }
   }
 </style>
