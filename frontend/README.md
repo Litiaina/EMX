@@ -47,7 +47,6 @@ Drive history/shares, Collaboration, Office and call handling intact. Existing
 unit tests remain regression checks; inherited HTTP-storage integration fixtures
 are not evidence that Origin works with LINK.
 
-Actual browser and native-backed workspace tests remain required once the file
-APIs are integrated. See [status](../docs/origin-status.md) and
-[release qualification gates](../docs/origin-qualification.md). No RC.1 release
-or public repository visibility is authorized by a build or a passing subtest.
+See the [RC.1 notes](../docs/releases/emx-1.0.0-rc.1.md) for the managed pilot
+scope and the [qualification report](../docs/origin-qualification.md) for
+browser and native storage verification.

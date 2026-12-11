@@ -8,8 +8,8 @@ platform, package contents, executable version, and matching frontend before
 activation. Use a separate EMX signing identity. Only its public key belongs
 on the installed server.
 
-The repository is private and EMX 1.0.0 is unreleased. A managed installation
-explicitly selects its release slot and PostgreSQL recovery plan. Run the
+EMX 1.0.0-rc.1 uses the `rc` channel on the private release feed. A managed
+installation selects its release slot and PostgreSQL recovery plan. Run the
 service and worker under the dedicated EMX account. User systemd works for
 same-account installations. System scope also requires an explicit
 authorization rule for the exact application and N1 service units.
@@ -18,6 +18,9 @@ The default release source is `Litiaina/EMX`. For private GitHub releases,
 provide a read-only repository token as `MX_UPDATE_GITHUB_TOKEN` in the
 worker environment. The worker uses the GitHub API for the signed metadata and
 package assets. Offline deployments can upload the same signed package.
+Set `channel` to `"rc"` to receive release candidates. Keep the token in a
+private `EnvironmentFile` referenced by the updater service so renewals
+take effect on the next check. Keep the EMX signing key on the release machine.
 
 ## Prepare a managed installation
 

@@ -7,9 +7,10 @@ PostgreSQL and N1.** An operator should not have to create database roles, write
 SQL, invent passwords or assemble connection URLs. This is Origin-only; original
 MX keeps its existing deployment and database behavior.
 
-**Current status: executable development preparation, not a production installer.**
-The backend port is incomplete. No host package manager, account, `/etc` file or
-systemd service is changed by the preparation tool. It cannot activate EMX.
+**RC.1 scope: a controlled, managed single-server pilot.** The preparation tool
+creates application-owned data and configuration in the selected directory.
+The operator installs the trusted component binaries and activates the managed
+service with the [signed release package and systemd units](updates.md).
 
 ## Production installation contract
 
@@ -44,7 +45,7 @@ it must not undermine the simple, all-three-on-one-server default. Federation
 registration remains an explicit owner-preserving expansion, not a cluster or
 automatic redundancy between independent N1 servers.
 
-## Development preparation available now
+## Prepare a deployment from trusted components
 
 [`deploy/origin_setup.py`](../deploy/origin_setup.py) is an unprivileged, offline
 preparation tool. It requires the supplied PostgreSQL tools/shared resources,
@@ -64,8 +65,8 @@ Its `plan` command is read-only. Its explicit `prepare` command:
   read-only schema check with those runtime credentials. Passwords are not
   command arguments, console output or committed example values.
 - Creates and validates an independent **1+0 development** N1 pool and writes its
-  generated connection settings. This has no disk-failure redundancy. Multi-disk
-  member selection and separate N1 operator/application credentials remain gates.
+  generated connection settings. Use the [N1 pool configuration procedure](n1-storage.md)
+  when preparing independent members for a redundant deployment.
 - With `--n1-logical-budget-bytes`, starts the setup-owned loopback N1
   process briefly, authenticates to its exact pool and activates that owner in
   PostgreSQL. The installation UUID stays the owner ID on retry. The private
@@ -76,7 +77,8 @@ Its `plan` command is read-only. Its explicit `prepare` command:
   The [managed install procedure](updates.md) sets up the signed runtime,
   paired recovery and application/worker units.
 
-Use only a fresh, mounted test-HDD directory. Example paths below stand for
+For a rehearsal, use a fresh directory on the designated mounted test drive.
+Example paths below stand for
 executables already staged in the offline tool bundle; they are not downloads.
 
 ```bash
@@ -117,7 +119,7 @@ private setup journal and migration credential out of the future application
 service account's reach. Generated development directories are not production
 account-separation proof.
 
-## Remaining installation gates
+## Pilot acceptance
 
 Trusted offline packaging and component installation, dedicated OS identities,
 complete runtime configuration/integration, authenticated N1 registration,

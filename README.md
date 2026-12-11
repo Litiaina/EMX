@@ -13,12 +13,11 @@
 
 **EMX** stands for **Extended Modular eXchange**. It is a free, self-hosted
 workspace for configurable records, files, and workflows.
-**Development target: 1.0.0-rc.1.**
-
-**Development status: unreleased and not production-qualified.** See the
-[RC.1 release notes](docs/releases/emx-1.0.0-rc.1.md) for the pilot scope and
-[qualification results](docs/origin-qualification.md) for the test evidence.
-Repository visibility is controlled separately from release publication.
+**Release candidate: 1.0.0-rc.1.** See the
+[RC.1 release notes](docs/releases/emx-1.0.0-rc.1.md) for the managed pilot scope
+and [qualification results](docs/origin-qualification.md) for the test evidence.
+Use the [managed updater guide](docs/updates.md) to provision the first release
+and receive signed updates.
 
 ## A separate system, with preserved history
 

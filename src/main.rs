@@ -65,11 +65,11 @@ async fn main() {
         });
     if arguments.len() == 1 && matches!(arguments[0].as_str(), "--help" | "-h") {
         println!(
-            "Litiaina EMX {} — development, unreleased\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nNormal server startup, update activation and package signing are held until\ndirect LINK workspace integration and release qualification are complete.\nSee docs/origin-status.md and docs/origin-qualification.md.",
+            "Litiaina EMX {} — release candidate for managed pilots\n\nUsage:\n  litiaina-mx-origin --version | -V\n  litiaina-mx-origin --origin-status\n  litiaina-mx-origin --origin-storage-check NATIVE_URL FRAGMENT [CA_PEM]\n  litiaina-mx-origin --help | -h\n\nThe read-only storage check reads N1_MX_ORIGIN_SECRET from the environment.\nSee docs/origin-first-deployment.md and docs/updates.md for managed deployment.",
             env!("CARGO_PKG_VERSION")
         );
         println!(
-            "\nExplicit deployment preparation only:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n  litiaina-mx-origin --origin-recovery-verify PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py; production service activation remains held."
+            "\nDeployment preparation:\n  litiaina-mx-origin --origin-database-prepare PRIVATE_SETTINGS_JSON\n  litiaina-mx-origin --origin-database-check PRIVATE_RUNTIME_SETTINGS_JSON\n  litiaina-mx-origin --origin-recovery-verify PRIVATE_RUNTIME_SETTINGS_JSON\n\nThe check verifies the installed schema without migrations or server startup.\nThe offline preparation tool is deploy/origin_setup.py."
         );
         println!(
             "\nExplicit native registry preparation:\n  litiaina-mx-origin --origin-storage-configure PRIVATE_RUNTIME_JSON PRIVATE_STORAGE_JSON\n\nSee docs/origin-storage-configuration.md. Enrollment does not activate a node or start the server."
@@ -347,10 +347,13 @@ async fn server(
 ) -> anyhow::Result<()> {
     let development_preview = preview.is_some() && !managed_deployment;
     if managed_deployment {
-        let config = updates::configuration().map_err(anyhow::Error::msg)?
+        let config = updates::configuration()
+            .map_err(anyhow::Error::msg)?
             .context("managed EMX requires updater configuration")?;
-        anyhow::ensure!(updates::api::managed(config),
-            "managed EMX must serve its current executable and frontend from the same release slot");
+        anyhow::ensure!(
+            updates::api::managed(config),
+            "managed EMX must serve its current executable and frontend from the same release slot"
+        );
     }
     if !development_preview && let Err(error) = updates::validate_startup() {
         eprintln!("MX updater configuration: {error}");

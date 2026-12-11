@@ -11,20 +11,19 @@ The initial EMX push transfers `main` and its complete ancestry only;
 original release tags remain local and in the original MX repository. No EMX
 release tag is created by that push.
 
-The new product targets `1.0.0` in development. That number does not announce a
-stable release, reset original MX's versions, or authorize RC.1. No EMX release
-tag, release assets or public visibility may be created without explicit approval.
-Original MX continues with N1 Lite independently.
+EMX 1.0.0-rc.1 is a managed pilot. See the
+[release notes](releases/emx-1.0.0-rc.1.md) for its scope and
+[managed updates](updates.md) for installation. The maintainer approves release
+tags, release assets and repository visibility separately. Original MX continues
+with N1 Lite independently.
 
 ## No automatic migration
 
 EMX targets federated direct N1 LINK and owns metadata in PostgreSQL; it does not require
 M1. Original NCX/NDX storage is not LINK-compatible. Replacing an old engine
 binary, changing a URL or opening the old database is not migration.
-Normal startup is held and the provisional catalogue refuses existing databases
-without EMX product identity.
-The provisional PostgreSQL migration also refuses unrelated populated databases;
-it creates a fresh federation schema, not a SQLite-to-PostgreSQL business migrator.
+The managed pilot starts with a fresh PostgreSQL schema and an enrolled N1 owner.
+EMX schema preparation refuses unrelated populated databases.
 
 An eventual migrator must inventory every retained byte reference, including
 history, copies, trash, Collaboration, branding, photos, sounds and backups.
@@ -42,10 +41,9 @@ Stop writes and choose verified forward recovery or reverse migration. Do not
 silently discard acknowledged work or clear source storage to reclaim space.
 No migrator is implemented or authorized for production at this checkpoint.
 
-## Release hold
+## Release approval
 
-Before any candidate, close the [EMX gates](origin-qualification.md), retain
-actual failures and obtain maintainer review. Publishing original MX or N1 test
-counts as EMX qualification is forbidden. Repository privacy and explicit
-candidate-publication approval remain independent of successful builds/tests.
+Record the outcomes of the [EMX gates](origin-qualification.md) and obtain
+maintainer approval for the scope of each candidate. Retain failed outcomes and
+identify the software and hardware each run exercised.
 

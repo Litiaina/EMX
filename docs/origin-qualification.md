@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Implementation status](origin-status.md)
 
-**Release status: EMX 1.0.0-rc.1 test candidate in private qualification.**
+**Release scope: EMX 1.0.0-rc.1 managed single-server pilot.**
 The maintainer controls release approval. No inherited MX or N1 test count closes these gates.
 
 ## Test isolation

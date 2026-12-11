@@ -2,8 +2,8 @@
 
 [Documentation](README.md) · [Qualification gates](origin-qualification.md)
 
-**Status: private development, unreleased. Target version: 1.0.0.**
-No RC.1 or stable EMX release has been approved or published.
+**Current release candidate: 1.0.0-rc.1.** See the
+[RC.1 release notes](releases/emx-1.0.0-rc.1.md) for the controlled pilot scope.
 See the [foundation verification report](origin-foundation-verification.md) for
 actual results and failures; it does not close the workspace qualification gates.
 The newer [PostgreSQL/setup verification](origin-postgres-verification.md) records
@@ -46,8 +46,8 @@ records the latest-engine regression, fault reruns, compiler checks and scoped
   recovery-code consumption and mutations commit or roll back together.
 - Read-only runtime schema verification using DML-only credentials. The intended
   server path no longer initializes SQLite or starts its legacy workers.
-- Mandatory API gate: unported routes return 503 in isolated tests rather than
-  reaching inherited SQLite handlers. Normal server startup is separately held.
+- Mandatory PostgreSQL API gate. Managed startup uses the current signed
+  executable and frontend slot.
 - Native field creation/schema reads/order, preserved relationship/formula/form-rule
   validation, archived-key reservation and transactional formula backfill.
 - Native module updates/permissions/privacy, field updates including in-place
