@@ -375,6 +375,7 @@ export interface WorkspaceSearchResponse {
   results: GlobalSearchResult[];
   files: WorkspaceSearchFile[];
   messages: WorkspaceSearchMessage[];
+  unavailable?: Exclude<WorkspaceSearchScope, 'all'>[];
   content_search: { pdf: boolean; pdf_ocr: boolean; image_ocr: boolean };
 }
 

@@ -97,11 +97,12 @@ try {
   });
   await scanPage.close();
 
-  const {module} = await post('/mx/v1/admin/modules', 'admin', {name: 'Fiscal register', singular_name: 'Fiscal entry', config: {}});
+  const {module} = await post('/mx/v1/admin/modules', 'admin', {name: 'Físcal register', singular_name: 'Fiscal entry', config: {}});
   const field = (key, type, config = {}) => post(`/mx/v1/admin/modules/${module.uid}/fields`, 'admin', {
     key, label: key, field_type: type, searchable: true, config,
   });
   await field('title', 'text');
+  await field('private_note', 'text', {access_scope: 'creator'});
   const attachment = await field('private_file', 'attachments', {access_scope: 'creator'});
   const grantPath = `/mx/v1/admin/accounts/${accounts.staff.uid}/modules`;
   const {revision} = await call(grantPath, 'admin');
@@ -110,7 +111,7 @@ try {
     can_delete: false, can_configure: false, can_report: false,
   }]}});
   const record = await post(`/mx/v1/modules/${module.uid}/records`, 'admin', {
-    values: {title: 'Fiscal checklist'}, operation_uid: randomUUID(),
+    values: {title: 'Físcal checklist', private_note: 'Retraité confidential'}, operation_uid: randomUUID(),
   });
   const uploaded = await call(`/mx/v1/records/${record.uid}/attachments/fields/${attachment.uid}`, 'admin', {
     method: 'POST', multipart: {
@@ -128,14 +129,15 @@ try {
   await putInDrive('analysis.pdf', 'application/pdf', pdf());
   await putInDrive('correspondence.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', officeFixture('.docx'));
   await putInDrive('worksheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', officeFixture('.xlsx'));
+  await putInDrive('Renée workbook 50%_.txt', 'text/plain', Buffer.from('Uploaded report'));
 
   const channel = await post('/mx/v1/collaboration/channels', 'admin', {name: 'Finance discussion', member_uids: [accounts.staff.uid]});
   const {message} = await post(`/mx/v1/collaboration/channels/${channel.uid}/messages`, 'admin', {
-    body: 'Please review Data 201 Ledger', operation_uid: randomUUID(),
+    body: 'Please review Data 201 Ledger. The résumé has been approved.', operation_uid: randomUUID(),
   });
   await call(`/mx/v1/collaboration/messages/${message.uid}/files`, 'admin', {
     method: 'POST', multipart: {
-      operation_uid: randomUUID(), file: {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Reconcile data 201 ledger using the signed schedule.')},
+      operation_uid: randomUUID(), file: {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Reconcile data 201 ledger using the signed schedule. Approved résumé.')},
     },
   }, 201);
 
@@ -159,6 +161,29 @@ try {
   assert.equal((await search('FISCAL', 'staff')).modules[0].uid, module.uid);
   assert.equal((await search('FISCAL', 'staff')).results[0].uid, record.uid);
   assert.deepEqual((await search('FISCAL', 'outsider')).results, []);
+  assert.equal((await search('register   fiscal', 'staff')).modules[0].uid, module.uid);
+  assert.equal((await search('checklist fiscal fiscal', 'staff')).results[0].uid, record.uid);
+  assert.deepEqual((await search('retraite', 'staff', 'records')).results, []);
+  assert.equal((await search('retraite', 'admin', 'records')).results[0].uid, record.uid);
+  const filename = 'Renée workbook 50%_.txt';
+  assert.deepEqual((await search('workbook renee 50%_', 'admin', 'files')).files.map(f => f.file_name), [filename]);
+  assert.deepEqual((await search('workbook renee', 'staff', 'files')).files, []);
+  assert.deepEqual((await search('50%_', 'admin', 'files')).files.map(f => f.file_name), [filename]);
+  assert.equal((await search('approved resume', 'staff', 'messages')).messages[0].uid, message.uid);
+  assert.deepEqual((await search('approved resume', 'outsider', 'messages')).messages, []);
+  const partialContent = await waitForFile('approved resu', 'staff', 'notes.txt');
+  assert.match(partialContent.context, /Approved résumé/);
+  assert.deepEqual((await search('approved resu', 'outsider', 'files')).files, []);
+  assert.deepEqual((await search('fiscal', 'staff')).unavailable, []);
+  const numberedRecord = await post(`/mx/v1/modules/${module.uid}/records`, 'admin', {
+    values: {title: 'Checklist for 050527'}, operation_uid: randomUUID(),
+  });
+  await post(`/mx/v1/modules/${module.uid}/records`, 'admin', {
+    values: {title: 'Checklist with hash a050527b'}, operation_uid: randomUUID(),
+  });
+  assert.equal((await search('checklist 050527', 'staff', 'records')).results[0].uid, numberedRecord.uid);
+  const inModule = await call(`/mx/v1/modules/${module.uid}/records?q=checklist%20050527`, 'staff');
+  assert.ok(inModule.data.some(row => row.uid === numberedRecord.uid));
 
   for (const [engine, type] of Object.entries(engines)) {
     if (engine !== 'chromium' && !process.env.EMX_SEARCH_FIREFOX) continue;

@@ -287,6 +287,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (30, include_str!("migrations/0030_attachment_names.sql")),
     (31, include_str!("migrations/0031_record_imports.sql")),
     (32, include_str!("migrations/0032_universal_search.sql")),
+    (33, include_str!("migrations/0033_search_keys.sql")),
 ];
 impl Database {
     /// Runtime validation is read-only. The deployment migrator, not an

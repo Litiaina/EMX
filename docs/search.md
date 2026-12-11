@@ -6,6 +6,8 @@ For example, searching for `data 201` can find those words in an attached scan e
 
 EMX applies current module, field, record, Drive sharing, and conversation permissions before showing results or excerpts. Search covers active records, current Drive versions, and accessible conversation messages and files.
 
+Search terms can appear in any order. In records, they can match different searchable fields. For example, `Lopez payroll` can find **Monthly Payroll — Ana López**. Complete names and phrases rank above split-word matches. File content search also accepts an unfinished final word, such as `approved budg`. If a category times out, **All** keeps the results from completed categories and shows which category needs a retry.
+
 ## File content and OCR
 
 EMX indexes files in the background after they are saved. Existing files are queued when the search database migration runs. File names are searchable while content is still being processed.

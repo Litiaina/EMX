@@ -47,6 +47,7 @@
   const count = $derived(groups.reduce((total, group) => total + Math.min(group.items.length, limit), 0));
   const hasNext = $derived(groups.some((group) => group.items.length > limit));
   const contentLimited = $derived(response && (!response.content_search.pdf || !response.content_search.image_ocr || !response.content_search.pdf_ocr));
+  const unavailable = $derived(categories.filter(({id}) => response?.unavailable?.includes(id)));
   const termTooShort = $derived(query.length > 0 && [...query].length < 2);
 
   function recordLink(module: string, record?: string | null, attachments = false) {
@@ -188,9 +189,15 @@
       {:else if termTooShort}
         <p class="feedback" role="status">Enter at least two characters to search.</p>
       {:else if response}
+        {#if unavailable.length}
+          <div class="feedback" role="status">
+            <p>Search timed out in {unavailable.map(({label}) => label).join(', ')}.</p>
+            <button class="button secondary" type="button" onclick={run}>Retry search</button>
+          </div>
+        {/if}
         {#if count === 0}
           <div class="feedback empty" role="status">
-            <h2>No results for “{query}”</h2>
+            <h2>{unavailable.length ? 'No results in completed categories' : `No results for “${query}”`}</h2>
             <p>Try a different spelling, fewer words, or a file name. Newly uploaded files can take time to become searchable by content.</p>
           </div>
         {:else}

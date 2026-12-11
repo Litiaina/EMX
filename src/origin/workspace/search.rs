@@ -28,13 +28,15 @@ pub(crate) async fn global_search(
     Query(search): Query<SearchQuery>,
 ) -> Response {
     let limit = search.limit.unwrap_or(30);
-    let results = match search.scope {
-        Some(scope) => {
-            db.search_workspace(&claims, &search.q, limit, search.offset.unwrap_or(0), scope)
-                .await
-        }
-        None => db.workspace_search(&claims, &search.q, limit).await,
-    };
+    let results = db
+        .search_workspace(
+            &claims,
+            &search.q,
+            limit,
+            search.offset.unwrap_or(0),
+            search.scope.unwrap_or_default(),
+        )
+        .await;
     let mut response = match results {
         Ok(results) => reply(StatusCode::OK, results),
         Err(Error::Database(code)) if code == "57014" => reply(

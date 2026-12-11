@@ -382,7 +382,7 @@ impl Database {
                   AND EXISTS (SELECT FROM matches a WHERE a.record_uid=b.record_uid)
                   AND (b.file_name ILIKE $8 ESCAPE '!' OR (
                     $17<>'' AND EXISTS (SELECT FROM mx_workspace.file_search_sections s
-                      WHERE s.object_uid=b.object_uid AND s.tokens @@ plainto_tsquery('simple',$17))))
+                      WHERE s.object_uid=b.object_uid AND s.tokens @@ plainto_tsquery('pg_catalog.simple',mx_workspace.search_key($17)))))
                   AND {file_scope}
              ), visible AS (
                  SELECT a.area_uid,r.uid,a.label,a.group_name,sv.value#>>'{{}}' AS status
