@@ -6,9 +6,9 @@ EMX stands for **Extended Modular eXchange**. Existing EMX deployments use the
 `litiaina-mx-origin` executable, `mx-origin` service and configuration names,
 and `/mx/v1` API paths.
 
-**1.0.0 development target — unreleased, private, not production-qualified.**
-There is no EMX RC.1. Normal server startup is held while direct N1 LINK
-workspace integration is incomplete.
+**EMX 1.0.0-rc.1** is available for managed single-server pilots with
+PostgreSQL and N1 LINK. See the [RC.1 release notes](releases/emx-1.0.0-rc.1.md)
+and [deployment guide](deployment.md).
 
 ## Start here
 
@@ -22,11 +22,12 @@ workspace integration is incomplete.
 | What is the latest native regression result? | [Native workspace checkpoint](origin-native-workspace-verification.md) — clean compiler, scoped 100-user phases and retained fault-fixture failures/rerun |
 | What has actually been verified so far? | [Operational books](origin-books-verification.md), [workflow decisions/queues](origin-workflows-verification.md), [record lifecycle](origin-lifecycle-verification.md), [relationship UI APIs](origin-relationships-verification.md), [module/field configuration](origin-configuration-verification.md), [record-data PostgreSQL subset](origin-records-verification.md), [workspace identity/configuration](origin-workspace-verification.md), [PostgreSQL/setup](origin-postgres-verification.md), [earlier foundation](origin-foundation-verification.md) — limited scope, retained failures |
 | Can an existing MX deployment be converted? | [Migration boundaries](migration-and-releases.md) — not yet |
-| Can this be deployed or installed as an update? | [Deployment](deployment.md), [updates](updates.md) — currently held |
-| Will first installation configure PostgreSQL and N1 automatically? | [All-three-component setup](origin-first-deployment.md) — contract and development preparation |
+| How do I install or update EMX? | [Deployment](deployment.md) and [managed updates](updates.md) |
+| How do I prepare PostgreSQL and N1? | [First deployment](origin-first-deployment.md) |
 | How are prepared native owners registered? | [Native storage configuration](origin-storage-configuration.md) — explicit private-file enrollment, activation and verified endpoint changes |
 | How do I build/test without filling the source disk? | [Development](development.md) |
-| Can I inspect implemented features from another local PC? | [Isolated local preview](origin-local-preview.md) — explicit test database; normal startup and unported APIs remain held |
+| How do I review features in a test environment? | [Isolated local preview](origin-local-preview.md) |
+| Where do I get help or report a vulnerability? | [Support](../SUPPORT.md) and [security policy](../SECURITY.md) |
 | How are warning-heavy pushes prevented? | [Compiler and push quality gate](origin-compiler-quality.md) |
 | What is verified for notification delivery? | [Native inbox verification](origin-notifications-verification.md) and [shared live verification](origin-live-verification.md) — browser/OS and separate-process qualification still held |
 | Is call state shared across instances? | [Shared call control](origin-calls-verification.md) — PostgreSQL sessions and private expiring signaling; media qualification remains separate |

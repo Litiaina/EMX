@@ -1,10 +1,20 @@
 # EMX changelog
 
-## Unreleased — 1.0.0 development
+## 1.0.0-rc.1 — 2026-12-12
 
-No EMX release, stable qualification, release candidate, release assets or
-release tag has been created. The repository is private. Publishing RC.1 or
-changing repository visibility requires separate explicit approval.
+Signed Linux x86-64 candidate for managed single-server deployments. See the
+[RC.1 release notes](docs/releases/emx-1.0.0-rc.1.md) and
+[installation and updates](docs/updates.md).
+
+- Run workspace records, workflows, search and file operations on PostgreSQL
+  and direct N1 LINK.
+- Bootstrap signed release slots and stage verified updates through an
+  independent worker. Capture paired PostgreSQL and N1 recovery points before
+  activation.
+- Rank exact record identifiers first and surface OCR excerpts with
+  permission-scoped search results.
+
+### Earlier EMX development
 
 - Rename MX Origin to EMX (Extended Modular eXchange) across the workspace,
   mobile apps, and documentation. Existing deployments continue using their

@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a reproducible problem in EMX
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security vulnerabilities through the [security policy](https://github.com/Litiaina/EMX/blob/main/SECURITY.md).
+        Remove credentials, personal information, and private deployment details from anything you share.
+  - type: input
+    id: version
+    attributes:
+      label: EMX version or commit
+      placeholder: 1.0.0-rc.1
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the operating system, browser, and any relevant PostgreSQL and N1 versions.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Describe the workflow and use synthetic data if a sample is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Sanitized logs or screenshots

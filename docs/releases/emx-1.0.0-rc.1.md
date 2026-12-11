@@ -30,8 +30,9 @@ independent maintenance worker. Use the EMX release public key to verify a
 package before installing it.
 
 First-time pilot installations bootstrap the signed `.mxupdate` package.
-Managed installations can discover future candidates on the `rc` channel
-using a read-only repository token in the updater worker environment.
+Managed installations can discover future candidates on the `rc` channel.
+Private GitHub feeds require a read-only repository token in the updater
+worker environment.
 Use the same signed package for an offline installation or update.
 
 The pilot requires separate recovery targets. Existing original-MX deployments

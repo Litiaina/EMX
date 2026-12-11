@@ -13,84 +13,37 @@
 
 **EMX** stands for **Extended Modular eXchange**. It is a free, self-hosted
 workspace for configurable records, files, and workflows.
-**Release candidate: 1.0.0-rc.1.** See the
-[RC.1 release notes](docs/releases/emx-1.0.0-rc.1.md) for the managed pilot scope
-and [qualification results](docs/origin-qualification.md) for the test evidence.
-Use the [managed updater guide](docs/updates.md) to provision the first release
-and receive signed updates.
 
-## A separate system, with preserved history
+The current release is [EMX 1.0.0-rc.1](https://github.com/Litiaina/EMX/releases/tag/v1.0.0-rc.1).
+The signed Linux x86-64 package is available for controlled single-server
+deployments with PostgreSQL and N1 LINK. See the
+[deployment guide](docs/deployment.md) and [release notes](docs/releases/emx-1.0.0-rc.1.md).
 
-EMX was previously called MX Origin. It starts from original [MX](https://github.com/Litiaina/MX) commit
-`0899dcedaa26ab8990f4c4a228aa574e45181194`. Its complete Git ancestry is
-preserved. Original release tags are retained locally and in the original MX
-repository as provenance; the initial MX Origin push contained `main` only, with no
-EMX release tags. Inherited release notes belong to **original MX**, not
-EMX. The original repository and production deployments are unchanged.
+## Workspace capabilities
 
-- **MX** uses the N1 Lite / NCX-NDX storage lineage.
-- **EMX** targets **direct N1 LINK**, native NOA v2 (`n1/1`).
-- EMX's target is **PostgreSQL** for workspace metadata, file ownership,
-  upload journals and exact LINK identities across independent N1 servers.
-- **M1 is not required.** EMX neither embeds N1's object engine nor accesses
-  pool-member roots to locate files.
+- Configure modules, fields, relationships, forms, approvals and dashboards.
+- Organize attachments and Drive files, preview documents, and search records
+  and indexed file content across the workspace.
+- Share records and files in Collaboration using the workspace's permissions.
+- Manage signed updates and paired PostgreSQL and N1 backups.
 
-EMX retains the configurable records, module layouts, relationships, business
-processes, operational books, permissions, Collaboration, calls, Drive and Office
-source. The storage change crosses all file-bearing workflows and must be
-qualified before any of them is presented as working against LINK.
+The [qualification report](docs/origin-qualification.md) describes the tested
+100-session workload, hardware and recovery results. The
+[implementation status](docs/origin-status.md) tracks individual capabilities
+and remaining qualification.
 
-## What works at this checkpoint
+## Architecture and project history
 
-The independent product identity, pinned native client, read-only N1 inspection,
-async PostgreSQL pool/migrations and initial federated object-lifecycle catalogue
-are implemented. Authentication, accounts/security, audit, module creation/listing
-and account grants, deployment/upload policy and personal preferences now have
-native PostgreSQL API implementations verified in isolated HTTP tests.
-Field creation/schema reads/ordering and record data creation, reads, updates,
-history reads, paging, calculations and viewer restrictions also have native
-PostgreSQL implementations; file-bearing lifecycle workflows are not complete.
-Module/field settings, non-file archive dependencies, workspace layouts and process
-configuration also use PostgreSQL with revision checks and transactional history.
-Relationship pickers, previews and reverse links use the same native authority.
-The earlier SQLite catalogue remains a prototype, and unported business code
-still compiles with SQLite dependencies. It is not a runtime fallback.
-Recoverable record Trash and version restoration also use native PostgreSQL.
-The [record-file port](docs/origin-files-verification.md) adds native attachment
-transfer, range/ticket access, retained historical references/restoration and
-configured folder/filename layouts, verified with 100 distinct file users.
-Workflow decisions, history and bounded queues also have native transactions,
-with exact snapshot/revision checks, retry receipts and pending notification intents.
-Operational books now have native exact-integer accounting/inventory transactions,
-immutable posting evidence, source snapshots, reversals and reservation handling.
-The notification inbox, read receipts and bounded durable delivery jobs also use
-PostgreSQL. [Shared live delivery](docs/origin-live-verification.md) also has native
-ticket/replay/presence component tests with 100 real sockets in one process;
-separate-process and browser/desktop alert qualification remain required.
-Branding, profile photos and personalized sounds use native objects and
-[revision-bound asset metadata](docs/origin-assets-verification.md).
-Native workspace paths also cover spreadsheet imports, Collaboration, Drive,
-Office version storage and workspace search. The
-[compiler/push quality gate](docs/origin-compiler-quality.md) checks warnings
-across executable and test targets. The
-[qualification record](docs/origin-qualification.md) tracks remaining mixed-load,
-browser, installation and recovery evidence. Use the
-[isolated preview](docs/origin-local-preview.md) for local review while ordinary
-server startup and production update activation remain held.
+PostgreSQL holds workspace metadata, upload journals and file ownership.
+EMX streams file content through the native LINK API of the N1 server that
+owns each object. The deployment uses EMX, PostgreSQL and N1. See the
+[architecture](docs/platform.md) and [storage guide](docs/n1-storage.md).
 
-Read [implementation status](docs/origin-status.md),
-[architecture](docs/platform.md) and
-[qualification requirements](docs/origin-qualification.md) before building.
-The backend-only scope and staged implementation are described in
-[PostgreSQL and storage federation](docs/origin-federation.md).
-First deployment must automatically provision EMX, PostgreSQL and N1;
-[isolated setup preparation](docs/origin-first-deployment.md) is available for
-development verification, with production activation still held.
-See the [workspace port verification](docs/origin-workspace-verification.md) for
-the tested subset and explicit remaining boundaries, not a full swap claim.
-The subsequent [record](docs/origin-records-verification.md) and
-[configuration](docs/origin-configuration-verification.md) reports record
-additional verified ports without implying complete application qualification.
+EMX was previously called MX Origin. It preserves the ancestry of original
+[MX](https://github.com/Litiaina/MX) through commit
+`0899dcedaa26ab8990f4c4a228aa574e45181194`. The changelog retains the inherited
+MX entries under their own heading. Existing MX data needs a planned migration
+to PostgreSQL and N1 LINK. See the [migration guide](docs/migration-and-releases.md).
 
 ## Build and inspect
 
@@ -98,10 +51,10 @@ Source lives in this repository. Put all new build/test output on an actually
 mounted designated HDD. Do not write into an unmounted mountpoint.
 
 ```bash
-# Set these to fresh private directories on your mounted build/test HDD:
-export CARGO_HOME=/mnt/HDD1TB001/mx-origin-tests/cargo-home
-export CARGO_TARGET_DIR=/mnt/HDD1TB001/mx-origin-tests/target
-export TMPDIR=/mnt/HDD1TB001/mx-origin-tests/tmp
+# Set these to private directories on your mounted build/test drive.
+export CARGO_HOME=/mnt/emx-build/cargo-home
+export CARGO_TARGET_DIR=/mnt/emx-build/target
+export TMPDIR=/mnt/emx-build/tmp
 cargo build --locked
 "$CARGO_TARGET_DIR/debug/litiaina-mx-origin" --version
 "$CARGO_TARGET_DIR/debug/litiaina-mx-origin" --origin-status
@@ -133,16 +86,10 @@ loopback addresses used in isolated testing. TLS has no insecure fallback.
 - [N1 compatibility and key ownership](docs/n1-storage.md)
 - [Testing and release gates](docs/origin-qualification.md)
 - [Migration boundaries](docs/migration-and-releases.md)
-- [Deployment hold](docs/deployment.md) and [independent updates](docs/updates.md)
+- [Deployment](docs/deployment.md) and [managed updates](docs/updates.md)
 - [Changelog](CHANGELOG.md), [validation record](TESTING.md) and [contributing](CONTRIBUTING.md)
-
-Every inherited workspace guide is marked provisional. Original MX test counts
-and N1's own qualification are retained as evidence for their original systems,
-not as EMX results. Availability without internet is a product requirement;
-initial provisioning and backup recovery must also be tested offline.
+- [Support](SUPPORT.md) and [security policy](SECURITY.md)
 
 ## License
 
-Apache-2.0; see [LICENSE](LICENSE). EMX remains free. Private preparation
-does not change the inherited license, constitute publication or authorize
-pushing production data, credentials or signing keys.
+EMX is licensed under the [Apache License 2.0](LICENSE).

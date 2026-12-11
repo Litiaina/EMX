@@ -2,9 +2,8 @@
 
 [Documentation](README.md) · [Status](origin-status.md)
 
-Canonical source: the separate `mx-origin` checkout. Original MX and N1 source
-remain untouched. Preserve original MX ancestry and tags; use the new private
-`Litiaina/EMX` remote for EMX work. Do not push back to original MX.
+Use a separate checkout of `Litiaina/EMX` for EMX work. Preserve original MX
+ancestry and tags as project history.
 
 ## Disk safety
 
@@ -29,13 +28,12 @@ in source control. Builds must not start production services or alter N1 source.
 - `deploy/origin_setup.py`: isolated three-component preparation, not host activation.
 - `vendor/n1-client/`: unchanged public N1 client/contracts at the recorded commit.
 - `src/api/`: inherited workspace behavior; file consumers still need integration.
-- `src/updates/`: independent product/feed identities; operational qualification held.
+- `src/updates/`: release signing, verification, staging, activation and recovery.
 - `frontend/`: inherited workspace UI with EMX identity/version preparation.
 
 The working read-only CLI is documented in [configuration](configuration.md).
-The explicit mutating deployment-preparation command is separately documented in
-[first setup](origin-first-deployment.md); it is never invoked by ordinary startup.
-The regular server is deliberately disabled before runtime initialization.
+Use [first setup](origin-first-deployment.md) to prepare an isolated deployment
+and [managed updates](updates.md) to bootstrap a signed release.
 
 ## Verification
 

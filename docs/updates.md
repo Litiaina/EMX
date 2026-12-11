@@ -8,19 +8,19 @@ platform, package contents, executable version, and matching frontend before
 activation. Use a separate EMX signing identity. Only its public key belongs
 on the installed server.
 
-EMX 1.0.0-rc.1 uses the `rc` channel on the private release feed. A managed
+EMX 1.0.0-rc.1 uses the `rc` channel. A managed
 installation selects its release slot and PostgreSQL recovery plan. Run the
 service and worker under the dedicated EMX account. User systemd works for
 same-account installations. System scope also requires an explicit
 authorization rule for the exact application and N1 service units.
 
-The default release source is `Litiaina/EMX`. For private GitHub releases,
-provide a read-only repository token as `MX_UPDATE_GITHUB_TOKEN` in the
-worker environment. The worker uses the GitHub API for the signed metadata and
-package assets. Offline deployments can upload the same signed package.
-Set `channel` to `"rc"` to receive release candidates. Keep the token in a
-private `EnvironmentFile` referenced by the updater service so renewals
-take effect on the next check. Keep the EMX signing key on the release machine.
+The default release source is `Litiaina/EMX`. Public GitHub releases require
+no token. For private releases, provide a read-only repository token as
+`MX_UPDATE_GITHUB_TOKEN` in a private `EnvironmentFile` referenced by the
+updater service. When switching an existing installation to a public feed,
+remove that variable from the worker environment. Set `channel` to `"rc"`
+to receive release candidates.
+Offline deployments can import the same signed package.
 
 ## Prepare a managed installation
 
@@ -156,5 +156,6 @@ outside the configured window. Inside the window the actual systemd path unit
 drove download, paired capture and activation, then the new release returned
 the original attachment bytes. A separate authenticated check reached the
 private GitHub release list. The managed rollback also survived interruptions
-during the N1 writes and immediately after PostgreSQL committed. Live delivery
-of a private release asset and rollout on the intended host remain open.
+during the N1 writes and immediately after PostgreSQL committed. At publication,
+the worker used the authenticated GitHub feed to discover, download, verify
+and stage the exact RC.1 package from a simulated earlier installed version.

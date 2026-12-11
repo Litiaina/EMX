@@ -1,5 +1,3 @@
-> **EMX is currently private and unreleased.** Apache-2.0 licensing is retained; private preparation does not constitute publication. The original MX repository remains a separate system.
-
 # Contributing to EMX
 
 Thank you for your interest in EMX.
@@ -39,7 +37,7 @@ A fork does not become part of the official EMX project unless the EMX maintaine
 
 ## Bug Reports and Feedback
 
-Bug reports and technical feedback are welcome when the repository's issue tracker is enabled.
+Bug reports and technical feedback are welcome. See the [support guide](SUPPORT.md).
 
 Reports are most useful when they include:
 
@@ -62,9 +60,7 @@ There is no guarantee that a requested feature will be implemented, scheduled, o
 
 ## Security Reports
 
-Do not publish sensitive vulnerability details, credentials, private keys, authentication tokens, database contents, or deployment secrets in a public issue.
-
-If the repository provides a private security-reporting mechanism, use that mechanism for security-sensitive reports.
+Follow the [security policy](SECURITY.md) to report vulnerabilities privately.
 
 ## Forks
 
@@ -80,7 +76,7 @@ EMX is developed as a cohesive modular digital workplace platform with tightly c
 
 - the Rust backend;
 - the dynamic Record Structure;
-- SQLite state and migrations;
+- PostgreSQL state and migrations;
 - N1 object storage integration;
 - authentication and authorization;
 - real-time WebSocket synchronization;
