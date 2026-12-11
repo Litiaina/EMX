@@ -1,6 +1,6 @@
 [package]
 name = "litiaina-mx-origin"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 description = "EMX (Extended Modular eXchange): self-hosted workspace for records, files, and workflows"
 edition = "2024"
 
